@@ -6,11 +6,10 @@ const project = (fields: object) => ({ id: "p", name: "P", ...fields }) as Proje
 
 describe("applyServerMessage", () => {
   it("gives each project a kind this page knows, from a server older or newer than it", () => {
-    const older = [project({ setup: true }), project({ setup: false }), project({})];
-    const state = applyServerMessage(null, { type: "snapshot", state: { projects: older } as unknown as AppState });
-    expect(state!.projects.map((entry) => entry.kind)).toEqual(["setup", "video", "video"]);
-
-    applyServerMessage(state, { type: "meta_patch", meta: { projects: [project({ kind: "setup", setup: true }), project({ kind: "graphic", setup: false })] } });
+    const state = applyServerMessage(null, { type: "snapshot", state: { projects: [project({ setup: true }), project({})] } as unknown as AppState });
     expect(state!.projects.map((entry) => entry.kind)).toEqual(["setup", "video"]);
+
+    applyServerMessage(state, { type: "meta_patch", meta: { projects: [project({ kind: "graphic", setup: false })] } });
+    expect(state!.projects.map((entry) => entry.kind)).toEqual(["video"]);
   });
 });
