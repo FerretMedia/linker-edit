@@ -309,6 +309,8 @@ A skill says how one kind of work is done, such as color grading. The agent sees
 
 Bring your own skills by dropping them on the **Skills** card, or with **Import**: your own, for every project, in **Settings → Skills**; a brand's, sub-brand's or series' on the Brands page. Drop one `SKILL.md`, a skill's folder, a folder of many skills, or a `.zip` or `.skill` export, such as Claude's. Every `SKILL.md` makes its folder a skill, with its `references/`, `scripts/` and other text files; a loose `.md` file becomes a skill by itself. A skill of the same name is replaced whole. Hidden files, binaries and files over 256 KB are left out, and the app says which and why. One drop can be up to 8 MB.
 
+**Import → From Git…** takes skills from a Git repo: paste a link to it, or to a folder or `SKILL.md` in it, such as `https://github.com/anthropics/skills`. Only folders with a `SKILL.md` come in; the repo's docs and code are left out without a word. A public GitHub repo downloads without Git. Any other host, or a private repo, needs Git installed on the computer Linker-Edit runs on, signed in to that host: Linker-Edit never asks for a password. Each skill keeps the link to where it came from and the commit, in its `SKILL.md` front matter under `metadata`, and shows the repo next to its name. **Update from Git** asks each repo once and replaces the skills whose files changed there; one that is gone from the repo stays until you remove it. Skills only update when you click it, so a skill never changes under you.
+
 Each skill is a folder with a `SKILL.md` in the Agent Skills format, so you can also put one in place by hand:
 
 ```
