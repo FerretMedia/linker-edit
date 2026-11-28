@@ -239,6 +239,15 @@ class Timeline:
         self.data["playhead"] = timecode
         return True
 
+    def ExportFrame(self, offset, options):
+        if STATE.get("resolve_before_21_1_2"):
+            raise AttributeError("ExportFrame")
+        log("ExportFrame", self.data["name"], offset, {k: v for k, v in options.items() if k != "filePath"})
+        if offset < 0 or 90000 + offset >= self.GetEndFrame():
+            return {"success": False, "error": "Frame offset is outside the timeline."}
+        open(options["filePath"], "wb").write(PNG)
+        return {"success": True, "error": "", "width": 4, "height": 4}
+
     def Export(self, path, kind, subtype):
         log("Export", self.data["name"], os.path.basename(path), kind, subtype)
         open(path, "w").write("exported")
