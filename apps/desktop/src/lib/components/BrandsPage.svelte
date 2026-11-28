@@ -7,6 +7,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import type { AppMeta, ClientMessage, CollectionKind, CollectionSummary, SkillImportResult } from "#shared/protocol.ts";
+  import type { SkillImport } from "#lib/skillFiles.ts";
   import { parentOptions, roots, subtree } from "#lib/brands.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
@@ -35,7 +36,7 @@
     onMachine: (machineId: string) => void;
     send: (message: ClientMessage) => void;
     /** Into a brand's, sub-brand's or series' skills (id), or your own (null). */
-    importSkills: (id: string | null, files: { path: string; base64: string }[]) => Promise<SkillImportResult | { error: string }>;
+    importSkills: (id: string | null, from: SkillImport) => Promise<SkillImportResult | { error: string }>;
     onClose: () => void;
   } = $props();
 
@@ -356,9 +357,9 @@
               onSetup={() => send({ type: "setup_collection", id: selected.id })}
               onRemoveLesson={(lessonId) => send({ type: "remove_lesson", id: selected.id, lessonId })}
               onRemoveExample={(name) => send({ type: "remove_example", id: selected.id, name })}
-              onImportSkills={(files) =>
+              onImportSkills={(from) =>
                 // Older servers don't answer an import.
-                app.ownSkills ? importSkills(selected.id, files) : Promise.resolve({ error: `Update Linker-Edit on ${app.computer} to import skills.` })}
+                app.ownSkills ? importSkills(selected.id, from) : Promise.resolve({ error: `Update Linker-Edit on ${app.computer} to import skills.` })}
               onRemoveSkill={(name) => send({ type: "remove_skill", id: selected.id, name })}
               onDelete={() => {
                 send({ type: "delete_collection", id: selected.id });

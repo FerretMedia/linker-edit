@@ -1,10 +1,14 @@
 <script lang="ts">
   import FileUp from "@lucide/svelte/icons/file-up";
   import FolderUp from "@lucide/svelte/icons/folder-up";
+  import GitBranch from "@lucide/svelte/icons/git-branch";
+  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Upload from "@lucide/svelte/icons/upload";
   import X from "@lucide/svelte/icons/x";
+  import { parseGitLink, repoLabel, webUrl } from "#shared/gitSource.ts";
   import type { SavedSkill, SkillImportResult, SkippedFile } from "#shared/protocol.ts";
-  import { droppedFiles, importSummary, pickedFiles, readForImport, type PickedFile } from "#lib/skillFiles.ts";
+  import { droppedFiles, importSummary, listed, pickedFiles, readForImport, type PickedFile, type SkillImport } from "#lib/skillFiles.ts";
 
   // Skills of a brand, sub-brand or series, or your own: the list, and skill files dropped on it or picked to import.
   let {
@@ -19,15 +23,18 @@
     shared: { name: string }[];
     /** What these skills are for, under the heading. */
     about: string;
-    onImport: (files: { path: string; base64: string }[]) => Promise<SkillImportResult | { error: string }>;
+    onImport: (from: SkillImport) => Promise<SkillImportResult | { error: string }>;
     onRemove: (name: string) => void;
   } = $props();
 
   let over = $state(false);
   // dragenter and dragleave come for every element inside too.
   let depth = 0;
-  let busy = $state(false);
+  // What an import is doing while it runs, such as "Getting skills from o/r…"; null when none runs.
+  let progress = $state<string | null>(null);
   let menu = $state(false);
+  // The field to paste a Git link in; null while it's closed.
+  let gitLink = $state<string | null>(null);
   let notice = $state<{ text: string; error: boolean; skipped: SkippedFile[] } | null>(null);
   let root: HTMLDivElement;
   let fileInput: HTMLInputElement;
@@ -35,28 +42,56 @@
 
   const carriesFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files");
 
-  async function importFiles(picked: Promise<PickedFile[]>) {
-    busy = true;
+  // Where the skills listed here came from in Git, as "owner/repo", each once.
+  const repos = $derived([...new Set(skills.flatMap((skill) => (skill.source ? [parseGitLink(skill.source)] : [])).flatMap((source) => (source ? [repoLabel(source)] : [])))]);
+
+  /** Runs an import and shows what it did. get gives what to send, or an error, and what was left out before sending. */
+  async function run(doing: string, get: () => Promise<{ from: SkillImport | null; skipped: SkippedFile[] } | { error: string }>, failed: string) {
+    progress = doing;
     notice = null;
     try {
-      const read = await readForImport(await picked);
-      if ("error" in read) {
-        notice = { text: read.error, error: true, skipped: [] };
+      const got = await get();
+      if ("error" in got) {
+        notice = { text: got.error, error: true, skipped: [] };
         return;
       }
-      const result = read.files.length ? await onImport(read.files) : { imported: [], replaced: [], skipped: [] };
+      const result = got.from ? await onImport(got.from) : { imported: [], replaced: [], skipped: [] };
       if ("error" in result) {
         notice = { text: result.error, error: true, skipped: [] };
         return;
       }
-      const all = { ...result, skipped: [...read.skipped, ...result.skipped] };
-      notice = { text: importSummary(all), error: all.imported.length === 0, skipped: all.skipped };
+      const all = { ...result, skipped: [...got.skipped, ...result.skipped] };
+      notice = { text: importSummary(all), error: all.imported.length === 0 && !all.current?.length, skipped: all.skipped };
     } catch (error) {
-      notice = { text: `Couldn't read what was dropped: ${error instanceof Error ? error.message : String(error)}`, error: true, skipped: [] };
+      notice = { text: `${failed}: ${error instanceof Error ? error.message : String(error)}`, error: true, skipped: [] };
     } finally {
-      busy = false;
+      progress = null;
     }
   }
+
+  const importFiles = (picked: Promise<PickedFile[]>) =>
+    run(
+      "Importing…",
+      async () => {
+        const read = await readForImport(await picked);
+        return "error" in read ? read : { from: read.files.length ? { files: read.files } : null, skipped: read.skipped };
+      },
+      "Couldn't read what was dropped",
+    );
+
+  function importGit(event: SubmitEvent) {
+    event.preventDefault();
+    const link = gitLink?.trim() ?? "";
+    const source = parseGitLink(link);
+    if (!source) {
+      notice = { text: "That isn't a link to a Git repository, such as https://github.com/owner/repo.", error: true, skipped: [] };
+      return;
+    }
+    gitLink = null;
+    void run(`Getting skills from ${repoLabel(source)}…`, async () => ({ from: { git: link }, skipped: [] }), "Couldn't import from Git");
+  }
+
+  const update = () => run(`Checking ${listed(repos)} for changes…`, async () => ({ from: { update: true }, skipped: [] }), "Couldn't update from Git");
 
   function picked(event: Event & { currentTarget: HTMLInputElement }) {
     const files = pickedFiles(event.currentTarget.files ?? new DataTransfer().files);
@@ -108,10 +143,16 @@
 >
   <div class="flex items-center gap-2">
     <p class="flex-1 text-sm">Skills</p>
+    {#if repos.length}
+      <button type="button" class="{button} flex items-center gap-1.5" disabled={!!progress} title="Take what changed in {listed(repos)}" onclick={update}>
+        <RefreshCw class="size-3.5" />
+        Update from Git
+      </button>
+    {/if}
     <div class="relative">
-      <button type="button" class="{button} flex items-center gap-1.5" aria-haspopup="menu" aria-expanded={menu} disabled={busy} onclick={() => (menu = !menu)}>
+      <button type="button" class="{button} flex items-center gap-1.5" aria-haspopup="menu" aria-expanded={menu} disabled={!!progress} onclick={() => (menu = !menu)}>
         <Upload class="size-3.5" />
-        {busy ? "Importing…" : "Import"}
+        Import
       </button>
       {#if menu}
         <div class="absolute top-full right-0 z-50 mt-1 w-40 rounded-lg border bg-card p-1 shadow-lg shadow-black/10" role="menu">
@@ -123,6 +164,10 @@
             <FolderUp class="size-3.5 shrink-0" />
             A folder
           </button>
+          <button type="button" role="menuitem" class={item} onclick={() => ((menu = false), (gitLink = ""))}>
+            <GitBranch class="size-3.5 shrink-0" />
+            From Git…
+          </button>
         </div>
       {/if}
     </div>
@@ -130,6 +175,45 @@
     <input bind:this={folderInput} type="file" class="hidden" webkitdirectory aria-label="Import a folder of skills" onchange={picked} />
   </div>
   <p class="text-xs text-muted-foreground">{about}</p>
+
+  {#if gitLink !== null}
+    <form class="flex items-center gap-2" onsubmit={importGit}>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+        aria-label="Link to a Git repository"
+        placeholder="Paste a link, such as https://github.com/owner/repo"
+        inputmode="url"
+        autocomplete="off"
+        spellcheck="false"
+        autofocus
+        bind:value={gitLink}
+        onkeydown={(event) => event.key === "Escape" && (gitLink = null)}
+      />
+      <button
+        type="submit"
+        class="h-8 rounded-md bg-primary px-3 text-xs whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+        disabled={!gitLink.trim()}
+      >
+        Import
+      </button>
+      <button
+        type="button"
+        class="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        aria-label="Cancel"
+        onclick={() => (gitLink = null)}
+      >
+        <X class="size-3.5" />
+      </button>
+    </form>
+  {/if}
+
+  {#if progress}
+    <p class="flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs text-muted-foreground" role="status">
+      <LoaderCircle class="size-3.5 shrink-0 animate-spin text-primary" />
+      {progress}
+    </p>
+  {/if}
 
   {#if notice}
     <div class="flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs {notice.error ? 'border-destructive/40 text-destructive' : ''}" role="status">
@@ -160,9 +244,23 @@
   {#if skills.length}
     <ul class="divide-y rounded-md border bg-card">
       {#each skills as skill (skill.name)}
+        {@const source = skill.source ? parseGitLink(skill.source) : null}
+        {@const href = source && webUrl(source)}
         <li class="flex items-center gap-2 px-2.5 py-1.5">
           <div class="min-w-0 flex-1" title={skill.file}>
-            <p class="truncate text-sm">{skill.name}</p>
+            <p class="flex min-w-0 items-center gap-1.5">
+              <span class="truncate text-sm">{skill.name}</span>
+              {#if source}
+                <svelte:element
+                  this={href ? "a" : "span"}
+                  class="shrink-0 rounded border px-1 font-mono text-2xs text-muted-foreground {href ? 'transition-colors hover:text-foreground' : ''}"
+                  href={href || undefined}
+                  target={href ? "_blank" : undefined}
+                  rel={href ? "noreferrer" : undefined}
+                  title="Imported from {skill.source}">{repoLabel(source)}</svelte:element
+                >
+              {/if}
+            </p>
             {#if shared.some((other) => other.name === skill.name)}
               <p class="truncate text-xs text-muted-foreground"><span class="text-foreground">Adds to the one every project gets</span>{skill.description ? ` · ${skill.description}` : ""}</p>
             {:else if skill.description}
