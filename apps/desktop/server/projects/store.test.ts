@@ -50,10 +50,10 @@ describe("fileProjectStore", () => {
     const { root, open } = setup();
     const store = open();
     const link = { kind: "cloud" as const, name: 'Client: "X"', projectId: null };
-    const a = store.create({ name: null, link, local: { folder: ["Clients"] } });
-    const b = store.create({ name: null, link, local: {} });
+    const a = store.create({ name: null, kind: "video", link, local: { folder: ["Clients"] } });
+    const b = store.create({ name: null, kind: "video", link, local: {} });
     expect([a.dir, b.dir]).toEqual([path.join(root, "Client X"), path.join(root, "Client X 2")]);
-    expect(JSON.parse(fs.readFileSync(path.join(a.dir, "linker-edit.json"), "utf8"))).toEqual({ version: 1, name: null, resolve: link });
+    expect(JSON.parse(fs.readFileSync(path.join(a.dir, "linker-edit.json"), "utf8"))).toEqual({ version: 1, name: null, kind: "video", resolve: link });
 
     store.saveThread(a, thread());
     store.saveThread(a, thread({ id: "t2", archivedAt: "2026-11-09T11:00:00.000Z" }));
@@ -93,6 +93,7 @@ describe("fileProjectStore", () => {
     expect(JSON.parse(fs.readFileSync(path.join(old, "linker-edit.json"), "utf8"))).toEqual({
       version: 1,
       name: "Old",
+      kind: "video",
       resolve: null,
       collection: { id: "c1", name: "Podcast" },
     });
@@ -100,7 +101,7 @@ describe("fileProjectStore", () => {
 
     // Out of it again, the file is as it was.
     store.saveProject({ ...project, collection: null });
-    expect(JSON.parse(fs.readFileSync(path.join(old, "linker-edit.json"), "utf8"))).toEqual({ version: 1, name: "Old", resolve: null });
+    expect(JSON.parse(fs.readFileSync(path.join(old, "linker-edit.json"), "utf8"))).toEqual({ version: 1, name: "Old", kind: "video", resolve: null });
   });
 
   it("knows a brand's setup project from its linker-edit.json, and keeps it one when saved", () => {
@@ -114,17 +115,19 @@ describe("fileProjectStore", () => {
     };
     const brand = adopt("Ferret setup", { collection: { id: "c1", name: "Ferret" }, setup: true });
     const episode = adopt("Episode 12", {});
-    expect(brand.setup).toBe(true);
-    expect(episode.setup).toBeUndefined();
+    expect(brand.kind).toBe("setup");
+    expect(episode.kind).toBe("video");
 
     store.saveProject({ ...brand, pinned: true });
-    expect(open().load().find((entry) => entry.project.dir === brand.dir)?.project.setup).toBe(true);
+    // An older Linker-Edit reads only setup.
+    expect(JSON.parse(fs.readFileSync(path.join(brand.dir, "linker-edit.json"), "utf8"))).toMatchObject({ kind: "setup", setup: true });
+    expect(open().load().find((entry) => entry.project.dir === brand.dir)?.project.kind).toBe("setup");
   });
 
   it("rebuilds a damaged project list from the project folders, keeping the damaged file", () => {
     const { home, root, open, errors } = setup();
     const store = open();
-    const a = store.create({ name: "Doc", link: null, local: {} });
+    const a = store.create({ name: "Doc", kind: "video", link: null, local: {} });
     store.saveThread(a, thread());
     fs.writeFileSync(path.join(root, "projects.json"), '{"version": 1, "proj');
 
@@ -140,7 +143,7 @@ describe("fileProjectStore", () => {
   it("skips a damaged thread file and says so", () => {
     const { open, errors } = setup();
     const store = open();
-    const project = store.create({ name: "Doc", link: null, local: {} });
+    const project = store.create({ name: "Doc", kind: "video", link: null, local: {} });
     store.saveThread(project, thread());
     fs.writeFileSync(path.join(project.dir, ".linker-edit", "threads", "t2.json"), '{"version": 1, "thread": {');
     expect(open().load()[1]!.threads).toEqual([thread()]);
@@ -149,7 +152,7 @@ describe("fileProjectStore", () => {
   it("keeps the sidebar fields: a thread's pin, settle, snooze and read times, a project's icon, pin and archive", () => {
     const { root, open } = setup();
     const store = open();
-    const project = store.create({ name: "Promo", link: null, local: {} });
+    const project = store.create({ name: "Promo", kind: "video", link: null, local: {} });
     const sidebar = {
       pinnedAt: "2026-11-10T09:00:00.000Z",
       settledAt: "2026-11-11T09:00:00.000Z",
@@ -175,7 +178,7 @@ describe("fileProjectStore", () => {
   it("loads files from before the sidebar fields with them empty, and ignores a malformed icon", () => {
     const { open } = setup();
     const store = open();
-    const project = store.create({ name: "Old", link: null, local: {} });
+    const project = store.create({ name: "Old", kind: "video", link: null, local: {} });
     const old = { id: "t1", title: "Old thread", provider: "claude", resumeId: null, items: [], context: null, createdAt: "2026-11-01T10:00:00.000Z", updatedAt: "2026-11-01T10:00:00.000Z", archivedAt: null };
     fs.mkdirSync(path.join(project.dir, ".linker-edit", "threads"), { recursive: true });
     fs.writeFileSync(path.join(project.dir, ".linker-edit", "threads", "t1.json"), JSON.stringify({ version: 1, thread: { ...old, pinnedAt: "not a date" } }));

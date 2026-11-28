@@ -82,9 +82,17 @@ export interface ThreadSummary extends ThreadSidebarState {
   waiting: boolean;
 }
 
+/**
+ * What a project is: a video, edited in its Resolve project, or a brand's, sub-brand's or series' setup threads, where
+ * the agent studies example videos and finished projects and writes the brief. A setup project has no Resolve project
+ * and never gets one. What differs per kind is in shared/project-kind.ts.
+ */
+export type ProjectKind = "video" | "setup";
+
 export interface ProjectSummary extends ProjectSidebarState {
   id: string;
   name: string;
+  kind: ProjectKind;
   /** The project's working folder: its edit history, notes and exports. */
   dir: string;
   /** Null until the project's first turn with Resolve open, or until it is linked by hand. */

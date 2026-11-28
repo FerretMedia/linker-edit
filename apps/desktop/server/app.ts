@@ -44,6 +44,7 @@ import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
 import { NEW_THREAD_SIDEBAR, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
+import { PROJECT_KINDS } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
@@ -237,7 +238,7 @@ export function createApp(options: AppOptions) {
 
   function projectName(saved: SavedProject): string {
     // Follows a rename of what it sets up.
-    if (saved.setup) return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
+    if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
   const resolveBusy = () => turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || toolCalls > 0;
@@ -254,8 +255,7 @@ export function createApp(options: AppOptions) {
   function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
-    // A setup project has no Resolve project, so nothing to keep a history of.
-    state.history = saved.setup ? undefined : options.createHistory?.(saved.dir, (open) => {
+    state.history = !PROJECT_KINDS[saved.kind].ownsResolveProject ? undefined : options.createHistory?.(saved.dir, (open) => {
       const link = state.saved.link;
       if (!link) return null;
       const same = link.projectId && open.id ? link.projectId === open.id : link.name === open.name;
@@ -275,7 +275,7 @@ export function createApp(options: AppOptions) {
         options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved)),
       history: () => project.history,
       backup: () => (options.backupProject ? options.backupProject(project.saved.dir) : Promise.resolve(null)),
-      changeRefusal: async () => (visit ? VISIT_REFUSAL : project.saved.setup ? SETUP_REFUSAL : midTurnRefusal(project)),
+      changeRefusal: async () => (visit ? VISIT_REFUSAL : PROJECT_KINDS[project.saved.kind].ownsResolveProject ? midTurnRefusal(project) : SETUP_REFUSAL),
       endTurn: endVisit,
       claim() {
         if (resolveBusy()) return false;
@@ -352,7 +352,7 @@ export function createApp(options: AppOptions) {
   /** Why a thread of this project can't run against Resolve now; null when it can. */
   function projectRefusal(project: ProjectState): string | null {
     const open = openProject(resolve);
-    if (!open || project.saved.setup) return null;
+    if (!open || !PROJECT_KINDS[project.saved.kind].ownsResolveProject) return null;
     const { link } = project.saved;
     if (link) {
       if (isLinkedProject(link, project.saved.local, open)) return null;
@@ -410,8 +410,8 @@ export function createApp(options: AppOptions) {
   }
 
   async function checkBeforeTurn(project: ProjectState, ask: Ask | null): Promise<{ refusal: string } | { notice: string | null }> {
-    // Never linked to whatever Resolve has open: it studies files.
-    if (project.saved.setup) return { notice: null };
+    // Never linked to whatever Resolve has open.
+    if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return { notice: null };
     await refreshResolve();
     const refusal = projectRefusal(project);
     const { link } = project.saved;
@@ -432,7 +432,7 @@ export function createApp(options: AppOptions) {
       const visited = projects.get(visit.projectId);
       return visited && isOpen(visited) ? null : "Resolve doesn't have the visited project open any more. Call end_visit.";
     }
-    if (project.saved.setup) return null;
+    if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return null;
     if (!openProject(resolve)) await refreshResolve();
     if (resolve.state === "not_running") return "Resolve isn't running. Start it with start_resolve.";
     if (resolve.state === "blocked") {
@@ -449,7 +449,7 @@ export function createApp(options: AppOptions) {
   function listProjects(): string {
     const listed = [...projects.values()].flatMap((project) => {
       const { saved } = project;
-      if (!saved.link || saved.setup) return [];
+      if (!saved.link || !PROJECT_KINDS[saved.kind].ownsResolveProject) return [];
       return [
         {
           name: projectName(saved),
@@ -467,7 +467,7 @@ export function createApp(options: AppOptions) {
   /** The visit_project tool: another project in Resolve, read only, until end_visit or the end of the turn. */
   async function visitProject(own: ProjectState, input: Record<string, unknown>, thread: Thread, signal: AbortSignal | undefined): Promise<string> {
     const wanted = typeof input.project === "string" ? input.project.trim() : "";
-    const matches = [...projects.values()].filter(({ saved }) => saved.link && !saved.setup && (projectName(saved) === wanted || saved.id === wanted));
+    const matches = [...projects.values()].filter(({ saved }) => saved.link && PROJECT_KINDS[saved.kind].ownsResolveProject && (projectName(saved) === wanted || saved.id === wanted));
     const target = matches[0];
     if (!target?.saved.link || matches.length > 1) {
       throw new Error(matches.length > 1 ? `More than one project is called "${wanted}".` : `There is no project "${wanted}" in Linker-Edit. list_projects lists them.`);
@@ -528,7 +528,7 @@ export function createApp(options: AppOptions) {
       }
       default:
         if (visit) throw new Error(VISIT_REFUSAL);
-        if (project.saved.setup) throw new Error(SETUP_REFUSAL);
+        if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) throw new Error(SETUP_REFUSAL);
         return holdingResolve(() => startResolve(turn.thread, project, turn.signal));
     }
   }
@@ -589,6 +589,7 @@ export function createApp(options: AppOptions) {
     return [...projects.values()].map(({ saved }) => ({
       id: saved.id,
       name: projectName(saved),
+      kind: saved.kind,
       dir: saved.dir,
       link: saved.link,
       local: saved.local,
@@ -597,7 +598,7 @@ export function createApp(options: AppOptions) {
       pinned: saved.pinned,
       archived: saved.archived,
       threads: projectThreads(saved.id).map((thread) => thread.summary()),
-      setup: saved.setup === true,
+      setup: saved.kind === "setup",
       autonomous: collections.autonomous(saved),
     }));
   }
@@ -800,14 +801,14 @@ export function createApp(options: AppOptions) {
   /** A project's PROJECT.md as it is on disk. A setup project has none. */
   function publishProjectFile(projectId: string, client?: Client) {
     const saved = projects.get(projectId)?.saved;
-    if (!saved || saved.setup) return;
+    if (!saved || !PROJECT_KINDS[saved.kind].panels.includes("file")) return;
     const message: ServerMessage = { type: "project_file", projectId, file: path.join(saved.dir, PROJECT_NOTES_FILE), text: readProjectFile(saved.dir) };
     for (const target of client ? [client] : clients.keys()) send(target, message);
   }
 
   function saveProjectFile(client: Client, projectId: string, text: unknown) {
     const saved = projects.get(projectId)?.saved;
-    if (!saved || saved.setup || typeof text !== "string") return;
+    if (!saved || !PROJECT_KINDS[saved.kind].panels.includes("file") || typeof text !== "string") return;
     const refusal = writeProjectFile(saved.dir, text);
     if (refusal) return toast(client, refusal);
     // Codex reads it from AGENTS.md, so that follows at once.
@@ -965,7 +966,7 @@ export function createApp(options: AppOptions) {
       select(client, defaultThread(existing.saved.id));
       return;
     }
-    const state = addProject(store.create({ name: null, ...next, collection }));
+    const state = addProject(store.create({ name: null, kind: "video", ...next, collection }));
     state.history?.commitProjectFile(`Link to Resolve project "${next.link.name}"`).catch((error: unknown) => console.error(error));
     select(client, defaultThread(state.saved.id));
   }
@@ -1043,7 +1044,7 @@ export function createApp(options: AppOptions) {
   /** A video started from its brief. Its files are written when nothing can refuse the turn any more, so a refused start can be sent again. */
   function startVideo(client: Client, current: { thread: Thread; projectId: string }, sent: unknown) {
     const project = projects.get(current.projectId);
-    if (!project || project.saved.setup || current.thread.busy) return;
+    if (!project || project.saved.kind !== "video" || current.thread.busy) return;
     const brief = parseBrief(sent);
     if ("refusal" in brief) return toast(client, brief.refusal);
     const taken = briefRefusal(project.saved.dir, brief);
@@ -1062,7 +1063,7 @@ export function createApp(options: AppOptions) {
   function relink(client: Client, projectId: string) {
     const project = projects.get(projectId);
     const open = openProject(resolve);
-    if (project?.saved.setup) return;
+    if (project && !PROJECT_KINDS[project.saved.kind].ownsResolveProject) return;
     if (!project || !open) {
       if (project) toast(client, "Open the project in Resolve first, then link it.");
       return;
@@ -1355,7 +1356,7 @@ export function createApp(options: AppOptions) {
     if ("refusal" in turn) return { text: turn.refusal, isError: true };
     if (!run) return { text: "Linker-Edit can't reach Resolve's tools here.", isError: true };
     const project = projects.get(turn.projectId)!;
-    if (project.saved.setup) return { text: SETUP_REFUSAL, isError: true };
+    if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return { text: SETUP_REFUSAL, isError: true };
     try {
       const result = await holdingResolve(() =>
         libraryImport(input, {
@@ -1423,10 +1424,10 @@ export function createApp(options: AppOptions) {
   function openSetup(client: Client, collectionId: string) {
     const collection = collections.get(collectionId);
     if (!collection) return;
-    const existing = [...projects.values()].find((project) => project.saved.setup && project.saved.collection?.id === collectionId);
+    const existing = [...projects.values()].find((project) => project.saved.kind === "setup" && project.saved.collection?.id === collectionId);
     const project =
       existing ??
-      addProject(store.create({ name: `${collection.name} setup`, link: null, local: {}, collection: { id: collection.id, name: collection.name }, setup: true }));
+      addProject(store.create({ name: `${collection.name} setup`, kind: "setup", link: null, local: {}, collection: { id: collection.id, name: collection.name } }));
     select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
   }
 
@@ -1723,7 +1724,7 @@ export function createApp(options: AppOptions) {
       const project = projects.get(turn.projectId)!;
       try {
         if (APP_TOOLS.has(tool)) return { text: await appTool(tool, input, turn), isError: false };
-        if (project.saved.setup && !visit && !usesNoResolve(tool, input)) return { text: SETUP_REFUSAL, isError: true };
+        if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject && !visit && !usesNoResolve(tool, input)) return { text: SETUP_REFUSAL, isError: true };
         if (visit && refusedInVisit(definition)) return { text: VISIT_REFUSAL, isError: true };
         const wrong = usesNoResolve(tool, input) ? null : await midTurnRefusal(project);
         if (wrong) return { text: wrong, isError: true };

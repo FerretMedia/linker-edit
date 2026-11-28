@@ -45,6 +45,7 @@ export const workspaceProject: SavedProject = {
   id: "workspace",
   dir: "/work",
   name: null,
+  kind: "video",
   link: null,
   local: {},
   icon: null,
