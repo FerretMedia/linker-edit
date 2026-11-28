@@ -1709,6 +1709,15 @@ export function createApp(options: AppOptions) {
       const replaces = timeline && !commit ? readOrigins(project.saved.dir)[timeline.id] : undefined;
       return timeline && replaces ? { ...timeline, replaces } : timeline;
     },
+    /** A picture of a timeline in the project open in Resolve, for comparing the AI version with the one it replaces. */
+    timelineStill: async (projectId: string | null, id: string, seconds: number) => {
+      const project = projectId ? projects.get(projectId) : undefined;
+      if (!project || !options.preview) throw new Error("There is nothing to show a picture of here.");
+      if (resolveBusy()) throw new Error("Resolve is busy with a turn, a render or an open. Compare when it's done.");
+      const refusal = projectRefusal(project);
+      if (refusal) throw new Error(refusal);
+      return options.preview.still(id, seconds);
+    },
     busy: resolveBusy,
     /**
      * One of Linker-Edit's Resolve tools, called by an agent's "linker" MCP server. Only the thread with a

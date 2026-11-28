@@ -230,4 +230,13 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(await names(null)).toEqual(["Edit"]);
     expect(await names("t2")).toEqual(["AI - Cut"]);
   });
+
+  it("exports a still at a time in seconds from the timeline's start, and puts the playhead back", async () => {
+    const { connection, calls } = resolve();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
+    const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [1.2], dir });
+    // 25 fps, starting at one hour: 1.2 s in is frame 90030.
+    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90030, ok: true }]);
+    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual(["01:00:01:05", "01:00:00:00"]);
+  });
 });

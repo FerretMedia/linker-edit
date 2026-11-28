@@ -548,6 +548,19 @@ export function createServer(
         .catch((error: unknown) => json(500, { error: error instanceof Error ? error.message : String(error) }));
       return;
     }
+    if (urlPath === "/api/still") {
+      const id = query.get("id");
+      const seconds = Number(query.get("at"));
+      if (!id || !query.has("at") || !Number.isFinite(seconds) || seconds < 0) {
+        json(400, { error: "Ask for a timeline id and a time in seconds (at)." });
+        return;
+      }
+      app
+        .timelineStill(query.get("project") || null, id, seconds)
+        .then((still) => res.writeHead(200, { "content-type": still.type, "cache-control": "no-store" }).end(still.data))
+        .catch((error: unknown) => json(500, { error: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
     if (urlPath === "/api/usage" || urlPath === "/api/usage/limits") {
       const usage = app.usage;
       const window = urlPath === "/api/usage" ? parseUsageWindow(query) : null;

@@ -100,7 +100,7 @@ const app = createApp({
   createHistory: replay
     ? undefined
     : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
-  preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve }),
+  preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve, ffmpeg: findFfmpeg }),
   resolveProjects: createResolveProjects(resolve),
   resolveTools: (tool, input, dir, signal) => runResolveTool(resolve, tool, input, { dir, signal }),
   // A replayed turn never touches Resolve, so there is nothing to back up.

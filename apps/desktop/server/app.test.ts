@@ -860,6 +860,7 @@ describe("app preview", () => {
         return { stop: () => ((render.stopped = true), onEvent({ event: "error", message: "Preview stopped.", stopped: true })) };
       },
       file: () => null,
+      still: async () => ({ data: Buffer.from("png"), type: "image/png" }),
     };
     return { renderer, renders };
   }
@@ -885,12 +886,14 @@ describe("app preview", () => {
     send({ type: "render_preview" });
     expect(client.state.items).toEqual([]);
     expect(renders).toHaveLength(1);
+    await expect(app.timelineStill(client.state.projectId, "t1", 2)).rejects.toThrow("Resolve is busy");
 
     renders[0]!.emit({ event: "start", timeline: { id: "t1", name: "AI - Cut" } });
     renders[0]!.emit({ event: "progress", percent: 40 });
     expect(client.state.preview).toEqual({ state: "rendering", timeline: { id: "t1", name: "AI - Cut" }, percent: 40 });
     renders[0]!.emit({ event: "done", file: "/previews/preview-1.mp4" });
     expect(client.state.preview).toMatchObject({ state: "ready", url: "/preview/preview-1.mp4", outdated: false });
+    expect(await app.timelineStill(client.state.projectId, "t1", 2)).toEqual({ data: Buffer.from("png"), type: "image/png" });
 
     send({ type: "send", text: "cut it" });
     await turnDone();
@@ -931,7 +934,7 @@ describe("app projects", () => {
   }
 
   it("shows a preview only in its own project's threads", () => {
-    const preview: PreviewRenderer = { render: () => ({ stop() {} }), file: () => null };
+    const preview: PreviewRenderer = { render: () => ({ stop() {} }), file: () => null, still: async () => ({ data: Buffer.from("png"), type: "image/png" }) };
     const { client, send } = setupWith({
       store: memoryProjectStore([{ project: linked("Interview", null) }, { project: linked("Promo", null) }]),
       preview,
@@ -946,7 +949,7 @@ describe("app projects", () => {
 
   it("doesn't preview another Resolve project as this project's", async () => {
     const renders: (string | null)[] = [];
-    const preview: PreviewRenderer = { render: (id) => (renders.push(id), { stop() {} }), file: () => null };
+    const preview: PreviewRenderer = { render: (id) => (renders.push(id), { stop() {} }), file: () => null, still: async () => ({ data: Buffer.from("png"), type: "image/png" }) };
     const { app, client, send } = setupWith({
       store: memoryProjectStore([{ project: linked("Interview", "int-id") }]),
       checkResolve: async () => connected("Promo", "promo-id"),
@@ -958,6 +961,7 @@ describe("app projects", () => {
     expect(renders).toEqual([]);
     expect(client.toasts).toEqual([expect.stringContaining('Resolve has "Promo" open')]);
     await expect(app.playableTimeline("interview", null, null)).rejects.toThrow('Resolve has "Promo" open');
+    await expect(app.timelineStill("interview", "t1", 2)).rejects.toThrow('Resolve has "Promo" open');
     // A saved version comes from the edit history, not from Resolve.
     expect(await app.playableTimeline("interview", "t1", "abc1234")).toEqual({ id: "t1" });
   });

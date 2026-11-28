@@ -74,3 +74,27 @@ describe("createPreviewRenderer", () => {
     expect(result.events.at(-1)).toEqual({ event: "error", message: "Resolve's render ended with status Failed." });
   });
 });
+
+describe("still", () => {
+  function setup(exported: (dir: string) => { file: string; ok: boolean }[]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-still-"));
+    const { connection, scripts } = fakeConnection({ script: (_name, args) => ({ timeline: "AI - Cut", stills: exported((args as { dir: string }).dir) }) });
+    return { renderer: createPreviewRenderer({ dir, connection }), scripts, dir };
+  }
+
+  it("has Resolve export the picture at a time, and keeps no file", async () => {
+    const { renderer, scripts, dir } = setup((out) => {
+      fs.writeFileSync(path.join(out, "frame-0-90030.png"), "png");
+      return [{ file: path.join(out, "frame-0-90030.png"), ok: true }];
+    });
+    expect(await renderer.still("t1", 1.2)).toEqual({ data: Buffer.from("png"), type: "image/png" });
+    expect(scripts).toEqual([{ name: "timeline_stills", args: { timeline: "t1", seconds: [1.2], dir: expect.any(String) }, timeout: 30 }]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("says so when Resolve exported nothing", async () => {
+    const { renderer, dir } = setup((out) => [{ file: path.join(out, "frame-0-90030.png"), ok: false }]);
+    await expect(renderer.still("t1", 1.2)).rejects.toThrow("Resolve exported no picture there");
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+});
