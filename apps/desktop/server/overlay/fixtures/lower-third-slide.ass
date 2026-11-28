@@ -1,0 +1,82 @@
+[Script Info]
+; Title by Linker-Edit
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: None
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Title,Montserrat Black,65,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,3.9,4,96,96,0,1
+Style: Subtitle,Montserrat,41,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,1.2,2.5,4,96,96,0,1
+Style: Accent,Montserrat Black,65,&H0000D4FF,&H000000FF,&H0000D4FF,&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,96,96,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.04,Accent,,0,0,0,,{\an7\pos(96,882.8)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.04,0:00:00.08,Accent,,0,0,0,,{\an7\pos(96,859.3)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.08,0:00:00.12,Accent,,0,0,0,,{\an7\pos(96,839.6)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.12,0:00:00.16,Accent,,0,0,0,,{\an7\pos(96,823.5)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.16,0:00:00.20,Accent,,0,0,0,,{\an7\pos(96,810.6)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.20,0:00:00.24,Accent,,0,0,0,,{\an7\pos(96,800.6)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.24,0:00:00.28,Accent,,0,0,0,,{\an7\pos(96,793)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.28,0:00:00.32,Accent,,0,0,0,,{\an7\pos(96,787.6)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.32,0:00:00.36,Accent,,0,0,0,,{\an7\pos(96,784)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.36,0:00:00.40,Accent,,0,0,0,,{\an7\pos(96,781.8)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.40,0:00:00.44,Accent,,0,0,0,,{\an7\pos(96,780.7)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.44,0:00:00.48,Accent,,0,0,0,,{\an7\pos(96,780.3)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.48,0:00:01.64,Accent,,0,0,0,,{\an7\pos(96,780.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.64,0:00:01.68,Accent,,0,0,0,,{\an7\pos(96,780.2)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.68,0:00:01.72,Accent,,0,0,0,,{\an7\pos(96,780.5)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.72,0:00:01.76,Accent,,0,0,0,,{\an7\pos(96,782.2)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.76,0:00:01.80,Accent,,0,0,0,,{\an7\pos(96,786.1)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.80,0:00:01.84,Accent,,0,0,0,,{\an7\pos(96,793.5)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.84,0:00:01.88,Accent,,0,0,0,,{\an7\pos(96,805.3)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.88,0:00:01.92,Accent,,0,0,0,,{\an7\pos(96,822.4)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.92,0:00:01.96,Accent,,0,0,0,,{\an7\pos(96,846.3)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.96,0:00:02.00,Accent,,0,0,0,,{\an7\pos(96,877.5)\clip(0,780.2,1920,896.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 1,0:00:00.12,0:00:00.16,Title,,0,0,0,,{\q2\pos(130,869.5)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.16,0:00:00.20,Title,,0,0,0,,{\q2\pos(130,855.9)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.20,0:00:00.24,Title,,0,0,0,,{\q2\pos(130,844.7)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.24,0:00:00.28,Title,,0,0,0,,{\q2\pos(130,835.6)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.28,0:00:00.32,Title,,0,0,0,,{\q2\pos(130,828.4)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.32,0:00:00.36,Title,,0,0,0,,{\q2\pos(130,823)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.36,0:00:00.40,Title,,0,0,0,,{\q2\pos(130,818.9)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.40,0:00:00.44,Title,,0,0,0,,{\q2\pos(130,816.1)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.44,0:00:00.48,Title,,0,0,0,,{\q2\pos(130,814.3)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.48,0:00:00.52,Title,,0,0,0,,{\q2\pos(130,813.3)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.52,0:00:00.56,Title,,0,0,0,,{\q2\pos(130,812.8)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.56,0:00:00.60,Title,,0,0,0,,{\q2\pos(130,812.7)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.60,0:00:01.60,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya Jensen
+Dialogue: 1,0:00:01.60,0:00:01.64,Title,,0,0,0,,{\q2\pos(130,812.7)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.64,0:00:01.68,Title,,0,0,0,,{\q2\pos(130,813.1)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.68,0:00:01.72,Title,,0,0,0,,{\q2\pos(130,814.4)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.72,0:00:01.76,Title,,0,0,0,,{\q2\pos(130,817.4)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.76,0:00:01.80,Title,,0,0,0,,{\q2\pos(130,822.6)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.80,0:00:01.84,Title,,0,0,0,,{\q2\pos(130,830.8)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.84,0:00:01.88,Title,,0,0,0,,{\q2\pos(130,842.6)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.88,0:00:01.92,Title,,0,0,0,,{\q2\pos(130,858.6)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:01.92,0:00:01.96,Title,,0,0,0,,{\q2\pos(130,879.4)\clip(0,778.2,1920,851.1)}Maya Jensen
+Dialogue: 1,0:00:00.20,0:00:00.24,Subtitle,,0,0,0,,{\q2\pos(130,916.3)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.24,0:00:00.28,Subtitle,,0,0,0,,{\q2\pos(130,907)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.28,0:00:00.32,Subtitle,,0,0,0,,{\q2\pos(130,899.2)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.32,0:00:00.36,Subtitle,,0,0,0,,{\q2\pos(130,892.8)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.36,0:00:00.40,Subtitle,,0,0,0,,{\q2\pos(130,887.7)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.40,0:00:00.44,Subtitle,,0,0,0,,{\q2\pos(130,883.8)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.44,0:00:00.48,Subtitle,,0,0,0,,{\q2\pos(130,880.8)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.48,0:00:00.52,Subtitle,,0,0,0,,{\q2\pos(130,878.6)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.52,0:00:00.56,Subtitle,,0,0,0,,{\q2\pos(130,877.2)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.56,0:00:00.60,Subtitle,,0,0,0,,{\q2\pos(130,876.3)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.60,0:00:00.64,Subtitle,,0,0,0,,{\q2\pos(130,875.9)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.64,0:00:00.68,Subtitle,,0,0,0,,{\q2\pos(130,875.7)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:00.68,0:00:01.56,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.56,0:00:01.60,Subtitle,,0,0,0,,{\q2\pos(130,875.7)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.60,0:00:01.64,Subtitle,,0,0,0,,{\q2\pos(130,876.1)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.64,0:00:01.68,Subtitle,,0,0,0,,{\q2\pos(130,877.1)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.68,0:00:01.72,Subtitle,,0,0,0,,{\q2\pos(130,879.3)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.72,0:00:01.76,Subtitle,,0,0,0,,{\q2\pos(130,883)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.76,0:00:01.80,Subtitle,,0,0,0,,{\q2\pos(130,888.7)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.80,0:00:01.84,Subtitle,,0,0,0,,{\q2\pos(130,896.7)\clip(0,854,1920,899.9)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.84,0:00:01.88,Subtitle,,0,0,0,,{\q2\pos(130,907.6)\clip(0,854,1920,899.9)}Founder, Northwind Studio

@@ -6,6 +6,7 @@ import { captionLimits, captionsAss, type Frame } from "../overlay/ass.ts";
 import { clipSpeech, correctWords, groupCaptions, type TimelineClip } from "../overlay/captions.ts";
 import { renderOverlay } from "../overlay/render.ts";
 import { captionStyle } from "../overlay/style.ts";
+import { titleAss, titleStyle } from "../overlay/titles.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
@@ -43,6 +44,7 @@ const MAX_FRAMES = 12;
 /** Where each kind of overlay goes: a folder in the project's folder, a bin and a video track. */
 const OVERLAYS = {
   captions: { dir: "captions", bin: "Linker - Captions", track: "Captions" },
+  title: { dir: "titles", bin: "Linker - Titles", track: "Titles" },
 };
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
@@ -55,7 +57,7 @@ const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() ||
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? findFfmpeg)();
 
-/** What get_timeline returns, as far as captions read it. */
+/** What get_timeline returns, as far as captions and titles read it. */
 interface TimelineRead {
   id: string;
   name: string;
@@ -280,6 +282,31 @@ const HANDLERS: Record<string, Handler> = {
       ...(failed.length ? { not_transcribed: failed } : {}),
       check: "Look with view_frames at a few word times. Check names and numbers below: fix them with corrections.",
       captions: captions.map((caption) => `${frameOf(caption.start)}-${frameOf(caption.end)}: ${caption.lines.map((line) => line.map((word) => word.text).join(" ")).join(" / ")}`),
+    };
+  },
+
+  async add_animated_title(connection, input, context) {
+    const words = text(input.text);
+    if (!words) throw new Error("Pass the title's text.");
+    const styleName = text(input.style) ?? "lower_third";
+    const style = titleStyle(styleName, input.overrides);
+    const animation = text(input.animation) ?? "slide";
+    const start = num(input.frame);
+    if (start === undefined || !Number.isInteger(start)) throw new Error("Pass frame: the timeline frame the title starts at.");
+    const duration = num(input.duration);
+    if (duration !== undefined && !(Number.isInteger(duration) && duration > 0)) throw new Error("duration is a whole number of frames.");
+    const { read, frame } = await readAiTimeline(connection, { timeline: input.timeline, track_type: "video", from_frame: start, to_frame: start });
+    if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
+
+    const title = titleAss({ text: words, subtitle: text(input.subtitle) }, style, animation, frame, duration);
+    const placed = await placeOverlay(connection, context, "title", title, { timeline: read.id, frame, start, name: safeName(words.slice(0, 40)) });
+    const still = [title.still.from, Math.floor(title.frames / 2), title.still.to - 1].map((offset) => start + offset);
+    return {
+      ...placed,
+      style: styleName,
+      animation,
+      lines: title.lines,
+      check: `Look with view_frames at ${still.join(", ")}: in place after the way in, the middle, and the last frame before the way out.`,
     };
   },
 

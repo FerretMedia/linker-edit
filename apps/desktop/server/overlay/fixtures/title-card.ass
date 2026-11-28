@@ -1,0 +1,92 @@
+[Script Info]
+; Title by Linker-Edit
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: None
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Title,Montserrat Black,97,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3.9,4.9,5,151,151,0,1
+Style: Subtitle,Montserrat,43,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,1.7,2.2,5,151,151,0,1
+Style: Accent,Montserrat Black,97,&H0000D4FF,&H000000FF,&H0000D4FF,&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,151,151,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:00.00,0:00:00.03,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HF4&\3a&HF4&\4a&HFA&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.03,0:00:00.06,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HDF&\3a&HDF&\4a&HEF&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.06,0:00:00.10,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HCA&\3a&HCA&\4a&HE5&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.10,0:00:00.13,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HB5&\3a&HB5&\4a&HDA&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.13,0:00:00.16,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H9F&\3a&H9F&\4a&HCF&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.16,0:00:00.20,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H8A&\3a&H8A&\4a&HC5&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.20,0:00:00.23,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H75&\3a&H75&\4a&HBA&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.23,0:00:00.26,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H60&\3a&H60&\4a&HB0&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.26,0:00:00.30,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H4A&\3a&H4A&\4a&HA5&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.30,0:00:00.33,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H35&\3a&H35&\4a&H9A&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.33,0:00:00.36,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H20&\3a&H20&\4a&H90&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.36,0:00:00.40,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H0B&\3a&H0B&\4a&H85&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.40,0:00:01.60,Title,,0,0,0,,{\q2\pos(540,794.5)}YOUR FIRST CUT
+Dialogue: 1,0:00:01.60,0:00:01.63,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H0B&\3a&H0B&\4a&H85&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.63,0:00:01.66,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H20&\3a&H20&\4a&H90&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.66,0:00:01.70,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H35&\3a&H35&\4a&H9A&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.70,0:00:01.73,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H4A&\3a&H4A&\4a&HA5&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.73,0:00:01.76,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H60&\3a&H60&\4a&HB0&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.76,0:00:01.80,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H75&\3a&H75&\4a&HBA&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.80,0:00:01.83,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H8A&\3a&H8A&\4a&HC5&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.83,0:00:01.86,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&H9F&\3a&H9F&\4a&HCF&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.86,0:00:01.90,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HB5&\3a&HB5&\4a&HDA&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.90,0:00:01.93,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HCA&\3a&HCA&\4a&HE5&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.93,0:00:01.96,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HDF&\3a&HDF&\4a&HEF&}YOUR FIRST CUT
+Dialogue: 1,0:00:01.96,0:00:02.00,Title,,0,0,0,,{\q2\pos(540,794.5)\1a&HF4&\3a&HF4&\4a&HFA&}YOUR FIRST CUT
+Dialogue: 1,0:00:00.00,0:00:00.03,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HF4&\3a&HF4&\4a&HFA&}IS TOO LONG
+Dialogue: 1,0:00:00.03,0:00:00.06,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HDF&\3a&HDF&\4a&HEF&}IS TOO LONG
+Dialogue: 1,0:00:00.06,0:00:00.10,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HCA&\3a&HCA&\4a&HE5&}IS TOO LONG
+Dialogue: 1,0:00:00.10,0:00:00.13,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HB5&\3a&HB5&\4a&HDA&}IS TOO LONG
+Dialogue: 1,0:00:00.13,0:00:00.16,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H9F&\3a&H9F&\4a&HCF&}IS TOO LONG
+Dialogue: 1,0:00:00.16,0:00:00.20,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H8A&\3a&H8A&\4a&HC5&}IS TOO LONG
+Dialogue: 1,0:00:00.20,0:00:00.23,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H75&\3a&H75&\4a&HBA&}IS TOO LONG
+Dialogue: 1,0:00:00.23,0:00:00.26,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H60&\3a&H60&\4a&HB0&}IS TOO LONG
+Dialogue: 1,0:00:00.26,0:00:00.30,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H4A&\3a&H4A&\4a&HA5&}IS TOO LONG
+Dialogue: 1,0:00:00.30,0:00:00.33,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H35&\3a&H35&\4a&H9A&}IS TOO LONG
+Dialogue: 1,0:00:00.33,0:00:00.36,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H20&\3a&H20&\4a&H90&}IS TOO LONG
+Dialogue: 1,0:00:00.36,0:00:00.40,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H0B&\3a&H0B&\4a&H85&}IS TOO LONG
+Dialogue: 1,0:00:00.40,0:00:01.60,Title,,0,0,0,,{\q2\pos(540,891.5)}IS TOO LONG
+Dialogue: 1,0:00:01.60,0:00:01.63,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H0B&\3a&H0B&\4a&H85&}IS TOO LONG
+Dialogue: 1,0:00:01.63,0:00:01.66,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H20&\3a&H20&\4a&H90&}IS TOO LONG
+Dialogue: 1,0:00:01.66,0:00:01.70,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H35&\3a&H35&\4a&H9A&}IS TOO LONG
+Dialogue: 1,0:00:01.70,0:00:01.73,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H4A&\3a&H4A&\4a&HA5&}IS TOO LONG
+Dialogue: 1,0:00:01.73,0:00:01.76,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H60&\3a&H60&\4a&HB0&}IS TOO LONG
+Dialogue: 1,0:00:01.76,0:00:01.80,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H75&\3a&H75&\4a&HBA&}IS TOO LONG
+Dialogue: 1,0:00:01.80,0:00:01.83,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H8A&\3a&H8A&\4a&HC5&}IS TOO LONG
+Dialogue: 1,0:00:01.83,0:00:01.86,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&H9F&\3a&H9F&\4a&HCF&}IS TOO LONG
+Dialogue: 1,0:00:01.86,0:00:01.90,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HB5&\3a&HB5&\4a&HDA&}IS TOO LONG
+Dialogue: 1,0:00:01.90,0:00:01.93,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HCA&\3a&HCA&\4a&HE5&}IS TOO LONG
+Dialogue: 1,0:00:01.93,0:00:01.96,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HDF&\3a&HDF&\4a&HEF&}IS TOO LONG
+Dialogue: 1,0:00:01.96,0:00:02.00,Title,,0,0,0,,{\q2\pos(540,891.5)\1a&HF4&\3a&HF4&\4a&HFA&}IS TOO LONG
+Dialogue: 0,0:00:00.00,0:00:00.03,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HF4&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.03,0:00:00.06,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HDF&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.06,0:00:00.10,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HCA&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.10,0:00:00.13,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HB5&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.13,0:00:00.16,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H9F&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.16,0:00:00.20,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H8A&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.20,0:00:00.23,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H75&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.23,0:00:00.26,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H60&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.26,0:00:00.30,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H4A&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.30,0:00:00.33,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H35&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.33,0:00:00.36,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H20&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.36,0:00:00.40,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H0B&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:00.40,0:00:01.60,Accent,,0,0,0,,{\an8\pos(540,974)\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.60,0:00:01.63,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H0B&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.63,0:00:01.66,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H20&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.66,0:00:01.70,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H35&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.70,0:00:01.73,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H4A&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.73,0:00:01.76,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H60&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.76,0:00:01.80,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H75&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.80,0:00:01.83,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H8A&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.83,0:00:01.86,Accent,,0,0,0,,{\an8\pos(540,974)\1a&H9F&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.86,0:00:01.90,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HB5&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.90,0:00:01.93,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HCA&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.93,0:00:01.96,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HDF&\p1}m 0 0 l 116 0 116 8 0 8{\p0}
+Dialogue: 0,0:00:01.96,0:00:02.00,Accent,,0,0,0,,{\an8\pos(540,974)\1a&HF4&\p1}m 0 0 l 116 0 116 8 0 8{\p0}

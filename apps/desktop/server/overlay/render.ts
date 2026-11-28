@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { APP_ROOT } from "../config.ts";
 import type { Frame } from "./ass.ts";
 
-/** The fonts that come with Linker-Edit, so captions look the same on every computer. */
+/** The fonts that come with Linker-Edit, so captions and titles look the same on every computer. */
 export const FONTS_DIR = path.join(APP_ROOT, "server", "overlay", "fonts");
 
 // Bump when the same ASS file would render differently, so overlays cached before are made again.

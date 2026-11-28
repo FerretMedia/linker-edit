@@ -1,0 +1,55 @@
+[Script Info]
+; Title by Linker-Edit
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: None
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Title,Montserrat Black,65,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,3.9,4,96,96,0,1
+Style: Subtitle,Montserrat,41,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,1.2,2.5,4,96,96,0,1
+Style: Accent,Montserrat Black,65,&H0000D4FF,&H000000FF,&H0000D4FF,&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,96,96,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.04,Accent,,0,0,0,,{\an7\pos(96,780.2)\fscy23\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.04,0:00:00.08,Accent,,0,0,0,,{\an7\pos(96,780.2)\fscy69\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:00.08,0:00:01.84,Accent,,0,0,0,,{\an7\pos(96,780.2)\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.84,0:00:01.88,Accent,,0,0,0,,{\an7\pos(96,780.2)\1a&H32&\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.88,0:00:01.92,Accent,,0,0,0,,{\an7\pos(96,780.2)\1a&H6C&\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.92,0:00:01.96,Accent,,0,0,0,,{\an7\pos(96,780.2)\1a&HA7&\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 0,0:00:01.96,0:00:02.00,Accent,,0,0,0,,{\an7\pos(96,780.2)\1a&HE2&\p1}m 0 0 l 8 0 8 116 0 116{\p0}
+Dialogue: 1,0:00:00.12,0:00:00.16,Title,,0,0,0,,{\q2\pos(130,812.7)}Ma{\alpha&HFF&}ya Jensen
+Dialogue: 1,0:00:00.16,0:00:00.20,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya{\alpha&HFF&} Jensen
+Dialogue: 1,0:00:00.20,0:00:00.24,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya {\alpha&HFF&}Jensen
+Dialogue: 1,0:00:00.24,0:00:00.28,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya Je{\alpha&HFF&}nsen
+Dialogue: 1,0:00:00.28,0:00:00.32,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya Jen{\alpha&HFF&}sen
+Dialogue: 1,0:00:00.32,0:00:00.36,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya Jense{\alpha&HFF&}n
+Dialogue: 1,0:00:00.36,0:00:01.84,Title,,0,0,0,,{\q2\pos(130,812.7)}Maya Jensen
+Dialogue: 1,0:00:01.84,0:00:01.88,Title,,0,0,0,,{\q2\pos(130,812.7)\1a&H32&\3a&H32&\4a&H99&}Maya Jensen
+Dialogue: 1,0:00:01.88,0:00:01.92,Title,,0,0,0,,{\q2\pos(130,812.7)\1a&H6C&\3a&H6C&\4a&HB6&}Maya Jensen
+Dialogue: 1,0:00:01.92,0:00:01.96,Title,,0,0,0,,{\q2\pos(130,812.7)\1a&HA7&\3a&HA7&\4a&HD3&}Maya Jensen
+Dialogue: 1,0:00:01.96,0:00:02.00,Title,,0,0,0,,{\q2\pos(130,812.7)\1a&HE2&\3a&HE2&\4a&HF0&}Maya Jensen
+Dialogue: 1,0:00:00.40,0:00:00.44,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Fo{\alpha&HFF&}under, Northwind Studio
+Dialogue: 1,0:00:00.44,0:00:00.48,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Fou{\alpha&HFF&}nder, Northwind Studio
+Dialogue: 1,0:00:00.48,0:00:00.52,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Found{\alpha&HFF&}er, Northwind Studio
+Dialogue: 1,0:00:00.52,0:00:00.56,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founde{\alpha&HFF&}r, Northwind Studio
+Dialogue: 1,0:00:00.56,0:00:00.60,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder,{\alpha&HFF&} Northwind Studio
+Dialogue: 1,0:00:00.60,0:00:00.64,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, {\alpha&HFF&}Northwind Studio
+Dialogue: 1,0:00:00.64,0:00:00.68,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, No{\alpha&HFF&}rthwind Studio
+Dialogue: 1,0:00:00.68,0:00:00.72,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Nort{\alpha&HFF&}hwind Studio
+Dialogue: 1,0:00:00.72,0:00:00.76,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, North{\alpha&HFF&}wind Studio
+Dialogue: 1,0:00:00.76,0:00:00.80,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwi{\alpha&HFF&}nd Studio
+Dialogue: 1,0:00:00.80,0:00:00.84,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwin{\alpha&HFF&}d Studio
+Dialogue: 1,0:00:00.84,0:00:00.88,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwind {\alpha&HFF&}Studio
+Dialogue: 1,0:00:00.88,0:00:00.92,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwind S{\alpha&HFF&}tudio
+Dialogue: 1,0:00:00.92,0:00:00.96,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwind Stu{\alpha&HFF&}dio
+Dialogue: 1,0:00:00.96,0:00:01.00,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwind Stud{\alpha&HFF&}io
+Dialogue: 1,0:00:01.00,0:00:01.84,Subtitle,,0,0,0,,{\q2\pos(130,875.7)}Founder, Northwind Studio
+Dialogue: 1,0:00:01.84,0:00:01.88,Subtitle,,0,0,0,,{\q2\pos(130,875.7)\1a&H32&\3a&H32&\4a&H99&}Founder, Northwind Studio
+Dialogue: 1,0:00:01.88,0:00:01.92,Subtitle,,0,0,0,,{\q2\pos(130,875.7)\1a&H6C&\3a&H6C&\4a&HB6&}Founder, Northwind Studio
+Dialogue: 1,0:00:01.92,0:00:01.96,Subtitle,,0,0,0,,{\q2\pos(130,875.7)\1a&HA7&\3a&HA7&\4a&HD3&}Founder, Northwind Studio
+Dialogue: 1,0:00:01.96,0:00:02.00,Subtitle,,0,0,0,,{\q2\pos(130,875.7)\1a&HE2&\3a&HE2&\4a&HF0&}Founder, Northwind Studio

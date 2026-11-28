@@ -382,4 +382,65 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(await refusal(tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/Transcription is off/);
     });
   });
+
+  describe.skipIf(!ffmpeg)("animated titles", () => {
+    const lowerThird = { timeline: "AI - Cut", text: "Maya Jensen", subtitle: "Founder, Northwind Studio", frame: 90010, duration: 175 };
+
+    it("renders a lower third at the frame and length asked for, onto a new Titles track on top", async () => {
+      const { tool, project, calls } = setup();
+      const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
+      expect(result.json).toMatchObject({
+        timeline: "AI - Cut",
+        bin: "Linker - Titles",
+        track: 2,
+        start: 90010,
+        style: "lower_third",
+        animation: "slide",
+        lines: ["Maya Jensen", "Founder, Northwind Studio"],
+        fonts: ["Montserrat Black → Montserrat-Black", "Montserrat → Montserrat-Bold"],
+        // In place from 0.7 s (frame 17), the middle, and the last frame before the last 0.45 s.
+        check: "Look with view_frames at 90027, 90097, 90173: in place after the way in, the middle, and the last frame before the way out.",
+      });
+      const file = result.json.file as string;
+      expect(path.dirname(file)).toBe(path.join(project, "titles"));
+      expect(path.basename(file)).toMatch(/^Maya Jensen-[0-9a-f]{12}\.mov$/);
+      expect(calls()).toEqual([
+        ["AddSubFolder", "Master", "Linker - Titles"],
+        ["SetCurrentFolder", "Linker - Titles"],
+        ["AddItemListToMediaPool", "Linker - Titles", [file]],
+        ["SetCurrentFolder", "Master"],
+        ["AddTrack", "AI - Cut", "video"],
+        ["SetTrackName", "video", 2, "Titles"],
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "imported-0", recordFrame: 90010, trackIndex: 2, mediaType: 1 }]],
+      ]);
+    });
+
+    it("shares the Titles track on top with titles at other times, and adds a track for one at the same time", async () => {
+      const state = structuredClone(STATE);
+      const cut = state.project.timelines[1] as { video: object[][]; track_names?: object };
+      cut.video.push([{ id: "earlier", start: 90000, end: 90100, media: "m1" }]);
+      cut.track_names = { "video 2": "Titles" };
+      const { tool, calls } = setup(state);
+      const later = await tool<{ track: number }>("add_animated_title", { ...lowerThird, frame: 90100, animation: "fade" });
+      expect(later.json.track).toBe(2);
+      expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([]);
+      const during = await tool<{ track: number }>("add_animated_title", { ...lowerThird, frame: 90050, style: "title", text: "Day one" });
+      expect(during.json.track).toBe(3);
+      expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Titles"]);
+    });
+
+    it("refuses before rendering what it can't make, and says why", async () => {
+      const { tool, project, calls } = setup();
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, timeline: "Edit" }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: undefined }))).toMatch(/^Pass frame/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: 10 }))).toBe("frame counts on the timeline, which starts at frame 90000.");
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, duration: 0 }))).toMatch(/^duration is a whole number/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, animation: "spin" }))).toMatch(/^There is no animation "spin"/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, overrides: { align: "right" } }))).toMatch(/^align is one of left, center/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, text: "word ".repeat(60) }))).toMatch(/^The text doesn't fit/);
+      expect(fs.existsSync(path.join(project, "titles"))).toBe(false);
+      expect(calls()).toEqual([]);
+    });
+  });
 });
