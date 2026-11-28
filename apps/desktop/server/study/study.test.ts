@@ -222,7 +222,12 @@ describe("the study tools", () => {
         files.map((file) =>
           file.endsWith("b.mp4")
             ? { file, error: "No audio." }
-            : { file, transcript: transcript(file, "so today we are testing three lenses"), textFile: `${file}.txt`, jsonFile: `${file}.json` },
+            : {
+                file,
+                transcript: transcript(file, file.endsWith("retake.mov") ? "so today we are | so today we are testing three lenses" : "so today we are testing three lenses"),
+                textFile: `${file}.txt`,
+                jsonFile: `${file}.json`,
+              },
         ),
       measure: async (_ffmpeg, file, sheetFile): Promise<Study> => {
         measured.push(path.basename(file));
@@ -299,5 +304,20 @@ describe("the study tools", () => {
     expect(compared.kept_share).toBe(1);
     await expect(study.run("compare_cut", { final: path.join(videos, "b.mp4"), raw: [path.join(videos, "inside")] })).rejects.toThrow(/Couldn't transcribe/);
     await expect(study.run("compare_cut", { final: path.join(videos, "a.MOV"), raw: [] })).rejects.toThrow(/raw footage/);
+  });
+
+  it("finds the retakes in each file it transcribes, and says which it couldn't", async () => {
+    const { videos, study } = setup();
+    const result = JSON.parse((await study.run("find_retakes", { files: [path.join(videos, "retake.mov"), path.join(videos, "b.mp4")] })).text) as { files: unknown[] };
+    // These files hold no sound, so the cuts fall on the word times.
+    expect(result.files).toEqual([
+      {
+        file: path.join(videos, "retake.mov"),
+        cuts: "on word times",
+        retakes: [{ reason: "repeat", drop: { start: 0, end: 4 }, keep: { start: 4, end: 7.4 }, dropped: "so today we are", kept: "so today we are testing three lenses" }],
+      },
+      { file: path.join(videos, "b.mp4"), error: "No audio." },
+    ]);
+    await expect(study.run("find_retakes", { files: [] })).rejects.toThrow(/file path/);
   });
 });
