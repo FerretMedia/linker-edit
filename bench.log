@@ -1,0 +1,18 @@
+run 1 wide: 0.89 s, 210/210 frames, 14.7 MB
+run 1 vertical: 0.91 s, 210/210 frames, 15.2 MB
+run 2 wide: 0.91 s, 210/210 frames, 14.7 MB
+run 2 vertical: 0.92 s, 210/210 frames, 15.2 MB
+run 3 wide: 0.90 s, 210/210 frames, 14.7 MB
+run 3 vertical: 0.90 s, 210/210 frames, 15.2 MB
+run 4 wide: 0.90 s, 210/210 frames, 14.7 MB
+run 4 vertical: 0.89 s, 210/210 frames, 15.2 MB
+run 5 wide: 0.90 s, 210/210 frames, 14.7 MB
+run 5 vertical: 0.91 s, 210/210 frames, 15.2 MB
+run 6 wide: 0.90 s, 210/210 frames, 14.7 MB
+run 6 vertical: 0.90 s, 210/210 frames, 15.2 MB
+run 7 wide: 0.91 s, 210/210 frames, 14.7 MB
+run 7 vertical: 0.90 s, 210/210 frames, 15.2 MB
+wide: median 0.90 s, range 0.89 to 0.91 s over 7 runs
+vertical: median 0.90 s, range 0.89 to 0.92 s over 7 runs
+errors: 0
+wide split: blank frames 0.01 s, + libass 0.28 s, + ProRes 4444 0.90 s
