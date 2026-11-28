@@ -27,7 +27,7 @@ describe("skills from a Git repo", () => {
 
     const found = await skillsFromGit(source, new Set());
     expect(found.from).toMatch(/^linker-edit-git-repo-\w+\/skills$/);
-    expect(found.skipped).toEqual([{ path: "skills/skills/color/.DS_Store", reason: "It's hidden." }]);
+    expect(found.skipped).toEqual([{ path: "skills/color/.DS_Store", reason: "It's hidden." }]);
     expect(writeSkills(dir, found.skills)).toEqual({ imported: ["color", "sound"], replaced: [], skipped: [] });
     expect(fs.readFileSync(path.join(dir, "color", "references", "skin.md"), "utf8")).toBe("Skin on the line.");
     expect(skillOrigin(fs.readFileSync(path.join(dir, "color", "SKILL.md"), "utf8"))).toEqual({ source: `${repo.url}#:skills/color`, commit: repo.first });
@@ -39,7 +39,7 @@ describe("skills from a Git repo", () => {
     // Only color changes; the docs change doesn't make sound a new version.
     const second = repo.commit({ "skills/color/SKILL.md": skill("color", "Grading, warmer."), "docs/writing.md": "# Shorter" });
     const update = await updatesFromGit(dir, new Set());
-    expect(update).toMatchObject({ current: ["sound"], skipped: [{ path: "color/.DS_Store", reason: "It's hidden." }] });
+    expect(update).toMatchObject({ current: ["sound"], skipped: [{ path: "skills/color/.DS_Store", reason: "It's hidden." }] });
     expect(update.skills.map((updated) => updated.name)).toEqual(["color"]);
     expect(writeSkills(dir, update.skills)).toMatchObject({ imported: ["color"], replaced: ["color"] });
     expect(savedSkills(dir).find((saved) => saved.name === "color")!.description).toBe("Grading, warmer.");

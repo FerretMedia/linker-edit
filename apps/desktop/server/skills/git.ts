@@ -249,15 +249,18 @@ function skillFolders(paths: string[], inside: string): string[] {
 
 const join = (...parts: string[]) => parts.filter(Boolean).join("/");
 
-/** Skills read from files of a repo under `inside`, each in a folder named `base`, with their origin written in. */
+/**
+ * Skills read from files of a repo under `inside`, with their origin written in. They are read as if in a folder named
+ * `base`, the name a skill at the top gets when its front matter gives none; what is skipped keeps its path in the repo.
+ */
 function parseFromRepo(files: DroppedFile[], inside: string, base: string, resolved: Resolved, commit: string, above: ReadonlySet<string>) {
   const moved = files.flatMap((file) => (under([inside])(file.path) ? [{ path: join(base, file.path.slice(inside ? inside.length + 1 : 0)), bytes: file.bytes }] : []));
+  const inRepo = (file: string) => join(inside, file.slice(base.length + 1)) || base;
   const { skills, skipped } = parseSkillImport(moved, { above, repo: true });
   for (const skill of skills) {
-    const folder = join(inside, skill.folder.slice(base.length + 1));
-    skill.files.set(SKILL_FILE, withOrigin(skill.files.get(SKILL_FILE)!, { source: sourceUrl({ ...resolved.source, path: folder }), commit }));
+    skill.files.set(SKILL_FILE, withOrigin(skill.files.get(SKILL_FILE)!, { source: sourceUrl({ ...resolved.source, path: join(inside, skill.folder.slice(base.length + 1)) }), commit }));
   }
-  return { skills, skipped };
+  return { skills, skipped: skipped.map((entry) => ({ ...entry, path: inRepo(entry.path) })) };
 }
 
 /** The skills in a repo, or in its folder the link points at. Throws a GitError when it can't get them. */
