@@ -15,6 +15,8 @@ describe("a pasted Git link", () => {
     ["https://github.com/o/r/blob/main/skills/pdf/SKILL.md", at("https://github.com/o/r", "main", "skills/pdf")],
     ["https://github.com/o/r/blob/main/SKILL.md", at("https://github.com/o/r", "main", "")],
     ["https://github.com/o/r/tree/HEAD/skills", at("https://github.com/o/r", null, "skills")],
+    // Fetching finds out the branch is feat/x.
+    ["https://github.com/o/r/tree/feat/x/skills", at("https://github.com/o/r", "feat", "x/skills")],
     ["https://github.com/o/r/issues/3", at("https://github.com/o/r")],
     ["git@github.com:o/r.git", at("git@github.com:o/r.git")],
     ["ssh://git@github.com/o/r", at("ssh://git@github.com/o/r")],
@@ -38,7 +40,7 @@ describe("a pasted Git link", () => {
     at("https://github.com/o/r"),
     at("https://github.com/o/r", "main", "skills/pdf"),
     at("https://github.com/o/r", null, "my skills/pdf"),
-    at("https://github.com/o/r", "feat/x", ""),
+    at("https://github.com/o/r", "v2", ""),
     at("https://gitlab.com/group/repo.git", "release/2", "shared/color"),
     at("git@host.example:team/skills.git", null, "color"),
     at("file:///tmp/skills.git"),

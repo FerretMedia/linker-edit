@@ -67,7 +67,8 @@ export function sourceUrl(source: GitSource): string {
   if (github) {
     const base = `https://github.com/${github.owner}/${github.name}`;
     if (!source.ref && !source.path) return base;
-    return `${base}/tree/${[source.ref ?? "HEAD", ...parts(source.path)].map(encodeURIComponent).join("/")}`;
+    // A branch such as feat/x reads back as branch feat in folder x; fetching tries each split.
+    return `${base}/tree/${[...(source.ref ?? "HEAD").split("/"), ...parts(source.path)].map(encodeURIComponent).join("/")}`;
   }
   if (!source.ref && !source.path) return source.repo;
   return `${source.repo}#${source.ref ?? ""}${source.path ? `:${source.path}` : ""}`;
