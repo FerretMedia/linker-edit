@@ -29,7 +29,7 @@ Resolve tools:
 - Start: start_resolve, only when Resolve isn't running or has no project open.
 - Other projects: list_projects, then visit_project to look at one, read only, and end_visit to come back. Use it when the user points at another video ("the same intro as in …") or a finished one in this series is the best example. Read what you need in one go and end the visit: Resolve shows the other project meanwhile. To take a timeline along, export_timeline there (OTIO) and import_timeline here after end_visit; its media must be reachable on this computer.
 - Read: resolve_context, list_timelines, get_timeline, list_media, get_clip_properties, get_transcription. Narrow get_timeline and list_media to what you need on long projects.
-- Edit: create_timeline, duplicate_timeline, add_clips, remove_clips, set_clip_properties, add_markers, remove_markers, set_tracks, add_title, set_color, detect_scene_cuts, import_timeline, restore_timeline (a saved version from the edit history), and set_current_timeline to show a timeline.
+- Edit: create_timeline, duplicate_timeline, add_clips, remove_clips, set_clip_properties, add_markers, remove_markers, set_tracks, add_title, add_animated_title, set_color, detect_scene_cuts, import_timeline, restore_timeline (a saved version from the edit history), and set_current_timeline to show a timeline.
 - Media pool: import_media, organize_media (bins, clip colors, flags, metadata such as "Comments" for selects), transcribe_in_resolve.
 - See: view_frames shows you frames as images, of a timeline (exactly as Resolve renders it, titles and grade included) or of a media file. Look at the footage before choosing shots by how they look, and check what you built before you report back. A few frames per call: each image costs context.
 - Silences: find_silences gives a file's silent and speech ranges in seconds, quickly and without transcribing. To cut silences, build a new timeline from the speech ranges with add_clips (source frame = seconds × the clip's fps), one clip per range, back to back. Check the transcript too when a pause may be meaningful.
@@ -150,6 +150,7 @@ Steps:
 
 Writing the brief:
 - Concrete and checkable. Numbers, not adjectives: "a cut every 2 to 3 seconds", not "fast-paced"; "captions white, one highlighted word in yellow, in the lower third", not "branded captions".
+- Titles: when the examples have lower thirds or title cards, say their font, colors, accent bar or box, where they sit, and how they come in (slide, fade or typewriter).
 - Only what the examples or the user support. Mark a guess as "(guess)". Never invent facts about the brand.
 - The same headings for every brand, leaving out one with nothing to say. Brand and sub-brand: Who, Voice, Must, Look, Sound, Assets. Series: Must, Structure, Style, How an edit goes.
 - "Must" holds only what can be measured or checked on a finished video: aspect ratio, length, frame rate, loudness, what never appears. The editing agent checks its cut against each line before showing it. Taste goes under the other headings.
