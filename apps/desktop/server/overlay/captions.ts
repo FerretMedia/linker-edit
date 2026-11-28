@@ -81,10 +81,10 @@ export function correctWords(words: Word[], corrections: Record<string, string>)
 }
 
 /** Words split into at most `lines` lines of at most `chars` characters, as even as they go; null when they don't fit. */
-export function breakLines(words: Word[], lines: number, chars: number): Word[][] | null {
-  const length = (part: Word[]) => part.reduce((sum, word, i) => sum + word.text.length + (i ? 1 : 0), 0);
+export function breakLines<W extends { text: string }>(words: W[], lines: number, chars: number): W[][] | null {
+  const length = (part: W[]) => part.reduce((sum, word, i) => sum + word.text.length + (i ? 1 : 0), 0);
   // The fewest lines they fit on, greedily.
-  const greedy: Word[][] = [];
+  const greedy: W[][] = [];
   for (const word of words) {
     const line = greedy.at(-1);
     if (line && length([...line, word]) <= chars) line.push(word);

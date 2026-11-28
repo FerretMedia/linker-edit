@@ -31,7 +31,8 @@ export function safeArea({ width, height }: Frame) {
     : { left: 0.05 * width, right: 0.95 * width, top: 0.05 * height, bottom: 0.95 * height };
 }
 
-function sizes(style: CaptionStyle, frame: Frame) {
+/** A style's font size, outline and shadow in pixels. */
+export function sizes(style: Pick<CaptionStyle, "size" | "outline" | "shadow">, frame: Frame) {
   const font = Math.round(style.size * Math.min(frame.width, frame.height));
   const tenth = (value: number) => Math.round(value * 10) / 10;
   return { font, outline: tenth(style.outline * font), shadow: tenth(style.shadow * font) };
@@ -41,12 +42,16 @@ function sizes(style: CaptionStyle, frame: Frame) {
 export function captionLimits(style: CaptionStyle, frame: Frame): CaptionLimits {
   const area = safeArea(frame);
   const { font, outline } = sizes(style, frame);
-  const width = font * (style.uppercase ? CHAR_WIDTH.upper : CHAR_WIDTH.lower);
-  return { words: style.words, lines: style.lines, chars: Math.max(1, Math.floor((area.right - area.left - 2 * outline) / width)) };
+  return { words: style.words, lines: style.lines, chars: lineChars(area.right - area.left - 2 * outline, font, style.uppercase) };
+}
+
+/** How many characters of a font size fit in a width. */
+export function lineChars(width: number, font: number, uppercase: boolean): number {
+  return Math.max(1, Math.floor(width / (font * (uppercase ? CHAR_WIDTH.upper : CHAR_WIDTH.lower))));
 }
 
 /** "#RRGGBBAA" as ASS writes it: &HAABBGGRR, with AA counting transparency instead of opacity. */
-function assColor(hex: string): { color: string; alpha: string } {
+export function assColor(hex: string): { color: string; alpha: string } {
   const pair = (at: number) => hex.slice(at, at + 2).toUpperCase();
   const opacity = hex.length === 9 ? Number.parseInt(hex.slice(7), 16) : 255;
   return { color: `${pair(5)}${pair(3)}${pair(1)}`, alpha: (255 - opacity).toString(16).toUpperCase().padStart(2, "0") };
@@ -58,7 +63,7 @@ const styleColor = (hex: string) => {
 };
 
 /** A frame's time, rounded down to the hundredth of a second ASS counts in, so the frame shows the event. */
-function assTime(frame: number, fps: number): string {
+export function assTime(frame: number, fps: number): string {
   const hundredths = Math.floor((frame / fps) * 100 + 1e-6);
   const h = Math.floor(hundredths / 360_000);
   const m = Math.floor(hundredths / 6000) % 60;
@@ -67,7 +72,7 @@ function assTime(frame: number, fps: number): string {
 }
 
 // Braces start ASS tags and a backslash starts an escape.
-const plainText = (text: string) => text.replaceAll("\\", "/").replaceAll("{", "(").replaceAll("}", ")");
+export const plainText = (text: string) => text.replaceAll("\\", "/").replaceAll("{", "(").replaceAll("}", ")");
 
 const POP = "\\fscx80\\fscy80\\t(0,80,\\fscx108\\fscy108)\\t(80,160,\\fscx100\\fscy100)";
 
@@ -129,10 +134,73 @@ export function captionsAss(captions: Caption[], style: CaptionStyle, frame: Fra
     }
   }
 
-  const margin = { left: Math.round(area.left), right: Math.round(frame.width - area.right) };
-  const ass = [
+  const ass = assFile("Captions", frame, [
+    assStyle("Caption", {
+      font: style.font,
+      size: size.font,
+      color: style.color,
+      border: style.box ?? style.outline_color,
+      bold: style.bold,
+      box: style.box !== null,
+      outline: size.outline,
+      shadow: size.shadow,
+      alignment: 5,
+      margins: { left: Math.round(area.left), right: Math.round(frame.width - area.right) },
+    }),
+  ], events);
+  return { ass, from, frames: at(captions.at(-1)!.end) };
+}
+
+/** One line of an ASS file's styles. */
+export function assStyle(
+  name: string,
+  style: {
+    font: string;
+    size: number;
+    color: string;
+    /** The outline's color, or the box's. */
+    border: string;
+    bold: boolean;
+    box: boolean;
+    outline: number;
+    shadow: number;
+    /** Where \pos anchors the text, as on a keypad: 4 its left middle, 5 its middle. */
+    alignment: number;
+    margins: { left: number; right: number };
+  },
+): string {
+  return [
+    `Style: ${name}`,
+    style.font,
+    style.size,
+    styleColor(style.color),
+    "&H000000FF",
+    styleColor(style.border),
+    "&H80000000",
+    style.bold ? -1 : 0,
+    0,
+    0,
+    0,
+    100,
+    100,
+    0,
+    0,
+    style.box ? 3 : 1,
+    style.outline,
+    style.shadow,
+    style.alignment,
+    style.margins.left,
+    style.margins.right,
+    0,
+    1,
+  ].join(",");
+}
+
+/** An ASS file the size of the frame. */
+export function assFile(what: string, frame: Frame, styles: string[], events: string[]): string {
+  return [
     "[Script Info]",
-    "; Captions by Linker-Edit",
+    `; ${what} by Linker-Edit`,
     "ScriptType: v4.00+",
     `PlayResX: ${frame.width}`,
     `PlayResY: ${frame.height}`,
@@ -142,36 +210,11 @@ export function captionsAss(captions: Caption[], style: CaptionStyle, frame: Fra
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    [
-      "Style: Caption",
-      style.font,
-      size.font,
-      styleColor(style.color),
-      "&H000000FF",
-      styleColor(style.box ?? style.outline_color),
-      "&H80000000",
-      style.bold ? -1 : 0,
-      0,
-      0,
-      0,
-      100,
-      100,
-      0,
-      0,
-      style.box ? 3 : 1,
-      size.outline,
-      size.shadow,
-      5,
-      margin.left,
-      margin.right,
-      0,
-      1,
-    ].join(","),
+    ...styles,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ...events,
     "",
   ].join("\n");
-  return { ass, from, frames: at(captions.at(-1)!.end) };
 }

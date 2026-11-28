@@ -88,11 +88,11 @@ export async function renderOverlay(
     child.on("error", reject);
     child.on("close", (code) => {
       if (code === 0) resolve(output);
-      else reject(new Error(`ffmpeg couldn't render the captions: ${output.trim().split("\n").slice(-3).join(" ")}`));
+      else reject(new Error(`ffmpeg couldn't render the overlay: ${output.trim().split("\n").slice(-3).join(" ")}`));
     });
   }).catch((error: unknown) => {
     fs.rmSync(path.join(dir, partial), { force: true });
-    throw signal?.aborted ? new Error("Stopped by the user while rendering the captions.") : error;
+    throw signal?.aborted ? new Error("Stopped by the user while rendering the overlay.") : error;
   });
   fs.renameSync(path.join(dir, partial), file);
   return { file, ...parseFonts(log), cached: false };
