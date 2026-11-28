@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { shortenText } from "../providers/shorten.ts";
 import { captionLimits, captionsAss } from "../overlay/ass.ts";
-import { clipSpeech, correctWords, groupCaptions, type TimelineClip } from "../overlay/captions.ts";
+import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "../overlay/captions.ts";
 import { renderOverlay } from "../overlay/render.ts";
 import { captionStyle } from "../overlay/style.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
@@ -62,6 +62,75 @@ interface TimelineRead {
   start_frame: number;
   audio: { items: (TimelineClip & { media: string | null; enabled?: boolean })[] }[];
   media: Record<string, { path: string; fps: unknown }>;
+}
+
+/** A subtitle on a timeline's subtitle track, as subtitles.py reads it: timeline frames, and the text in Resolve. */
+interface SubtitleItem {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface SubtitlesRead {
+  timeline: string;
+  track: number | null;
+  subtitles: SubtitleItem[];
+  job: { JobStatus?: string; Error?: string };
+  refused?: string;
+}
+
+/** The timeline's subtitles in Resolve, the captions' text of record, or why there are none. */
+type TextOfRecord = (SubtitlesRead & { track: number; kept: boolean; uncorrected: number }) | { missing: string };
+
+// Whisper's language codes, and Resolve's names for the same languages (AUTO_CAPTION_<name>).
+const RESOLVE_LANGUAGES = new Map(
+  [
+    ...`af AFRIKAANS ar ARABIC hy ARMENIAN az AZERBAIJANI be BELARUSIAN bs BOSNIAN bg BULGARIAN yue CANTONESE ca CATALAN
+    hr CROATIAN cs CZECH da DANISH nl DUTCH en ENGLISH et ESTONIAN fi FINNISH fr FRENCH gl GALICIAN de GERMAN el GREEK
+    he HEBREW hi HINDI hu HUNGARIAN is ICELANDIC id INDONESIAN it ITALIAN ja JAPANESE kn KANNADA kk KAZAKH ko KOREAN
+    lv LATVIAN lt LITHUANIAN mk MACEDONIAN ms MALAY zh MANDARIN_SIMPLIFIED mi MAORI mr MARATHI my MYANMAR ne NEPALI
+    no NORWEGIAN nn NORWEGIAN fa PERSIAN pl POLISH pt PORTUGUESE ro ROMANIAN ru RUSSIAN sr SERBIAN sk SLOVAK
+    sl SLOVENIAN es SPANISH sw SWAHILI sv SWEDISH tl TAGALOG ta TAMIL th THAI tr TURKISH uk UKRAINIAN ur URDU
+    vi VIETNAMESE cy WELSH`.matchAll(/(\S+)\s+(\S+)/g),
+  ].map(([, code, name]) => [code!, `AUTO_CAPTION_${name}`]),
+);
+
+const languageSetting = (code: string | undefined): Record<string, string> => {
+  const name = code && RESOLVE_LANGUAGES.get(code.trim().toLowerCase());
+  return name ? { SUBTITLE_LANGUAGE: name } : {};
+};
+
+/**
+ * The timeline's own Resolve subtitles: those already on it, with the user's edits, or new ones Resolve makes from its
+ * audio. Corrections are made on the subtitle track itself, so it stays the text of record.
+ */
+async function textOfRecord(
+  connection: ResolveConnection,
+  args: { timeline: unknown; settings: Record<string, string | number>; enabled?: boolean },
+  fixes: Record<string, string>,
+  context: ToolContext,
+): Promise<TextOfRecord> {
+  let read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, make: true }, 30);
+  const kept = read.subtitles.length > 0;
+  // Resolve makes them in the background; a stopped turn only stops waiting for them.
+  const deadline = Date.now() + 30 * 60_000;
+  const running = () => /^(Initializing|Analyzing|Cancelling)$/.test(read.job.JobStatus ?? "");
+  while (read.subtitles.length === 0 && running() && Date.now() < deadline) {
+    if (context.signal?.aborted) throw new Error("Stopped by the user while Resolve was still making subtitles.");
+    await sleep(context.pollMs ?? 2000);
+    read = await connection.runScript<SubtitlesRead>("subtitles", args, 30);
+  }
+  if (read.subtitles.length === 0 || read.track === null) {
+    const why = read.refused ?? read.job.Error ?? (running() ? "Resolve was still making subtitles after 30 minutes." : "Resolve found no speech to subtitle.");
+    return { missing: why };
+  }
+  const track = read.track;
+  const fixed = (item: SubtitleItem) => correctText(item.text, fixes);
+  const renames = Object.fromEntries(read.subtitles.filter((item) => fixed(item) !== item.text).map((item) => [item.id, fixed(item)]));
+  if (Object.keys(renames).length) read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, renames }, 30);
+  // Subtitles that kept the old spelling: Resolve didn't take the correction.
+  return { ...read, track, kept, uncorrected: read.subtitles.filter((item) => fixed(item) !== item.text).length };
 }
 
 /** add_captions' corrections: heard → written, one word each. */
@@ -195,13 +264,29 @@ const HANDLERS: Record<string, Handler> = {
   },
 
   async add_captions(connection, input, context) {
-    const styleName = text(input.style) ?? "clean";
-    const style = captionStyle(styleName, input.overrides);
     const fixes = corrections(input.corrections);
-    if (!context.transcribe) throw new Error("Transcription is off here, so captions can't be made.");
-    const track = num(input.track) ?? 1;
     const from = num(input.from_frame) ?? Number.NEGATIVE_INFINITY;
     const to = num(input.to_frame) ?? Number.POSITIVE_INFINITY;
+    const inRange = (at: number) => at >= from && at <= to;
+
+    // No look asked for: Resolve's own subtitles are the captions.
+    if (input.style === undefined && input.overrides === undefined) {
+      const record = await textOfRecord(connection, { timeline: input.timeline, settings: languageSetting(text(input.language)), enabled: true }, fixes, context);
+      if ("missing" in record) throw new Error(`${record.missing} Making subtitles from speech needs DaVinci Resolve Studio's AI features.`);
+      return {
+        timeline: record.timeline,
+        subtitle_track: record.track,
+        subtitles: record.kept ? "kept: they were on the timeline already, with any edits the user made" : "made from the audio by Resolve",
+        ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections.` } : {}),
+        tell_user: `The captions are Resolve's own subtitles on subtitle track ${record.track}: they can edit the text there. For animated captions they can drag one of Resolve's animated subtitle styles, such as Word Highlight, from the Effects library onto the subtitle track's header. No script can do that for them.`,
+        captions: record.subtitles.filter((item) => inRange(item.start)).map((item) => `${item.start}-${item.end}: ${item.text.replace(/\s*\n\s*/g, " / ")}`),
+      };
+    }
+
+    const styleName = text(input.style) ?? "clean";
+    const style = captionStyle(styleName, input.overrides);
+    if (!context.transcribe) throw new Error("Transcription is off here, so styled captions can't follow the words. Leave out style and overrides for Resolve's own subtitles.");
+    const track = num(input.track) ?? 1;
     const read = await connection.runScript<TimelineRead>(
       "tool_get_timeline",
       { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
@@ -220,18 +305,41 @@ const HANDLERS: Record<string, Handler> = {
     const results = await context.transcribe(files, text(input.language));
     const failed = results.flatMap((result) => ("error" in result ? [`${result.file}: ${result.error}`] : []));
     const timeline = { start_frame: read.start_frame, fps: frame.fps };
-    const inRange = (seconds: number) => {
-      const at = read.start_frame + seconds * frame.fps;
-      return at >= from && at <= to;
-    };
     const speech = clips.flatMap((clip) => {
       const media = read.media[clip.media!]!;
       const result = results[files.indexOf(media.path)];
       if (!result || "error" in result) return [];
       const part = clipSpeech(clip, result.transcript.segments.flatMap((segment) => segment.words), Number.parseFloat(String(media.fps)) || frame.fps, timeline);
-      return [{ ...part, words: correctWords(part.words.filter((word) => inRange(word.start)), fixes) }];
+      return [{ ...part, words: part.words.map((word) => ({ ...word, text: correctText(word.text, fixes) })) }];
     });
-    const captions = groupCaptions(speech, captionLimits(style, frame));
+    const limits = captionLimits(style, frame);
+    const heardLanguage = results.flatMap((result) => ("error" in result ? [] : [result.transcript.language]))[0];
+    const record = await textOfRecord(
+      connection,
+      {
+        timeline: read.id,
+        settings: {
+          ...languageSetting(text(input.language) ?? heardLanguage),
+          SUBTITLE_CHARS_PER_LINE: Math.min(60, limits.chars),
+          SUBTITLE_LINE_BREAK: style.lines > 1 ? "AUTO_CAPTION_LINE_DOUBLE" : "AUTO_CAPTION_LINE_SINGLE",
+        },
+      },
+      fixes,
+      context,
+    );
+    const seconds = (at: number) => (at - read.start_frame) / frame.fps;
+    // Without Resolve's subtitles, the captions come from the transcript alone.
+    const captions =
+      "missing" in record
+        ? groupCaptions(
+            speech.map((part) => ({ ...part, words: part.words.filter((word) => inRange(read.start_frame + word.start * frame.fps)) })),
+            limits,
+          )
+        : subtitleCaptions(
+            record.subtitles.filter((item) => inRange(item.start)).map((item) => ({ start: seconds(item.start), end: seconds(item.end), text: correctText(item.text, fixes) })),
+            speech,
+            limits,
+          );
     if (captions.length === 0) {
       throw new Error(`There is no speech on audio track ${track} of "${read.name}" there.${failed.length ? ` Not transcribed: ${failed.join("; ")}` : ""}`);
     }
@@ -241,7 +349,14 @@ const HANDLERS: Record<string, Handler> = {
     const overlay = await renderOverlay(ffmpegOf(context), ass.ass, { ...frame, frames: ass.frames }, path.join(context.dir, "captions"), name, context.signal);
     const placed = await connection.runScript<Record<string, unknown>>(
       "place_overlay",
-      { timeline: read.id, file: overlay.file, bin: CAPTIONS_BIN, start: read.start_frame + ass.from, track_name: "Captions" },
+      {
+        timeline: read.id,
+        file: overlay.file,
+        bin: CAPTIONS_BIN,
+        start: read.start_frame + ass.from,
+        track_name: "Captions",
+        subtitle_track: "missing" in record ? null : record.track,
+      },
       60,
     );
     const frameOf = (seconds: number) => read.start_frame + Math.round(seconds * frame.fps);
@@ -249,6 +364,13 @@ const HANDLERS: Record<string, Handler> = {
       ...placed,
       style: styleName,
       file: overlay.file,
+      ...("missing" in record
+        ? { subtitles: `none: ${record.missing} These captions come from Linker-Edit's transcript, so there is no text to edit in Resolve.` }
+        : {
+            subtitle_track: record.track,
+            subtitles: `${record.kept ? "kept, with any edits the user made" : "made from the audio by Resolve"}. They hold the captions' text and are turned off so the captions don't show twice. When the user edits them, take the caption clip off with remove_clips and call add_captions again with the same style.`,
+            ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections. The captions have them.` } : {}),
+          }),
       ...(overlay.fonts.length ? { fonts: overlay.fonts } : {}),
       ...(overlay.missingGlyphs ? { note: "Some characters were in no font, so they are missing from the captions." } : {}),
       ...(failed.length ? { not_transcribed: failed } : {}),

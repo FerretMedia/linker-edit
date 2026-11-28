@@ -1,6 +1,7 @@
 # place_overlay: a rendered overlay (captions) onto a new top video track of an AI timeline, which becomes current.
 # The file is imported into a bin once and reused after. An empty top track of the same name is used again rather
-# than stacking empty tracks. ARGS: timeline, file, bin, start, track_name
+# than stacking empty tracks. Once it is there, the subtitle track it shows, if any, is turned off so the captions
+# don't show twice. ARGS: timeline, file, bin, start, track_name, subtitle_track
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 require_ai(t)
@@ -41,6 +42,7 @@ added = pool.AppendToTimeline([{"mediaPoolItem": clip, "recordFrame": float(ARGS
 if not added:
     raise Refused(f"Resolve didn't put the overlay on video track {track}. Is the track locked?")
 item = added[0]
+subtitles = ARGS.get("subtitle_track")
 result = {
     "timeline": call(t, "GetName"),
     "media_id": call(clip, "GetUniqueId"),
@@ -51,3 +53,5 @@ result = {
     "start": call(item, "GetStart"),
     "end": call(item, "GetEnd"),
 }
+if subtitles:
+    result["subtitles_off"] = bool(call(t, "SetTrackEnable", "subtitle", int(subtitles), False))

@@ -18,6 +18,9 @@ def png(width=4, height=4):
 
 
 PNG = png()
+# CreateSubtitlesFromAudio makes the subtitles in STATE["auto_captions"]. Since 21.1.1 Resolve makes them in the
+# background, so they appear from the next script on: this file says which timeline has them.
+MADE = os.environ["FAKE_RESOLVE"] + ".subtitles"
 
 
 def log(*args):
@@ -84,6 +87,13 @@ class Item:
 
     def GetName(self):
         return self.data.get("name")
+
+    def SetName(self, name):
+        log("SetName", self.data["id"], name)
+        if self.data["id"] in STATE.get("refuse_rename", []):
+            return False
+        self.data["name"] = name
+        return True
 
     def GetStart(self):
         return self.data["start"]
@@ -171,6 +181,8 @@ class Comp:
 class Timeline:
     def __init__(self, data, project):
         self.data, self.project = data, project
+        if os.path.exists(MADE) and open(MADE).read() == data["id"]:
+            self.tracks("subtitle").append([dict(item) for item in STATE["auto_captions"]])
 
     def GetUniqueId(self):
         return self.data["id"]
@@ -272,6 +284,14 @@ class Timeline:
         if name != "Text+":
             return None
         return Item({"id": "title-1", "name": name, "start": 90100, "end": 90225, "title": True}, "video", 2, self.project.pool)
+
+    def CreateSubtitlesFromAudio(self, settings=None):
+        log("CreateSubtitlesFromAudio", self.data["name"], settings or {})
+        if "auto_captions" not in STATE:
+            return False
+        open(MADE, "w").write(self.data["id"])
+        STATE["captioning"] = True
+        return True
 
     def DetectSceneCuts(self):
         log("DetectSceneCuts", self.data["name"])
@@ -397,6 +417,9 @@ class Project:
     def GetTranscribeAudioStatus(self):
         return {"JobStatus": "Inactive"}
 
+    def GetCreateSubtitlesFromAudioStatus(self):
+        return {"JobStatus": "Analyzing", "CompletionPercentage": 0} if STATE.get("captioning") else {"JobStatus": "Inactive"}
+
     def GetDetectSceneCutsStatus(self):
         return {"JobStatus": "Complete", "CompletionPercentage": 100}
 
@@ -516,6 +539,12 @@ class Resolve:
     def OpenPage(self, page):
         log("OpenPage", page)
         return True
+
+    def __getattr__(self, name):
+        # The auto caption settings' keys and values, as their own names.
+        if name.startswith(("SUBTITLE_", "AUTO_CAPTION_")):
+            return name
+        raise AttributeError(name)
 
     EXPORT_OTIO = "otio"
     EXPORT_EDL = "edl"

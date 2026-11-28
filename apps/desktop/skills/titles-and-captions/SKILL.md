@@ -32,15 +32,15 @@ Text in the picture competes with the face and the voice. Add it when it says so
 ## Captions
 
 - Only when the user or the rules ask for them. Never add them because it is a short video.
-- `add_captions` makes them from what is said, word by word, on a new top video track, inside the part of the frame a phone's buttons don't cover. Add them last, to the finished cut: a cut made after them leaves them out of step.
-- Use the style the rules name: `clean` (two calm lines), `highlight` (a few words in capitals, the word being said in yellow), `pop` (three big words, the word being said in green, popping in) or `boxed` (on a dark box). With none named, `clean`.
+- `add_captions` always makes them as Resolve's own subtitles first, on a subtitle track. That track holds the text: the user edits it in Resolve, and each call reads it as it is now. Add captions last, to the finished cut: the subtitles don't move with a cut made after them.
+- With no look named in the rules or by the user, leave out `style` and `overrides`: the subtitles are the captions. Tell the user what tell_user in the result says. The user can drag one of Resolve's animated subtitle styles, such as Word Highlight, onto the subtitle track. You can't.
+- When a look is named, pass the closest style: `clean` (two calm lines), `highlight` (a few words in capitals, the word being said in yellow), `pop` (three big words, the word being said in green, popping in) or `boxed` (on a dark box). The subtitles are then burned in that look, word by word, on a new top video track inside the part of the frame a phone's buttons don't cover, and the subtitle track is turned off so they don't show twice.
 - What the rules say differently goes in `overrides`: font, colors, size, words at once, position. A brand font must be installed on this computer: `fonts` in the result says which font each one became, and another name there means it isn't. Say so.
-- Read the captions in the result before you look. A name or number heard wrong goes in `corrections` (as heard → as written); then take the old caption clip off with `remove_clips` and add them again.
+- Read the captions in the result before you look. A name or number heard wrong goes in `corrections` (as heard → as written), which fixes it on the subtitle track too. With a style, take the old caption clip off with `remove_clips` and add them again. Do the same after the user edits the subtitles, to burn in their edits.
 - A title and captions don't share a place: move the title above them, or keep them apart in time.
-- When the user wants subtitles to edit in Resolve instead, `transcribe_in_resolve` stores the words on the clips and they make the subtitles there.
 
 ## Check
 
 `view_frames` on each title at its start, its middle and its end. Is the text there, whole, readable and in the right place? If it isn't there, say so and don't report it as done.
 
-For captions, `view_frames` at a few word times across the video: is the word being said the one that stands out, and is every line whole and readable?
+For captions in a style, `view_frames` at a few word times across the video: is the word being said the one that stands out, and is every line whole and readable?
