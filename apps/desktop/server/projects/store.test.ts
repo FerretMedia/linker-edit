@@ -103,6 +103,24 @@ describe("fileProjectStore", () => {
     expect(JSON.parse(fs.readFileSync(path.join(old, "linker-edit.json"), "utf8"))).toEqual({ version: 1, name: "Old", resolve: null });
   });
 
+  it("knows a brand's setup project from its linker-edit.json, and keeps it one when saved", () => {
+    const { home, open } = setup();
+    const store = open();
+    const adopt = (name: string, fields: object) => {
+      const dir = path.join(home, name);
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, "linker-edit.json"), JSON.stringify({ version: 1, name, resolve: null, ...fields }));
+      return store.adopt(dir).project;
+    };
+    const brand = adopt("Ferret setup", { collection: { id: "c1", name: "Ferret" }, setup: true });
+    const episode = adopt("Episode 12", {});
+    expect(brand.setup).toBe(true);
+    expect(episode.setup).toBeUndefined();
+
+    store.saveProject({ ...brand, pinned: true });
+    expect(open().load().find((entry) => entry.project.dir === brand.dir)?.project.setup).toBe(true);
+  });
+
   it("rebuilds a damaged project list from the project folders, keeping the damaged file", () => {
     const { home, root, open, errors } = setup();
     const store = open();
