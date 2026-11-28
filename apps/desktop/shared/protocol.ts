@@ -102,10 +102,7 @@ export interface ProjectSummary extends ProjectSidebarState {
   open: boolean;
   /** Newest first, archived ones included. */
   threads: ThreadSummary[];
-  /**
-   * A brand's, sub-brand's or series' setup threads: the agent studies example videos and finished projects and
-   * writes the brief here. It has no Resolve project and never gets one.
-   */
+  /** Whether kind is "setup", for pages of older releases, such as an older web address, which read only this. */
   setup: boolean;
   /** Its agent makes the first cut without asking: its own choice, or its brand's, sub-brand's or series'. */
   autonomous: boolean;

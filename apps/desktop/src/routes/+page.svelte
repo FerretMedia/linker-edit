@@ -12,6 +12,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
+  import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { ChatItem, ClientMessage, HistoryEntry, Provider } from "#shared/protocol.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
@@ -225,12 +226,13 @@
     composer?.focus();
   }
 
-  // The side panels show a Resolve project's timelines; a setup thread has none.
   const PANELS = [
     { name: "preview", label: "Preview", Icon: MonitorPlay },
     { name: "history", label: "History", Icon: History },
     { name: "file", label: "Project file", Icon: FileText },
   ] as const;
+  /** The open project's panels; a video project's while none is open. */
+  const panels = $derived(PROJECT_KINDS[project?.kind ?? "video"].panels);
 
   // ToolSearch is the agent loading tool schemas: plumbing, not work the user cares about.
   const HIDDEN_TOOLS = new Set(["ToolSearch"]);
@@ -302,7 +304,7 @@
   /** The thread whose New video form is open. */
   let startingVideo = $state<string | null>(null);
   const projectFile = $derived(server.projectFile && server.projectFile.projectId === app?.projectId ? server.projectFile : null);
-  const canStartVideo = $derived(!!project && !project.setup && projectFile?.text.trim() === "");
+  const canStartVideo = $derived(project?.kind === "video" && projectFile?.text.trim() === "");
 
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
 
@@ -519,7 +521,7 @@
               <Library class="size-3.5" />
               Library
             </button>
-            {#each project?.setup ? [] : PANELS as toggle (toggle.name)}
+            {#each PANELS.filter((toggle) => panels.includes(toggle.name)) as toggle (toggle.name)}
               <button
                 type="button"
                 class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors {panel === toggle.name
@@ -566,7 +568,7 @@
         {:else}
           <div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller} onscroll={onScroll}>
             <div class="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-4 px-5 py-6">
-              {#if app.items.length === 0 && project?.setup && collection}
+              {#if app.items.length === 0 && project?.kind === "setup" && collection}
                 <ThreadStarter
                   title="Teach Linker-Edit how {collection.name} is edited"
                   intro="Point at videos and Resolve projects you've finished. The agent studies them, asks what it can't see, and proposes the rules for you to accept. It only looks at projects you've added here, opening them one by one in Resolve."
@@ -728,9 +730,9 @@
       {/if}
     </main>
 
-    {#if !app}
-      <!-- Nothing to show beside the chat yet. -->
-    {:else if panel === "history" && !project?.setup}
+    {#if !app || !panel || !panels.includes(panel)}
+      <!-- Nothing to show beside the chat. -->
+    {:else if panel === "history"}
       <HistoryPanel
         entries={historyEntries}
         threadId={app.threadId}
@@ -738,7 +740,7 @@
         onRestore={restore}
         onPreview={(id, commit) => openPreview({ id, commit })}
       />
-    {:else if panel === "file" && !project?.setup}
+    {:else if panel === "file"}
       {#key app.projectId}
         <ProjectFilePanel
           file={projectFile}
@@ -746,7 +748,7 @@
           onClose={() => (panel = null)}
         />
       {/key}
-    {:else if panel === "preview" && !project?.setup}
+    {:else if panel === "preview"}
       <PreviewPanel
         projectId={app.projectId}
         preview={app.preview}
