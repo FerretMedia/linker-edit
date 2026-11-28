@@ -390,7 +390,7 @@ export function createCollections(host: CollectionsHost) {
       if (size > SKILL_IMPORT_LIMITS.dropBytes) return { error: `That's ${formatBytes(size)}. Drop up to ${formatBytes(SKILL_IMPORT_LIMITS.dropBytes)} at a time.` };
       // A skill of the same name as one above it adds to that one, so it needs no description.
       const above = id === null ? host.skills : [...sharedRoots, ...skillRootsOf(lineage(collections, collections.get(id)).slice(0, -1))];
-      const { skills, skipped } = parseSkillImport(files, new Set(listSkills(above).map((skill) => skill.name)));
+      const { skills, skipped } = parseSkillImport(files, { above: new Set(listSkills(above).map((skill) => skill.name)) });
       const written = writeSkills(dir, skills);
       if (written.imported.length) host.changed();
       return { ...written, skipped: [...skipped, ...written.skipped] };

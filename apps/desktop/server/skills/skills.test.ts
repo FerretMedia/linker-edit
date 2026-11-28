@@ -9,7 +9,7 @@ import { RESOLVE_TOOLS } from "../resolve/tools.ts";
 import { AUTONOMOUS_RULES } from "../rules.ts";
 import { STUDY_TOOLS } from "../study/study.ts";
 import type { ImportedSkill } from "./import.ts";
-import { listSkills, READ_SKILL_TOOL, readSkill, removeSkill, savedSkills, skillsSection, writeSkills, type SkillRoot } from "./skills.ts";
+import { listSkills, READ_SKILL_TOOL, readSkill, removeSkill, savedSkills, skillOrigin, skillsSection, withOrigin, writeSkills, type SkillRoot } from "./skills.ts";
 
 let dir: string;
 let roots: SkillRoot[];
@@ -34,7 +34,7 @@ beforeEach(() => {
 
 describe("imported skills", () => {
   const own = () => path.join(dir, "series");
-  const skill = (name: string, files: Record<string, string>): ImportedSkill => ({ name, description: "", files: new Map(Object.entries(files)) });
+  const skill = (name: string, files: Record<string, string>): ImportedSkill => ({ name, description: "", folder: name, files: new Map(Object.entries(files)) });
 
   it("are written as skills the agent reads, and replace a skill of their name whole", () => {
     expect(writeSkills(own(), [skill("podcast", { "SKILL.md": "---\nname: podcast\ndescription: Clips.\n---\n\nOne idea.", "references/hooks.md": "First line." })])).toEqual({
@@ -71,6 +71,24 @@ describe("imported skills", () => {
     expect(listSkills(roots.slice(0, 1))).toHaveLength(2);
     expect(removeSkill(own(), "color")).toBeNull();
     expect(savedSkills(own())).toEqual([]);
+  });
+
+  it("keep where in Git they came from in their front matter's metadata, which the agent never reads", () => {
+    const origin = { source: "https://github.com/o/r/tree/main/skills/pdf", commit: "abc123" };
+    const text = withOrigin("---\nname: pdf\ndescription: 'PDFs: read and fill.'\nmetadata:\n    author: Mila\n    source: old\nlicense: MIT\n---\n\nRead it.\n", origin);
+    expect(text).toBe(
+      "---\nname: pdf\ndescription: 'PDFs: read and fill.'\nmetadata:\n    author: Mila\n    source: 'https://github.com/o/r/tree/main/skills/pdf'\n    source-commit: 'abc123'\nlicense: MIT\n---\n\nRead it.\n",
+    );
+    expect(skillOrigin(text)).toEqual(origin);
+    expect(skillOrigin(withOrigin(text, { source: "https://x.example/r.git#it's:a", commit: "def" }))).toEqual({ source: "https://x.example/r.git#it's:a", commit: "def" });
+    expect(skillOrigin(withOrigin("---\r\nname: a\r\n---\r\n\r\nA.", origin))).toEqual(origin);
+    expect(skillOrigin(withOrigin("Just text.", origin))).toEqual(origin);
+    expect(skillOrigin("---\nname: a\nsource: https://github.com/o/r\n---\n\nA.")).toBeNull();
+    expect(withOrigin("---\nmetadata: {author: Mila}\n---\n\nA.", origin)).toBe("---\nmetadata: {author: Mila}\n---\n\nA.");
+
+    writeSkills(own(), [skill("pdf", { "SKILL.md": text })]);
+    expect(savedSkills(own())).toEqual([{ name: "pdf", description: "PDFs: read and fill.", file: path.join(own(), "pdf", "SKILL.md"), source: origin.source }]);
+    expect(readSkill(roots, "pdf")).toBe(`## Series "Reels" (${path.join(own(), "pdf", "SKILL.md")})\n\nRead it.`);
   });
 });
 

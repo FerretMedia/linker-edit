@@ -8,7 +8,7 @@ const skill = (name: string, description: string, body = "Do it well.") => `---\
 
 /** What a user sees of an import: each skill's name, description and files, and each skip. */
 function imported(files: DroppedFile[], above: string[] = []) {
-  const { skills, skipped } = parseSkillImport(files, new Set(above));
+  const { skills, skipped } = parseSkillImport(files, { above: new Set(above) });
   return {
     skills: skills.map((found) => ({ name: found.name, description: found.description, files: [...found.files.keys()].sort() })),
     skipped: skipped.map((entry) => `${entry.path}: ${entry.reason}`),
@@ -95,6 +95,27 @@ describe("importing skills", () => {
     ],
   ])("%s", (_, files, expected) => {
     expect(imported(files)).toEqual(expected);
+  });
+
+  it("takes only folders with a SKILL.md from a repo, and keeps the reasons for what is left out of them", () => {
+    const files = [
+      text("skills/README.md", "# Skills"),
+      text("skills/CONTRIBUTING.md", "Open a PR."),
+      text("skills/docs/guide.md", "# Guide\n\nHow to write one."),
+      text("skills/.github/workflows/ci.yml", "on: push"),
+      text("skills/package.json", "{}"),
+      { path: "skills/examples.zip", bytes: zip({ "x/SKILL.md": skill("x", "X.") }) },
+      text("skills/pdf/SKILL.md", skill("pdf", "PDFs.")),
+      text("skills/pdf/forms.md", "Fill them."),
+      { path: "skills/pdf/logo.png", bytes: new Uint8Array([0x89, 0, 1]) },
+      text("skills/pdf/.DS_Store", "x"),
+    ];
+    const { skills, skipped } = parseSkillImport(files, { repo: true });
+    expect(skills.map((found) => [found.name, found.folder, [...found.files.keys()]])).toEqual([["pdf", "skills/pdf", ["SKILL.md", "forms.md"]]]);
+    expect(skipped).toEqual([
+      { path: "skills/pdf/logo.png", reason: "It isn't a text file." },
+      { path: "skills/pdf/.DS_Store", reason: "It's hidden." },
+    ]);
   });
 
   it("lets a skill without a description add to one of its name above it", () => {

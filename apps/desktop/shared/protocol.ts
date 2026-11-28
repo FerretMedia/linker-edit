@@ -859,6 +859,8 @@ export interface SavedSkill {
   description: string;
   /** Its SKILL.md. */
   file: string;
+  /** The link to its folder in the Git repo it was imported from; missing for one that wasn't. */
+  source?: string;
 }
 
 /** A file or skill an import left out, and why. */
