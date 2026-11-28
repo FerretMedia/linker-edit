@@ -70,7 +70,7 @@ function run(git: string, source: GitSource, args: string[], options: { cwd?: st
       if (code === 0) return resolve(Buffer.concat(out).toString("utf8"));
       const label = repoLabel(source);
       if (signal) return reject(new GitError(`Getting ${label} took over ${TIMEOUT_MS / 60_000} minutes.`));
-      if (/terminal prompts disabled|authentication failed|could not read (username|password)|permission denied|repository not found|not found|does not appear to be a git repository|does not exist/i.test(errors)) {
+      if (/terminal prompts disabled|authentication failed|could not read (username|password)|permission denied|not found|does not appear to be a git repository|does not exist/i.test(errors)) {
         return reject(new GitError(`Couldn't get ${label}: it's private or isn't there. Check the link, or sign in to ${host(source)} with Git on this computer.`));
       }
       const last = errors.trim().split(/\r?\n/).at(-1)?.replace(/^(fatal|error): /, "") ?? `git ${args[0]} failed.`;
@@ -86,7 +86,7 @@ function run(git: string, source: GitSource, args: string[], options: { cwd?: st
  * Works out sources' branches and commits. One per import or update, so asking for the same repo twice asks GitHub
  * or the remote once.
  */
-export function resolver(options: GitOptions = {}) {
+function resolver(options: GitOptions = {}) {
   const github = options.github ?? GITHUB;
   const git = options.git ?? "git";
   // "owner/name@ref" → its commit; null: no such branch or tag; "git": GitHub won't say, so ask git.
