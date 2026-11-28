@@ -36,10 +36,10 @@ const STATE = {
   media: { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: "D:/m1.mov" }], folders: [{ name: "Interviews", clips: [] }] },
 };
 
-function setup() {
+function setup(state: object = STATE) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-tools-"));
   const stateFile = path.join(dir, "state.json");
-  fs.writeFileSync(stateFile, JSON.stringify(STATE));
+  fs.writeFileSync(stateFile, JSON.stringify(state));
   const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
   const project = path.join(dir, "project");
   fs.mkdirSync(project);
@@ -281,5 +281,78 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     const { tool } = setup();
     expect(await refusal(tool("detect_scene_cuts", {}))).toMatch(/isn't an AI timeline/);
     expect((await tool("detect_scene_cuts", { timeline: "AI - Cut" })).json).toMatchObject({ timeline: "AI - Cut", clips_before: 2, clips_after: 2 });
+  });
+
+  describe("reframe", () => {
+    const shot = (id: string, start: number, fields = {}) => ({ id, name: `${id}.mov`, start, end: start + 50, media: "m1", ...fields });
+    const short = (fields = {}) => ({
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t3",
+            name: "AI - Short",
+            settings: { timelineResolutionWidth: "1080", timelineResolutionHeight: "1920" },
+            video: [[shot("v1", 90000, fields), shot("v2", 90050)], [{ id: "title", name: "Text+", start: 90000, end: 90025 }]],
+            audio: [],
+          },
+        ],
+      },
+      media: { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: "D:/m1.mov", props: { Resolution: "1920x1080" } }] },
+    });
+    type Result = { clips: { id: string; placed: string; properties: object }[]; frames: { frame: number; ok: boolean }[]; kept_as_is?: string[]; note: string };
+    const changes = (log: unknown[][]) => log.filter((call) => ["SetProperty", "SmartReframe"].includes(call[0] as string));
+
+    it("fills the frame and lets Smart Reframe follow each subject, showing every clip's middle frame", async () => {
+      const { tool, calls } = setup(short());
+      const result = await tool<Result>("reframe", { timeline: "AI - Short" });
+      expect(result.json.clips.map(({ id, placed, properties }) => ({ id, placed, properties }))).toEqual([
+        { id: "v1", placed: "smart reframe", properties: { ZoomX: 1, ZoomY: 1 } },
+        { id: "v2", placed: "smart reframe", properties: { ZoomX: 1, ZoomY: 1 } },
+      ]);
+      expect(result.json.kept_as_is).toEqual(["Text+ (video track 2 at frame 90000)"]);
+      expect(result.json.note).toContain("soft: v1, v2");
+      expect(result.json.frames).toEqual([
+        { frame: 90025, ok: true },
+        { frame: 90075, ok: true },
+      ]);
+      expect(result.images).toHaveLength(2);
+      expect(changes(calls())).toEqual([
+        ...["v1", "v2"].flatMap((id) => [["SetProperty", id, "ZoomX", 1], ["SetProperty", id, "ZoomY", 1], ["SetProperty", id, "Pan", 0], ["SetProperty", id, "Tilt", 0]]),
+        ["SmartReframe", "v1"],
+        ["SmartReframe", "v2"],
+      ]);
+    });
+
+    // The timeline keeps fitting pictures to its frame, as before: the clips around v2 are zoomed for that.
+    it("moves only the clips placed by hand when the timeline is already vertical, keeping its sizing", async () => {
+      const { tool, calls } = setup(short());
+      const result = await tool<Result>("reframe", { timeline: "AI - Short", clips: [{ id: "v2", x: 0.25 }, { id: "gone", x: 0.5 }] });
+      expect(result.json.clips).toEqual([expect.objectContaining({ id: "v2", placed: "subject", properties: { ZoomX: 3.1605, ZoomY: 3.1605, Pan: 853.33, Tilt: 0 } })]);
+      expect(result.json).toMatchObject({ sizing: "scaleToFit", unknown_clips: ["gone"] });
+      expect(calls().filter((call) => call[0] === "SetSetting")).toEqual([]);
+      expect(changes(calls())).toEqual([
+        ["SetProperty", "v2", "ZoomX", 3.1605],
+        ["SetProperty", "v2", "ZoomY", 3.1605],
+        ["SetProperty", "v2", "Pan", 853.33],
+        ["SetProperty", "v2", "Tilt", 0],
+      ]);
+    });
+
+    it("centres the clips when this Resolve has no Smart Reframe, and asks it only once", async () => {
+      const { tool, calls } = setup(short({ smart_reframe: null }));
+      const result = await tool<Result>("reframe", { timeline: "AI - Short" });
+      expect(result.json.clips.map((clip) => clip.placed)).toEqual(["middle", "middle"]);
+      expect(result.json.note).toContain("no Smart Reframe");
+      expect(calls().filter((call) => call[0] === "SmartReframe")).toEqual([["SmartReframe", "v1"]]);
+    });
+
+    it("refuses points outside the picture and shapes it doesn't make", async () => {
+      const { tool, calls } = setup(short());
+      expect(await refusal(tool("reframe", { timeline: "AI - Short", clips: [{ id: "v1", x: 1.5 }] }))).toMatch(/fractions of the picture/);
+      expect(await refusal(tool("reframe", { shape: "wide" }))).toBe('shape is "vertical" or "square".');
+      expect(calls()).toEqual([]);
+    });
   });
 });

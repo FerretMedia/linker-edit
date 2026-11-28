@@ -26,7 +26,7 @@ const STATE = {
   },
   media: {
     name: "Master",
-    clips: [{ id: "m1", name: "m1.mov", path: "D:/Footage/m1.mov", props: { FPS: 25, Type: "Video" } }],
+    clips: [{ id: "m1", name: "m1.mov", path: "D:/Footage/m1.mov", props: { FPS: 25, Type: "Video", Resolution: "1920x1080" } }],
     folders: [{ name: "Interviews", clips: [{ id: "m2", name: "m2.mov", path: "D:/Footage/Interviews/m2.mov", props: { FPS: 25 } }] }],
   },
 };
@@ -124,6 +124,41 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     const { tool, calls } = resolve();
     expect(await tool("duplicate_timeline", {})).toMatchObject({ name: "AI - Edit copy", copied_from: { id: "t1", name: "Edit" } });
     expect(calls()[0]).toEqual(["DuplicateTimeline", "Edit", "AI - Edit copy"]);
+  });
+
+  it("reframes a copy of a timeline at the new size, set to fill its frame, and says which clip each came from", async () => {
+    const { connection, calls } = resolve();
+    const result = await connection.runScript<{ clips: unknown[] }>("reframe_prepare", { width: 1080, height: 1920, shape: "vertical" });
+    expect(result).toMatchObject({ name: "AI - Edit vertical", width: "1080", height: "1920", in_place: false, sizing: "scaleToCrop", copied_from: { id: "t1", name: "Edit" } });
+    expect(result.clips).toEqual([
+      { id: "i1-copy", source_id: "i1", name: "m1.mov", track: 1, start: 90000, end: 90050, resolution: "1920x1080" },
+      { id: "i2-copy", source_id: "i2", name: "m2.mov", track: 1, start: 90050, end: 90100, resolution: null },
+    ]);
+    expect(calls()).toEqual([
+      ["DuplicateTimeline", "Edit", "AI - Edit vertical"],
+      ["SetSetting", "AI - Edit vertical", "useCustomSettings", "1"],
+      ["SetSetting", "AI - Edit vertical", "timelineResolutionWidth", "1080"],
+      ["SetSetting", "AI - Edit vertical", "timelineResolutionHeight", "1920"],
+      ["SetSetting", "AI - Edit vertical", "timelineInputResMismatchBehavior", "scaleToCrop"],
+      ["SetCurrentTimeline", "AI - Edit vertical"],
+    ]);
+  });
+
+  it("reframes an AI timeline already at the size itself, and copies any other", async () => {
+    const vertical = { timelineResolutionWidth: "1080", timelineResolutionHeight: "1920" };
+    const timelines = [
+      { id: "t3", name: "AI - Short", settings: vertical, video: [[clip(90000, 90050, "v1")]], audio: [] },
+      { id: "t4", name: "Short", settings: vertical, video: [[clip(90000, 90050, "v2")]], audio: [] },
+    ];
+    const { connection, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines } });
+    const inPlace = await connection.runScript<{ clips: { id: string; source_id: string }[] }>("reframe_prepare", { timeline: "AI - Short", width: 1080, height: 1920, shape: "vertical" });
+    expect(inPlace).toMatchObject({ name: "AI - Short", in_place: true, clips: [{ id: "v1", source_id: "v1" }] });
+    expect(calls()).toEqual([
+      ["SetSetting", "AI - Short", "useCustomSettings", "1"],
+      ["SetSetting", "AI - Short", "timelineInputResMismatchBehavior", "scaleToCrop"],
+      ["SetCurrentTimeline", "AI - Short"],
+    ]);
+    expect(await connection.runScript("reframe_prepare", { timeline: "Short", width: 1080, height: 1920, shape: "vertical" })).toMatchObject({ name: "AI - Short vertical", in_place: false });
   });
 
   it("changes only AI timelines", async () => {
