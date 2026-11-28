@@ -1,0 +1,272 @@
+{
+ "truth": [
+  {
+   "text": "Hi, I'm Sam, and this is my new camera.",
+   "start": 0.6,
+   "end": 3.065
+  },
+  {
+   "text": "Today I want to show you",
+   "start": 3.865,
+   "end": 5.01,
+   "role": "drop"
+  },
+  {
+   "text": "Today I want to show you three things about it.",
+   "start": 5.56,
+   "end": 7.639
+  },
+  {
+   "text": "The battery lasts for about",
+   "start": 8.539,
+   "end": 10.01,
+   "role": "drop"
+  },
+  {
+   "text": "Sorry, let me say that again.",
+   "start": 10.46,
+   "end": 12.109,
+   "role": "drop"
+  },
+  {
+   "text": "The battery lasts about four hours on one charge.",
+   "start": 12.809,
+   "end": 15.52
+  },
+  {
+   "text": "And the screen is",
+   "start": 16.32,
+   "end": 17.11,
+   "role": "drop"
+  },
+  {
+   "text": "The best part is the screen, which flips all the way around.",
+   "start": 17.71,
+   "end": 20.756
+  },
+  {
+   "text": "It is very, very bright, even outside in the sun.",
+   "start": 21.506,
+   "end": 24.602
+  },
+  {
+   "text": "The lens is sharp,",
+   "start": 25.302,
+   "end": 26.202,
+   "role": "drop"
+  },
+  {
+   "text": "the lens is really sharp, even wide open.",
+   "start": 26.502,
+   "end": 28.913
+  },
+  {
+   "text": "So that's it for today. Thanks for watching!",
+   "start": 29.763,
+   "end": 32.092
+  }
+ ],
+ "log": "whisper_vad: vad_segment_info: orig_start: 0.61, orig_end: 3.10, vad_start: 0.00, vad_end: 2.49\nwhisper_vad: vad_segment_info: orig_start: 3.84, orig_end: 5.05, vad_start: 2.69, vad_end: 3.90\nwhisper_vad: vad_segment_info: orig_start: 5.54, orig_end: 7.68, vad_start: 4.10, vad_end: 6.24\nwhisper_vad: vad_segment_info: orig_start: 8.55, orig_end: 10.08, vad_start: 6.44, vad_end: 7.97\nwhisper_vad: vad_segment_info: orig_start: 10.43, orig_end: 12.16, vad_start: 8.17, vad_end: 9.90\nwhisper_vad: vad_segment_info: orig_start: 12.80, orig_end: 15.58, vad_start: 10.10, vad_end: 12.88\nwhisper_vad: vad_segment_info: orig_start: 16.29, orig_end: 17.21, vad_start: 13.08, vad_end: 14.00\nwhisper_vad: vad_segment_info: orig_start: 17.70, orig_end: 20.83, vad_start: 14.20, vad_end: 17.33\nwhisper_vad: vad_segment_info: orig_start: 21.47, orig_end: 22.14, vad_start: 17.53, vad_end: 18.20\nwhisper_vad: vad_segment_info: orig_start: 22.37, orig_end: 24.67, vad_start: 18.40, vad_end: 20.70\nwhisper_vad: vad_segment_info: orig_start: 25.28, orig_end: 26.27, vad_start: 20.90, vad_end: 21.89\nwhisper_vad: vad_segment_info: orig_start: 26.47, orig_end: 28.96, vad_start: 22.09, vad_end: 24.58\nwhisper_vad: vad_segment_info: orig_start: 29.73, orig_end: 32.16, vad_start: 24.78, vad_end: 27.21",
+ "silences": "Duration: 00:00:32.69, bitrate: 352 kb/s\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 0\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 0.60576 | silence_duration: 0.60576\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 3.060091\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 3.865306 | silence_duration: 0.805215\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 5.003946\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 5.559955 | silence_duration: 0.556009\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 7.626848\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 8.551746 | silence_duration: 0.924898\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 10.002721\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 10.460227 | silence_duration: 0.457506\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 12.102585\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 12.809388 | silence_duration: 0.706803\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 15.511111\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 16.319819 | silence_duration: 0.808707\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 17.10449\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 17.710249 | silence_duration: 0.60576\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 19.176599\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 19.410068 | silence_duration: 0.233469\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 20.747846\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 21.507891 | silence_duration: 0.760045\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 22.083537\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 22.386893 | silence_duration: 0.303356\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 23.025624\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 23.272698 | silence_duration: 0.247075\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 24.595737\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 25.301587 | silence_duration: 0.70585\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 26.164762\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 26.503356 | silence_duration: 0.338594\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 27.773741\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 28.018095 | silence_duration: 0.244354\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 28.904444\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 29.764308 | silence_duration: 0.859864\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_start: 32.082086\n[Parsed_silencedetect_0 @ 0x7f75a4003c40] silence_end: 32.692109 | silence_duration: 0.610023",
+ "json": {
+  "result": {
+   "language": "en"
+  },
+  "transcription": [
+   {
+    "offsets": {
+     "from": 610,
+     "to": 2970
+    },
+    "text": " Hi, I'm Sam, and this is my new camera.",
+    "tokens": [
+     { "text": "[_BEG_]", "offsets": { "from": 0, "to": 0 } },
+     { "text": " Hi", "offsets": { "from": 40, "to": 160 } },
+     { "text": ",", "offsets": { "from": 160, "to": 310 } },
+     { "text": " I", "offsets": { "from": 310, "to": 350 } },
+     { "text": "'m", "offsets": { "from": 510, "to": 560 } },
+     { "text": " Sam", "offsets": { "from": 560, "to": 810 } },
+     { "text": ",", "offsets": { "from": 810, "to": 1000 } },
+     { "text": " and", "offsets": { "from": 1000, "to": 1070 } },
+     { "text": " this", "offsets": { "from": 1270, "to": 1400 } },
+     { "text": " is", "offsets": { "from": 1400, "to": 1510 } },
+     { "text": " my", "offsets": { "from": 1510, "to": 1620 } },
+     { "text": " new", "offsets": { "from": 1620, "to": 1790 } },
+     { "text": " camera", "offsets": { "from": 1790, "to": 2140 } },
+     { "text": ".", "offsets": { "from": 2140, "to": 2360 } },
+     { "text": "[_TT_118]", "offsets": { "from": 2360, "to": 2360 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 3870,
+     "to": 7620
+    },
+    "text": " Today I want to show you, today I want to show you three things about it.",
+    "tokens": [
+     { "text": " Today", "offsets": { "from": 2720, "to": 2720 } },
+     { "text": " I", "offsets": { "from": 2760, "to": 2780 } },
+     { "text": " want", "offsets": { "from": 2780, "to": 3040 } },
+     { "text": " to", "offsets": { "from": 3060, "to": 3060 } },
+     { "text": " show", "offsets": { "from": 3230, "to": 3480 } },
+     { "text": " you", "offsets": { "from": 3480, "to": 3690 } },
+     { "text": ",", "offsets": { "from": 3690, "to": 3780 } },
+     { "text": " today", "offsets": { "from": 3990, "to": 4130 } },
+     { "text": " I", "offsets": { "from": 4130, "to": 4170 } },
+     { "text": " want", "offsets": { "from": 4180, "to": 4410 } },
+     { "text": " to", "offsets": { "from": 4410, "to": 4520 } },
+     { "text": " show", "offsets": { "from": 4520, "to": 4720 } },
+     { "text": " you", "offsets": { "from": 4820, "to": 4920 } },
+     { "text": " three", "offsets": { "from": 4920, "to": 5130 } },
+     { "text": " things", "offsets": { "from": 5460, "to": 5560 } },
+     { "text": " about", "offsets": { "from": 5560, "to": 5830 } },
+     { "text": " it", "offsets": { "from": 5870, "to": 5960 } },
+     { "text": ".", "offsets": { "from": 5960, "to": 6180 } },
+     { "text": "[_TT_309]", "offsets": { "from": 6180, "to": 6180 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 8370,
+     "to": 12020
+    },
+    "text": " The battery lasts for about, sorry, let me say that again.",
+    "tokens": [
+     { "text": " The", "offsets": { "from": 6420, "to": 6420 } },
+     { "text": " battery", "offsets": { "from": 6450, "to": 6740 } },
+     { "text": " lasts", "offsets": { "from": 6930, "to": 7200 } },
+     { "text": " for", "offsets": { "from": 7200, "to": 7400 } },
+     { "text": " about", "offsets": { "from": 7400, "to": 7740 } },
+     { "text": ",", "offsets": { "from": 7740, "to": 7870 } },
+     { "text": " sorry", "offsets": { "from": 7880, "to": 8210 } },
+     { "text": ",", "offsets": { "from": 8210, "to": 8340 } },
+     { "text": " let", "offsets": { "from": 8340, "to": 8540 } },
+     { "text": " me", "offsets": { "from": 8540, "to": 8670 } },
+     { "text": " say", "offsets": { "from": 8670, "to": 8830 } },
+     { "text": " that", "offsets": { "from": 9130, "to": 9140 } },
+     { "text": " again", "offsets": { "from": 9170, "to": 9480 } },
+     { "text": ".", "offsets": { "from": 9480, "to": 9670 } },
+     { "text": "[_TT_488]", "offsets": { "from": 9760, "to": 9760 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 12540,
+     "to": 15460
+    },
+    "text": " The battery lasts about four hours on one charge.",
+    "tokens": [
+     { "text": " The", "offsets": { "from": 10060, "to": 10060 } },
+     { "text": " battery", "offsets": { "from": 10090, "to": 10380 } },
+     { "text": " lasts", "offsets": { "from": 10570, "to": 10780 } },
+     { "text": " about", "offsets": { "from": 10780, "to": 11120 } },
+     { "text": " four", "offsets": { "from": 11120, "to": 11390 } },
+     { "text": " hours", "offsets": { "from": 11390, "to": 11730 } },
+     { "text": " on", "offsets": { "from": 11730, "to": 11860 } },
+     { "text": " one", "offsets": { "from": 11860, "to": 12060 } },
+     { "text": " charge", "offsets": { "from": 12060, "to": 12460 } },
+     { "text": ".", "offsets": { "from": 12460, "to": 12490 } },
+     { "text": "[_TT_638]", "offsets": { "from": 12760, "to": 12760 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 16140,
+     "to": 20680
+    },
+    "text": " And the screen is, the best part is the screen, which flips all the way around.",
+    "tokens": [
+     { "text": " And", "offsets": { "from": 13060, "to": 13060 } },
+     { "text": " the", "offsets": { "from": 13100, "to": 13180 } },
+     { "text": " screen", "offsets": { "from": 13180, "to": 13600 } },
+     { "text": " is", "offsets": { "from": 13600, "to": 13740 } },
+     { "text": ",", "offsets": { "from": 13740, "to": 13880 } },
+     { "text": " the", "offsets": { "from": 13880, "to": 14090 } },
+     { "text": " best", "offsets": { "from": 14090, "to": 14370 } },
+     { "text": " part", "offsets": { "from": 14370, "to": 14650 } },
+     { "text": " is", "offsets": { "from": 14650, "to": 14790 } },
+     { "text": " the", "offsets": { "from": 14790, "to": 15000 } },
+     { "text": " screen", "offsets": { "from": 15000, "to": 15420 } },
+     { "text": ",", "offsets": { "from": 15420, "to": 15490 } },
+     { "text": " which", "offsets": { "from": 15800, "to": 15870 } },
+     { "text": " flips", "offsets": { "from": 15880, "to": 16160 } },
+     { "text": " all", "offsets": { "from": 16160, "to": 16310 } },
+     { "text": " the", "offsets": { "from": 16400, "to": 16480 } },
+     { "text": " way", "offsets": { "from": 16480, "to": 16640 } },
+     { "text": " around", "offsets": { "from": 16640, "to": 16870 } },
+     { "text": ".", "offsets": { "from": 17180, "to": 17180 } },
+     { "text": "[_TT_859]", "offsets": { "from": 17180, "to": 17180 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 20680,
+     "to": 24510
+    },
+    "text": " It is very, very bright, even outside in the sun.",
+    "tokens": [
+     { "text": " It", "offsets": { "from": 17220, "to": 17330 } },
+     { "text": " is", "offsets": { "from": 17330, "to": 17470 } },
+     { "text": " very", "offsets": { "from": 17480, "to": 17780 } },
+     { "text": ",", "offsets": { "from": 17780, "to": 17930 } },
+     { "text": " very", "offsets": { "from": 17930, "to": 18220 } },
+     { "text": " bright", "offsets": { "from": 18220, "to": 18680 } },
+     { "text": ",", "offsets": { "from": 18680, "to": 18810 } },
+     { "text": " even", "offsets": { "from": 18840, "to": 19130 } },
+     { "text": " outside", "offsets": { "from": 19130, "to": 19580 } },
+     { "text": " in", "offsets": { "from": 19810, "to": 19810 } },
+     { "text": " the", "offsets": { "from": 19920, "to": 20030 } },
+     { "text": " sun", "offsets": { "from": 20030, "to": 20250 } },
+     { "text": ".", "offsets": { "from": 20250, "to": 20540 } },
+     { "text": "[_TT_1027]", "offsets": { "from": 20540, "to": 20540 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 25300,
+     "to": 28800
+    },
+    "text": " The lens is sharp, the lens is really sharp, even wide open.",
+    "tokens": [
+     { "text": " The", "offsets": { "from": 20920, "to": 20920 } },
+     { "text": " lens", "offsets": { "from": 20960, "to": 21040 } },
+     { "text": " is", "offsets": { "from": 21040, "to": 21180 } },
+     { "text": " sharp", "offsets": { "from": 21180, "to": 21540 } },
+     { "text": ",", "offsets": { "from": 21540, "to": 21680 } },
+     { "text": " the", "offsets": { "from": 21680, "to": 21890 } },
+     { "text": " lens", "offsets": { "from": 21890, "to": 21980 } },
+     { "text": " is", "offsets": { "from": 22190, "to": 22320 } },
+     { "text": " really", "offsets": { "from": 22320, "to": 22750 } },
+     { "text": " sharp", "offsets": { "from": 22750, "to": 23110 } },
+     { "text": ",", "offsets": { "from": 23110, "to": 23250 } },
+     { "text": " even", "offsets": { "from": 23250, "to": 23350 } },
+     { "text": " wide", "offsets": { "from": 23670, "to": 23830 } },
+     { "text": " open", "offsets": { "from": 23830, "to": 24120 } },
+     { "text": ".", "offsets": { "from": 24120, "to": 24420 } },
+     { "text": "[_TT_1221]", "offsets": { "from": 24420, "to": 24420 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 29770,
+     "to": 31970
+    },
+    "text": " So that's it for today, thanks for watching.",
+    "tokens": [
+     { "text": " So", "offsets": { "from": 24820, "to": 24820 } },
+     { "text": " that", "offsets": { "from": 24820, "to": 24820 } },
+     { "text": "'s", "offsets": { "from": 24860, "to": 24930 } },
+     { "text": " it", "offsets": { "from": 24930, "to": 25060 } },
+     { "text": " for", "offsets": { "from": 25060, "to": 25150 } },
+     { "text": " today", "offsets": { "from": 25330, "to": 25570 } },
+     { "text": ",", "offsets": { "from": 25570, "to": 25690 } },
+     { "text": " thanks", "offsets": { "from": 25690, "to": 25880 } },
+     { "text": " for", "offsets": { "from": 26090, "to": 26260 } },
+     { "text": " watching", "offsets": { "from": 26260, "to": 26770 } },
+     { "text": ".", "offsets": { "from": 26770, "to": 27020 } },
+     { "text": "[_TT_1351]", "offsets": { "from": 27020, "to": 27020 } }
+    ]
+   }
+  ]
+ }
+}
