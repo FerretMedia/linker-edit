@@ -2,7 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { shortenText } from "../providers/shorten.ts";
+import { captionLimits, captionsAss } from "../overlay/ass.ts";
+import { clipSpeech, correctWords, groupCaptions, type TimelineClip } from "../overlay/captions.ts";
+import { renderOverlay } from "../overlay/render.ts";
+import { captionStyle } from "../overlay/style.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
+import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
 import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
@@ -21,6 +26,8 @@ export interface ToolContext {
   pollMs?: number;
   /** Aborts when the user stops the turn: long jobs such as renders stop with it. */
   signal?: AbortSignal;
+  /** The app's transcriber, for captions; captions can't be made without it. */
+  transcribe?: (files: string[], language?: string) => Promise<TranscriptResult[]>;
 }
 
 export interface ToolResult {
@@ -33,6 +40,7 @@ type Input = Record<string, unknown>;
 type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
+const CAPTIONS_BIN = "Linker - Captions";
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
 
@@ -43,6 +51,28 @@ const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item):
 const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "timeline";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? findFfmpeg)();
+
+/** What get_timeline returns, as far as captions read it. */
+interface TimelineRead {
+  id: string;
+  name: string;
+  frame_rate: unknown;
+  width: unknown;
+  height: unknown;
+  start_frame: number;
+  audio: { items: (TimelineClip & { media: string | null; enabled?: boolean })[] }[];
+  media: Record<string, { path: string; fps: unknown }>;
+}
+
+/** add_captions' corrections: heard → written, one word each. */
+function corrections(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  const entries = value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : null;
+  if (!entries || entries.some(([heard, written]) => typeof written !== "string" || /\s/.test(heard.trim()))) {
+    throw new Error('corrections maps a word as heard to how it is written, one word each: {"farret": "Ferret"}.');
+  }
+  return Object.fromEntries(entries.map(([heard, written]) => [heard.trim(), (written as string).trim()]));
+}
 
 function existingFile(file: string, base: string): string {
   const full = path.resolve(base, file);
@@ -162,6 +192,69 @@ const HANDLERS: Record<string, Handler> = {
     const bad = paths.filter((file) => !path.isAbsolute(file) || !fs.existsSync(file));
     if (bad.length) throw new Error(`These aren't files on this computer: ${bad.join(", ")}. Pass absolute paths.`);
     return connection.runScript("tool_import_media", input, 60);
+  },
+
+  async add_captions(connection, input, context) {
+    const styleName = text(input.style) ?? "clean";
+    const style = captionStyle(styleName, input.overrides);
+    const fixes = corrections(input.corrections);
+    if (!context.transcribe) throw new Error("Transcription is off here, so captions can't be made.");
+    const track = num(input.track) ?? 1;
+    const from = num(input.from_frame) ?? Number.NEGATIVE_INFINITY;
+    const to = num(input.to_frame) ?? Number.POSITIVE_INFINITY;
+    const read = await connection.runScript<TimelineRead>(
+      "tool_get_timeline",
+      { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
+      30,
+    );
+    // place_overlay refuses it too; this saves transcribing and rendering first.
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
+    if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+    const clips = (read.audio[0]?.items ?? []).filter((clip) => clip.media && read.media[clip.media]?.path && clip.enabled !== false);
+    if (clips.length === 0) throw new Error(`Audio track ${track} of "${read.name}" has no clips with media there. Pass track: the audio track with the speech.`);
+
+    const files = [...new Set(clips.map((clip) => read.media[clip.media!]!.path))];
+    const results = await context.transcribe(files, text(input.language));
+    const failed = results.flatMap((result) => ("error" in result ? [`${result.file}: ${result.error}`] : []));
+    const timeline = { start_frame: read.start_frame, fps: frame.fps };
+    const inRange = (seconds: number) => {
+      const at = read.start_frame + seconds * frame.fps;
+      return at >= from && at <= to;
+    };
+    const speech = clips.flatMap((clip) => {
+      const media = read.media[clip.media!]!;
+      const result = results[files.indexOf(media.path)];
+      if (!result || "error" in result) return [];
+      const part = clipSpeech(clip, result.transcript.segments.flatMap((segment) => segment.words), Number.parseFloat(String(media.fps)) || frame.fps, timeline);
+      return [{ ...part, words: correctWords(part.words.filter((word) => inRange(word.start)), fixes) }];
+    });
+    const captions = groupCaptions(speech, captionLimits(style, frame));
+    if (captions.length === 0) {
+      throw new Error(`There is no speech on audio track ${track} of "${read.name}" there.${failed.length ? ` Not transcribed: ${failed.join("; ")}` : ""}`);
+    }
+
+    const ass = captionsAss(captions, style, frame);
+    const name = `${safeName(read.name.replace(/^AI - /, ""))} captions`;
+    const overlay = await renderOverlay(ffmpegOf(context), ass.ass, { ...frame, frames: ass.frames }, path.join(context.dir, "captions"), name, context.signal);
+    const placed = await connection.runScript<Record<string, unknown>>(
+      "place_overlay",
+      { timeline: read.id, file: overlay.file, bin: CAPTIONS_BIN, start: read.start_frame + ass.from, track_name: "Captions" },
+      60,
+    );
+    const frameOf = (seconds: number) => read.start_frame + Math.round(seconds * frame.fps);
+    return {
+      ...placed,
+      style: styleName,
+      file: overlay.file,
+      ...(overlay.fonts.length ? { fonts: overlay.fonts } : {}),
+      ...(overlay.missingGlyphs ? { note: "Some characters were in no font, so they are missing from the captions." } : {}),
+      ...(failed.length ? { not_transcribed: failed } : {}),
+      check: "Look with view_frames at a few word times. Check names and numbers below: fix them with corrections.",
+      captions: captions.map((caption) => `${frameOf(caption.start)}-${frameOf(caption.end)}: ${caption.lines.map((line) => line.map((word) => word.text).join(" ")).join(" / ")}`),
+    };
   },
 
   async find_silences(_connection, input, context) {

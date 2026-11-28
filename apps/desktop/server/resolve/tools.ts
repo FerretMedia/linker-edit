@@ -2,6 +2,7 @@
 // server/resolve/scripts through Resolve's own MCP server. The rules are in the scripts, not only in the
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
+import { CAPTION_STYLE_NAMES, STYLE_CHANGES_SCHEMA } from "../overlay/style.ts";
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -386,6 +387,29 @@ const tools: ResolveTool[] = [
         font: { type: "string" },
       },
       required: ["text"],
+    },
+  },
+  {
+    name: "add_captions",
+    kind: "write",
+    description:
+      'Adds word-timed, animated captions to an AI timeline: transcribes the speech on an audio track (cached), groups the words into captions, renders them as a transparent overlay and puts it on a new top video track named "Captions", from the first caption to the last. Captions keep to the part of the frame a phone\'s buttons don\'t cover and never run across a cut. Styles: clean (two lines in sentence case, no animation), highlight (a few words in capitals, the word being said in yellow), pop (three big words in capitals, the word being said in green, each caption popping in), boxed (sentence case on a dark box). Only when the user or the rules ask for captions. The result lists each caption at its timeline frame, and fonts says which font each one became: a font that isn\'t installed falls back to another. To change captions, take the old clip off with remove_clips and call this again.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        style: { type: "string", enum: CAPTION_STYLE_NAMES, description: 'Defaults to "clean".' },
+        overrides: STYLE_CHANGES_SCHEMA,
+        track: { type: "integer", description: "The audio track with the speech. Defaults to 1." },
+        language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl". Leave out to detect it.' },
+        corrections: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: 'Words the transcript has wrong, as heard → as written, one word each: {"farret": "Ferret"}. Names and numbers first.',
+        },
+        from_frame: { type: "integer", description: "Only speech from this timeline frame on." },
+        to_frame: { type: "integer", description: "Only speech up to this timeline frame." },
+      },
     },
   },
   {

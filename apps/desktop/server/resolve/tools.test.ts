@@ -36,10 +36,10 @@ const STATE = {
   media: { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: "D:/m1.mov" }], folders: [{ name: "Interviews", clips: [] }] },
 };
 
-function setup() {
+function setup(state: object = STATE) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-tools-"));
   const stateFile = path.join(dir, "state.json");
-  fs.writeFileSync(stateFile, JSON.stringify(STATE));
+  fs.writeFileSync(stateFile, JSON.stringify(state));
   const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
   const project = path.join(dir, "project");
   fs.mkdirSync(project);
@@ -281,5 +281,105 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     const { tool } = setup();
     expect(await refusal(tool("detect_scene_cuts", {}))).toMatch(/isn't an AI timeline/);
     expect((await tool("detect_scene_cuts", { timeline: "AI - Cut" })).json).toMatchObject({ timeline: "AI - Cut", clips_before: 2, clips_after: 2 });
+  });
+
+  describe.skipIf(!ffmpeg)("captions", () => {
+    // Two cuts from one talk: seconds 1 to 3 and 8 to 10 of the file, with an empty "Captions" track left on top.
+    const state = {
+      project: {
+        name: "Doc",
+        id: "doc-id",
+        current: "Edit",
+        timelines: [
+          { id: "t1", name: "Edit", video: [[]], audio: [[{ id: "e1", start: 90000, end: 90050, source_start: 25, source_end: 75, media: "m1" }]] },
+          {
+            id: "t2",
+            name: "AI - Talk",
+            video: [[{ id: "v1", start: 90000, end: 90100, media: "m1" }], []],
+            audio: [[
+              { id: "a1", start: 90000, end: 90050, source_start: 25, source_end: 75, media: "m1" },
+              { id: "a2", start: 90050, end: 90100, source_start: 200, source_end: 250, media: "m1" },
+            ]],
+            track_names: { "video 2": "Captions" },
+          },
+        ],
+      },
+      media: { name: "Master", clips: [{ id: "m1", name: "talk.mov", path: "D:/talk.mov", props: { FPS: 25 } }], folders: [] },
+    };
+    const words = [
+      { text: " Hello", start: 1.2, end: 1.6 },
+      { text: " farret.", start: 1.7, end: 2.2 },
+      { text: " Not", start: 5, end: 5.3 },
+      { text: " And", start: 8.2, end: 8.5 },
+      { text: " welcome.", start: 8.6, end: 9.3 },
+    ];
+    const transcribed: string[][] = [];
+    const transcribe: ToolContext["transcribe"] = async (files) => {
+      transcribed.push(files);
+      return files.map((file) => ({
+        file,
+        textFile: "",
+        jsonFile: "",
+        transcript: { file, size: 0, modified: 0, engine: "test", language: "en", duration: 12, segments: [{ start: 0, end: 12, text: "", words }] },
+      }));
+    };
+
+    it("burns the speech of an AI timeline into a transparent overlay on the top track, one caption per cut", async () => {
+      const { tool, project, calls } = setup(state);
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "highlight", corrections: { farret: "Ferret" } }, { transcribe });
+      expect(transcribed).toEqual([["D:/talk.mov"]]);
+      expect(result.json).toMatchObject({
+        timeline: "AI - Talk",
+        bin: "Linker - Captions",
+        track: 2,
+        start: 90005,
+        style: "highlight",
+        fonts: ["Montserrat Black → Montserrat-Black"],
+        captions: ["90005-90038: Hello Ferret.", "90055-90090: And welcome."],
+      });
+      const file = result.json.file as string;
+      expect(path.dirname(file)).toBe(path.join(project, "captions"));
+      expect(path.basename(file)).toMatch(/^Talk captions-[0-9a-f]{12}\.mov$/);
+      expect(fs.readFileSync(file.replace(/\.mov$/, ".ass"), "utf8")).toContain("FERRET.");
+      // The empty "Captions" track on top is used again rather than adding another.
+      expect(calls()).toEqual([
+        ["AddSubFolder", "Master", "Linker - Captions"],
+        ["SetCurrentFolder", "Linker - Captions"],
+        ["AddItemListToMediaPool", "Linker - Captions", [file]],
+        ["SetCurrentFolder", "Master"],
+        ["SetCurrentTimeline", "AI - Talk"],
+        ["AppendToTimeline", "AI - Talk", [{ mediaPoolItem: "imported-0", recordFrame: 90005, trackIndex: 2, mediaType: 1 }]],
+      ]);
+    });
+
+    it("adds a track when the top one is in use, and renders the same captions only once", async () => {
+      const busy = structuredClone(state);
+      delete (busy.project.timelines[1] as { track_names?: object }).track_names;
+      const { tool, calls } = setup(busy);
+      const first = await tool<{ file: string; track: number }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
+      const again = await tool<{ file: string; fonts?: string[] }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
+      expect(again.json.file).toBe(first.json.file);
+      expect(again.json.fonts).toBeUndefined();
+      expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([
+        ["AddTrack", "AI - Talk", "video"],
+        ["AddTrack", "AI - Talk", "video"],
+      ]);
+      expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Captions"]);
+    });
+
+    it("refuses timelines that aren't AI timelines before transcribing, and says when there is no speech", async () => {
+      const { tool, project } = setup(state);
+      transcribed.length = 0;
+      expect(await refusal(tool("add_captions", { timeline: "Edit" }, { transcribe }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(transcribed).toEqual([]);
+      expect(fs.existsSync(path.join(project, "captions"))).toBe(false);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", from_frame: 90030, to_frame: 90040 }, { transcribe }))).toMatch(
+        /^There is no speech on audio track 1 of "AI - Talk" there\./,
+      );
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", track: 2 }, { transcribe }))).toMatch(/^Audio track 2 of "AI - Talk" has no clips/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", overrides: { color: "red" } }, { transcribe }))).toMatch(/^color is a color/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", corrections: { "two words": "x" } }, { transcribe }))).toMatch(/one word each/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/Transcription is off/);
+    });
   });
 });

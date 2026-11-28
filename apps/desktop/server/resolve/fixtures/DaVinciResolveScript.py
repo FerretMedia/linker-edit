@@ -201,7 +201,7 @@ class Timeline:
         return len(self.tracks(kind))
 
     def GetTrackName(self, kind, index):
-        return f"{kind.title()} {index}"
+        return self.data.get("track_names", {}).get(f"{kind} {index}", f"{kind.title()} {index}")
 
     def GetItemListInTrack(self, kind, index):
         return [Item(i, kind, index, self.project.pool) for i in self.tracks(kind)[index - 1]]

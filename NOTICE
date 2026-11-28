@@ -71,6 +71,10 @@ resolve-advanced/test/fixtures/E127_resolve_nested_export.drt:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+Captions are set in Montserrat (apps/desktop/server/overlay/fonts), copyright 2011 The
+Montserrat Project Authors (https://github.com/JulietaUla/Montserrat), under the SIL Open
+Font License 1.1, which is in OFL.txt next to the fonts.
+
 Linker-Edit connects to DaVinci Resolve through the MCP server (ResolveMCP) that
 Blackmagic Design ships with DaVinci Resolve Studio. It is proprietary software of
 Blackmagic Design; Linker-Edit starts the copy installed with Resolve as a separate
