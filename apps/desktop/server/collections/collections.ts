@@ -8,6 +8,7 @@ import {
   type IconColor,
   type LinkerOrg,
   type SkillImportResult,
+  type SkippedFile,
 } from "../../shared/protocol.ts";
 import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
@@ -15,7 +16,9 @@ import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { agentRules, AUTONOMOUS_RULES, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
 import { formatBytes, SKILL_IMPORT_LIMITS } from "../../shared/skillImport.ts";
-import { parseSkillImport } from "../skills/import.ts";
+import { parseGitLink } from "../../shared/gitSource.ts";
+import { GitError, skillsFromGit, updatesFromGit } from "../skills/git.ts";
+import { parseSkillImport, type ImportedSkill } from "../skills/import.ts";
 import { listSkills, removeSkill, savedSkills, skillsSection, writeSkills, type SkillRoot } from "../skills/skills.ts";
 import { exampleName, RULES_FILE, skillBody, type CollectionStore, type SavedCollection } from "./store.ts";
 
@@ -168,6 +171,21 @@ export function createCollections(host: CollectionsHost) {
 
   /** Your own skills' folder for null, else the collection's; null when it's gone. */
   const skillsOf = (id: string | null): string | null => (id === null ? (host.ownSkills ?? null) : collections.has(id) ? skillsDir(id) : null);
+  // A skill of the same name as one above it adds to that one, so it needs no description.
+  const skillsAbove = (id: string | null) =>
+    new Set(listSkills(id === null ? host.skills : [...sharedRoots, ...skillRootsOf(lineage(collections, collections.get(id)).slice(0, -1))]).map((skill) => skill.name));
+  const write = (dir: string, skills: ImportedSkill[], skipped: SkippedFile[]): SkillImportResult => {
+    const written = writeSkills(dir, skills);
+    if (written.imported.length) host.changed();
+    return { ...written, skipped: [...skipped, ...written.skipped] };
+  };
+  const fromGit = async (run: () => Promise<SkillImportResult>): Promise<SkillImportResult | { error: string }> => {
+    try {
+      return await run();
+    } catch (error) {
+      return { error: error instanceof GitError ? error.message : `Couldn't get the skills from Git: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  };
 
   /** Why nothing new can go in this collection's brand: the person isn't in its Linker org, or isn't signed in. */
   function closedRefusal(collection: SavedCollection): string | null {
@@ -388,12 +406,30 @@ export function createCollections(host: CollectionsHost) {
         : [];
       const size = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
       if (size > SKILL_IMPORT_LIMITS.dropBytes) return { error: `That's ${formatBytes(size)}. Drop up to ${formatBytes(SKILL_IMPORT_LIMITS.dropBytes)} at a time.` };
-      // A skill of the same name as one above it adds to that one, so it needs no description.
-      const above = id === null ? host.skills : [...sharedRoots, ...skillRootsOf(lineage(collections, collections.get(id)).slice(0, -1))];
-      const { skills, skipped } = parseSkillImport(files, { above: new Set(listSkills(above).map((skill) => skill.name)) });
-      const written = writeSkills(dir, skills);
-      if (written.imported.length) host.changed();
-      return { ...written, skipped: [...skipped, ...written.skipped] };
+      const { skills, skipped } = parseSkillImport(files, { above: skillsAbove(id) });
+      return write(dir, skills, skipped);
+    },
+
+    /** import_skills_from_git: the skills in a repo, or in its folder the link points at. */
+    async importSkillsFromGit(id: string | null, url: unknown): Promise<SkillImportResult | { error: string }> {
+      const dir = skillsOf(id);
+      if (!dir) return { error: id === null ? "This Linker-Edit keeps no skills of your own." : GONE };
+      const source = typeof url === "string" ? parseGitLink(url) : null;
+      if (!source) return { error: "That isn't a link to a Git repository, such as https://github.com/owner/repo." };
+      return fromGit(async () => {
+        const { skills, skipped, from } = await skillsFromGit(source, skillsAbove(id));
+        return { ...write(dir, skills, skipped), from: [from] };
+      });
+    },
+
+    /** update_skills_from_git: what changed in Git since, for the skills imported from it. */
+    async updateSkillsFromGit(id: string | null): Promise<SkillImportResult | { error: string }> {
+      const dir = skillsOf(id);
+      if (!dir) return { error: id === null ? "This Linker-Edit keeps no skills of your own." : GONE };
+      return fromGit(async () => {
+        const { skills, skipped, current, from } = await updatesFromGit(dir, skillsAbove(id));
+        return { ...write(dir, skills, skipped), current, from };
+      });
     },
 
     get: (id: string): SavedCollection | undefined => collections.get(id),

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,34 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseGitLink } from "../../shared/gitSource.ts";
 import { skillsFromGit, updatesFromGit } from "./git.ts";
 import { savedSkills, skillOrigin, writeSkills } from "./skills.ts";
-import { zip } from "./testing.ts";
+import { gitRepo, zip } from "./testing.ts";
 
 const skill = (name: string, description: string, body = "Do it well.") => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 const temp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `linker-edit-${name}-`));
-
-/** A repo with these files committed, pushed to a bare one that file:// URLs reach. Returns how to commit again. */
-function gitRepo(files: Record<string, string | null>) {
-  const root = temp("git-repo");
-  const work = path.join(root, "work");
-  const bare = path.join(root, "skills.git");
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: work, encoding: "utf8" }).trim();
-  fs.mkdirSync(work);
-  git("init", "-q", "-b", "main");
-  const commit = (changes: Record<string, string | null>) => {
-    for (const [file, text] of Object.entries(changes)) {
-      const full = path.join(work, file);
-      if (text === null) fs.rmSync(full, { recursive: true, force: true });
-      else fs.mkdirSync(path.dirname(full), { recursive: true }), fs.writeFileSync(full, text);
-    }
-    git("add", "-A");
-    git("commit", "-q", "-m", "change");
-    git("push", "-q", bare, "main");
-    return git("rev-parse", "HEAD");
-  };
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
-  const first = commit(files);
-  return { url: `file:///${bare.split(path.sep).join("/").replace(/^\//, "")}`, first, commit };
-}
 
 describe("skills from a Git repo", () => {
   it("imports the folders with a SKILL.md, then updates the ones that changed and reports one gone", async () => {
