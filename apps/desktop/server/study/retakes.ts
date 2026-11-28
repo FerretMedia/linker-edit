@@ -49,6 +49,10 @@ const FUNCTION_WORDS = new Set(
   ).split(" "),
 );
 
+// Saying one of these again says little about what was meant.
+const PRONOUNS = new Set("i you he she it we they me him us them this ik jij je hij zij ze wij we jullie mij me hem haar hen dit".split(" "));
+const meaningful = (word: string) => !FUNCTION_WORDS.has(word) && !PRONOUNS.has(word);
+
 // What speakers say before they start a sentence over. A strong cue is one on its own; a weak one only counts
 // next to words said again, since "sorry" and "wait" mean other things too.
 const CUES = [
@@ -70,6 +74,8 @@ const MAX_KEPT = 40;
 const DRIFT = 0.5;
 // A cut sits this long before the next word, inside the pause.
 const LEAD = 0.12;
+// Words timed faster than this weren't said: Whisper writes a phrase again, with no time to say it in, when it loops.
+const MIN_WORD = 0.1;
 
 const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
 
@@ -154,7 +160,7 @@ export function findRetakes(segments: Segment[], silences: [number, number][] = 
   };
   /** Is each of these words that carries meaning said in the window? A word cut off counts when one starts with it. */
   const saidIn = (words: Token[], window: Token[]) =>
-    words.every(({ word }) => FUNCTION_WORDS.has(word) || window.some((token) => token.word === word || (word.length >= 3 && token.word.startsWith(word))));
+    words.every(({ word }) => !meaningful(word) || window.some((token) => token.word === word || (word.length >= 3 && token.word.startsWith(word))));
 
   // Each found stretch to drop runs from `from` to where the kept take starts, `to`.
   const found: { from: number; to: number; reason: "repeat" | "cut-off" }[] = [];
@@ -164,12 +170,12 @@ export function findRetakes(segments: Segment[], silences: [number, number][] = 
     for (let from = to - MIN_RUN; from >= Math.max(0, to - LOOK_BACK); from -= 1) {
       let run = 0;
       while (run < to - from && to + run < count && tokens[from + run]!.word === tokens[to + run]!.word) run += 1;
-      if (run < MIN_RUN) continue;
+      if (run < MIN_RUN || tokens[to + run - 1]!.end - tokens[to]!.start < MIN_WORD * run) continue;
       const tail = tokens.slice(from + run, to).filter((_, i) => !inCue[from + run + i]);
       const cued = to - from - run > tail.length;
       if (tail.length > MAX_TAIL) continue;
-      // A short phrase said twice across a sentence end is more often said that way on purpose.
-      if (!cued && run < 4 && tokens[to - 1]!.ends) continue;
+      // A finished sentence said again is a retake only when it comes straight after and is long; otherwise it was meant.
+      if (!cued && tokens.slice(from, to).some((token) => token.ends) && (tail.length > 0 || run < 4)) continue;
       if (!saidIn(tail, tokens.slice(to + run, to + run + tail.length + 4))) continue;
       found.push({ from, to, reason: "repeat" });
       to += run - 1;
@@ -179,13 +185,13 @@ export function findRetakes(segments: Segment[], silences: [number, number][] = 
 
   // A sentence that stops on a word that needs more, after which its meaningful words are said again.
   for (let stop = 1; stop < count - 1; stop += 1) {
-    if (!FUNCTION_WORDS.has(tokens[stop]!.word) || !tokens[stop]!.breaks) continue;
+    if (!FUNCTION_WORDS.has(tokens[stop]!.word) || !tokens[stop]!.breaks || tokens[stop]!.ends) continue;
     const cue = cues.find((run) => run.from === stop + 1);
     const to = cue?.to ?? stop + 1;
     const window = tokens.slice(to, to + MAX_FRAGMENT + 6);
     for (let from = Math.max(sentenceStart(stop), stop - MAX_FRAGMENT + 1); from < stop; from += 1) {
       const fragment = tokens.slice(from, stop + 1);
-      if (fragment.every(({ word }) => FUNCTION_WORDS.has(word)) || !saidIn(fragment, window)) continue;
+      if (!fragment.some(({ word }) => meaningful(word)) || !saidIn(fragment, window)) continue;
       found.push({ from, to, reason: "cut-off" });
       break;
     }

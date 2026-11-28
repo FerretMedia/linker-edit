@@ -182,6 +182,12 @@ describe("finding retakes", () => {
     expect(without[0]!.drop.end).toBe(5.14);
   });
 
+  it("leaves a phrase Whisper writes again with no time to say it in", () => {
+    const { segments } = transcript("take.mov", "She went home. I shall drive out at five.");
+    const looped = segments[0]!.words.slice(3).map((word) => ({ ...word, start: 4, end: 4 }));
+    expect(findRetakes([{ ...segments[0]!, words: [...segments[0]!.words, ...looped] }])).toEqual([]);
+  });
+
   it("cuts before the kept take's first word, also when a longer pause follows that word", () => {
     const { segments } = transcript("take.mov", "Today, I want to show you, | today, | I want to show you three things.");
     const [retake] = findRetakes(segments, [
@@ -199,6 +205,10 @@ describe("finding retakes", () => {
     expect(dropped("If you like it, like and subscribe.")).toEqual([]);
     expect(dropped("It is very, very bright. No, no, no.")).toEqual([]);
     expect(dropped("Now the camera. The camera has a big sensor.")).toEqual([]);
+    expect(dropped("Now the camera. So the camera has a big sensor.")).toEqual([]);
+    expect(dropped("What do you make of that? asked Holmes. The name of the maker, no doubt.")).toEqual([]);
+    expect(dropped("Before I knew where I was, I found myself at the altar.")).toEqual([]);
+    expect(dropped("And she will do it. I know that she will do it. I know her.")).toEqual([]);
     expect(dropped("Ik wil het nog een keer proberen.")).toEqual([]);
 
     expect(dropped("The battery lasts four hours. The battery lasts four hours on one charge.")).toEqual(["The battery lasts four hours."]);
