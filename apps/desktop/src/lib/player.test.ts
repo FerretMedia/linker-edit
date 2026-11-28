@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayableClip, PlayableTimeline } from "#shared/protocol.ts";
-import { clipsAhead, clipsAt, formatTimecode, lookStyle, nearestCut } from "./player.ts";
+import { clipsAhead, clipsAt, formatTimecode, lookStyle, matchMoment, nearestCut } from "./player.ts";
 
 const clip = (name: string, start: number, end: number, track = 1): PlayableClip => ({
   name,
@@ -62,5 +62,68 @@ describe("player", () => {
     expect(lookStyle({ ZoomX: 1.3, ZoomY: 1.3, Pan: 192, Tilt: 108, RotationAngle: 90, Opacity: 50, FlipX: true }, 1920, 1080)).toBe(
       "transform: translate(10%, -10%) rotate(-90deg) scale(-1.3, 1.3); opacity: 0.5;",
     );
+  });
+});
+
+describe("matchMoment", () => {
+  const source = (media: string | null, start: number, end: number, offset: number, more: Partial<PlayableClip> = {}): PlayableClip => ({
+    name: media ?? "Title",
+    track: 1,
+    start,
+    end,
+    offset,
+    rate: 1,
+    media,
+    kind: media ? "video" : "missing",
+    look: {},
+    ...more,
+  });
+  const make = (video: PlayableClip[], audio: PlayableClip[] = []): PlayableTimeline => ({ ...timeline, duration: 20, video, audio });
+
+  // Ten seconds of one camera take.
+  const before = make([source("cam", 0, 10, 0)], [source("cam", 0, 10, 0)]);
+  // The same take with the silences at 2–3 s and 6–7 s cut out, a title over the start, B-roll at 3–4 s and a new outro.
+  const ai = make(
+    [
+      source("cam", 0, 2, 0),
+      source("cam", 2, 5, 3),
+      source("cam", 5, 8, 7),
+      source("outro", 8, 9, 0),
+      source(null, 0, 1, 0, { track: 3 }),
+      source("broll", 3, 4, 1, { track: 2 }),
+    ],
+    [source("cam", 0, 2, 0), source("cam", 2, 5, 3), source("cam", 5, 8, 7)],
+  );
+
+  it.each([
+    [1, 1],
+    [2.5, 3.5],
+    [3.5, 4.5],
+    [6, 8],
+  ])("finds %ss of the AI cut at %ss of the take, by source time", (time, expected) => {
+    expect(matchMoment(ai, before, time)).toBeCloseTo(expected, 6);
+  });
+
+  it("has no matching frame for footage the other timeline doesn't have, or past the end", () => {
+    expect(matchMoment(ai, before, 8.5)).toBeNull();
+    expect(matchMoment(ai, before, 12)).toBeNull();
+  });
+
+  it("follows the speed of the clip on both sides", () => {
+    const fast = make([source("cam", 0, 5, 0, { rate: 2 })]);
+    const slow = make([source("cam", 0, 20, 0, { rate: 0.5 })]);
+    expect(matchMoment(fast, slow, 1.5)).toBeCloseTo(6, 6);
+  });
+
+  it("goes by the sound when the picture there is new", () => {
+    const card = make([source("card", 0, 4, 0)], [source("cam", 0, 4, 2)]);
+    expect(matchMoment(card, before, 1)).toBeCloseTo(3, 6);
+  });
+
+  it("picks the use of a repeated moment nearest the playhead", () => {
+    const twice = make([source("cam", 0, 4, 0), source("cam", 10, 14, 0)]);
+    expect(matchMoment(twice, twice, 1)).toBeCloseTo(1, 6);
+    expect(matchMoment(twice, twice, 12.5)).toBeCloseTo(12.5, 6);
+    expect(matchMoment(make([source("cam", 9, 13, 0)]), twice, 9.5)).toBeCloseTo(10.5, 6);
   });
 });
