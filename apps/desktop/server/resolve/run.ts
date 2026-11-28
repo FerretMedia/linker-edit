@@ -7,6 +7,7 @@ import { ResolveError, type ResolveConnection } from "./connection.ts";
 import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { renderTimeline } from "./render.ts";
+import { fusionTitlesDir, installTitleTemplates, titlePlan, titleStyle, type TitleStyleName } from "./titles.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
 
@@ -21,6 +22,8 @@ export interface ToolContext {
   pollMs?: number;
   /** Aborts when the user stops the turn: long jobs such as renders stop with it. */
   signal?: AbortSignal;
+  /** Resolve's folder for Edit page titles, where Linker-Edit's title templates go; this computer's when left out. */
+  titlesDir?: string;
 }
 
 export interface ToolResult {
@@ -153,6 +156,50 @@ const HANDLERS: Record<string, Handler> = {
       ...(leftOut.length || missing.length ? { left_out: [...leftOut, ...missing] } : {}),
       ...(refused.length ? { refused_properties: refused } : {}),
       note: "Color grades, effects, titles and generators aren't in the edit history, so they aren't restored. Read the timeline back with get_timeline.",
+    };
+  },
+
+  async add_animated_title(connection, input, context) {
+    const words = text(input.text);
+    if (!words) throw new Error("Pass the title's text.");
+    const styleName = text(input.style) ?? "lower_third";
+    const style = titleStyle(styleName, input.overrides);
+    const animation = text(input.animation) ?? "slide";
+    const start = num(input.frame);
+    if (start === undefined || !Number.isInteger(start)) throw new Error("Pass frame: the timeline frame the title starts at.");
+    const duration = num(input.duration);
+    if (duration !== undefined && !(Number.isInteger(duration) && duration > 0)) throw new Error("duration is a whole number of frames.");
+    // The timeline's size and frame rate, and a refusal before anything is installed or added.
+    type Read = { id: string; name: string; width: unknown; height: unknown; frame_rate: unknown; start_frame: number };
+    const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", from_frame: start, to_frame: start }, 30);
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
+    if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+    if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
+    const plan = titlePlan({ text: words, subtitle: text(input.subtitle) }, styleName as TitleStyleName, style, animation, frame, duration);
+
+    const dir = context.titlesDir ?? fusionTitlesDir();
+    const written = installTitleTemplates(dir);
+    const { inserted, ...placed } = await connection.runScript<{ inserted: boolean } & Record<string, unknown>>(
+      "animated_title",
+      { timeline: read.id, template: plan.template, start, frames: plan.frames, track_name: "Titles", inputs: plan.inputs, splines: plan.splines },
+      60,
+    );
+    if (!inserted) {
+      throw new Error(
+        `Resolve doesn't know the title "${plan.template}" yet: it reads its titles folder (${dir}) when it starts${written.length ? ", and Linker-Edit has just put its titles there" : ""}. Ask the user to save their work and restart Resolve, then add the title again.`,
+      );
+    }
+    const check = [plan.still.from, Math.floor(plan.frames / 2), plan.still.to - 1].map((offset) => start + offset);
+    return {
+      ...placed,
+      template: plan.template,
+      style: styleName,
+      animation,
+      lines: plan.lines,
+      check: `Look with view_frames at ${check.join(", ")}: in place after the way in, the middle, and the last frame before the way out.`,
     };
   },
 

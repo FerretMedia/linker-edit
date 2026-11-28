@@ -76,8 +76,8 @@ class Folder:
 
 
 class Item:
-    def __init__(self, data, track_type, track, pool):
-        self.data, self.track_type, self.track, self.pool = data, track_type, track, pool
+    def __init__(self, data, track_type, track, pool, timeline=None):
+        self.data, self.track_type, self.track, self.pool, self.timeline = data, track_type, track, pool, timeline
 
     def GetUniqueId(self):
         return self.data["id"]
@@ -124,6 +124,31 @@ class Item:
     def GetTrackTypeAndIndex(self):
         return [self.track_type, self.track]
 
+    # A title can grow by its "right_offset" frames (STATE "title_extends", 10000 by default).
+    def GetRightOffset(self, subframe=False):
+        return self.data.get("right_offset", 0)
+
+    def SetRightOffset(self, offset, subframe=False, linked=True):
+        log("SetRightOffset", self.data["id"], offset)
+        if offset < 0:
+            return False
+        self.data["end"] += self.data.get("right_offset", 0) - offset
+        self.data["right_offset"] = offset
+        return True
+
+    def SetPosition(self, position, linked=True, subframe=False):
+        log("SetPosition", self.data["id"], position)
+        if STATE.get("no_set_position"):
+            return None
+        tracks = self.timeline.tracks(self.track_type)
+        tracks[self.track - 1].remove(self.data)
+        self.track = position.get("trackIndex", self.track)
+        length = self.data["end"] - self.data["start"]
+        self.data["start"] = position.get("startFrame", self.data["start"])
+        self.data["end"] = self.data["start"] + length
+        tracks[self.track - 1].append(self.data)
+        return True
+
     def GetFusionCompCount(self):
         return 1 if self.data.get("title") else 0
 
@@ -160,12 +185,30 @@ class TextTool:
         return True
 
 
+class FusionTool:
+    """A tool or spline found by name in a title's comp."""
+
+    def __init__(self, item_id, name):
+        self.item_id, self.name = item_id, name
+
+    def SetInput(self, key, value):
+        log("SetInput", self.item_id, self.name, key, value)
+        return True
+
+    def SetKeyFrames(self, keys, replace=False):
+        log("SetKeyFrames", self.item_id, self.name, keys, replace)
+        return True
+
+
 class Comp:
     def __init__(self, item_id):
         self.item_id = item_id
 
     def GetToolList(self, selected, kind):
         return {1: TextTool(self.item_id)} if kind == "TextPlus" else {}
+
+    def FindTool(self, name):
+        return None if name in STATE.get("missing_tools", []) else FusionTool(self.item_id, name)
 
 
 class Timeline:
@@ -201,10 +244,10 @@ class Timeline:
         return len(self.tracks(kind))
 
     def GetTrackName(self, kind, index):
-        return f"{kind.title()} {index}"
+        return self.data.get("track_names", {}).get(f"{kind} {index}", f"{kind.title()} {index}")
 
     def GetItemListInTrack(self, kind, index):
-        return [Item(i, kind, index, self.project.pool) for i in self.tracks(kind)[index - 1]]
+        return [Item(i, kind, index, self.project.pool, self) for i in self.tracks(kind)[index - 1]]
 
     def AddTrack(self, kind, sub=None):
         log("AddTrack", self.data["name"], kind)
@@ -247,6 +290,7 @@ class Timeline:
 
     def SetTrackName(self, kind, index, name):
         log("SetTrackName", kind, index, name)
+        self.data.setdefault("track_names", {})[f"{kind} {index}"] = name
         return True
 
     def SetTrackEnable(self, kind, index, value):
@@ -268,10 +312,17 @@ class Timeline:
         return True
 
     def InsertFusionTitleIntoTimeline(self, name):
+        """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track."""
         log("InsertFusionTitleIntoTimeline", self.data["name"], name, self.GetCurrentTimecode())
-        if name != "Text+":
+        if name not in STATE.get("titles", ["Text+", "Linker Lower Third", "Linker Title Card"]):
             return None
-        return Item({"id": "title-1", "name": name, "start": 90100, "end": 90225, "title": True}, "video", 2, self.project.pool)
+        h, m, s, f = (int(part) for part in self.GetCurrentTimecode().split(":"))
+        start = ((h * 60 + m) * 60 + s) * 25 + f
+        tracks = self.tracks("video")
+        STATE["inserted"] = STATE.get("inserted", 0) + 1
+        data = {"id": f"title-{STATE['inserted']}", "name": name, "start": start, "end": start + 125, "title": True, "right_offset": STATE.get("title_extends", 10000)}
+        tracks[-1].append(data)
+        return Item(data, "video", len(tracks), self.project.pool, self)
 
     def DetectSceneCuts(self):
         log("DetectSceneCuts", self.data["name"])
