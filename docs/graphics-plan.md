@@ -9,7 +9,7 @@
 - **Open in GIMP.** A button opens the file in the user's own GIMP to finish by hand. When the user saves there, the agent's next tool call loads the saved file first.
 - **Video projects can ask for a thumbnail.** The last PR lets a video project make a thumbnail project next to it, with frames from its timeline.
 
-The UI word is **Graphic**, not GIMP, so a later Photoshop or Krita bridge needs no rename.
+The UI word is **Graphic**, not GIMP, so a later Photoshop or Krita bridge needs no rename. The user confirmed it on 2026-11-29.
 
 ## What the spike measured
 
@@ -31,7 +31,7 @@ Two gotchas for the bridge:
 
 Still unproven:
 
-- **PSD templates.** Not tested. If GIMP imports Photoshop text layers as pixels, a PSD template's text can't be changed and has to be rebuilt once in GIMP. Settled in PR 2 with a real PSD from the user.
+- **PSD templates.** Not tested, and not needed now. The user's templates are GIMP files (2026-11-29).
 - **Mac.** GIMP's `gimp-console` path inside `GIMP.app` and its Python on macOS are untested.
 - **A live GIMP window.** A plug-in inside the user's open GIMP, so edits show as they happen, is not in this plan. See Later.
 
@@ -146,6 +146,7 @@ Every tool that changes the image saves the XCF right after, so a crash loses no
 ## Decisions already made
 
 - The user wants this as its own project kind, picked when adding a project (2026-11-29).
+- The user's templates are GIMP files. They start a project by copying one in (2026-11-29), so PR 3 lets a new Graphic start from any `.xcf` on disk.
 - GIMP is driven by our own tools, not a third-party GIMP MCP (same reason as Resolve, PR #5).
 - One `gimp-console` stays running per computer while graphic projects are in use and quits after 10 idle minutes. The spike measured 5 s per cold start against under 0.5 s warm.
 - Graphic turns don't take Resolve. Today one turn runs app-wide because Resolve can only do one thing (`turnOwner`, `server/app.ts:194`). A graphic turn runs beside a video turn. The worker handles one call at a time, so two graphic turns queue.
@@ -170,14 +171,13 @@ Every tool that changes the image saves the XCF right after, so a crash loses no
 - [ ] You see: nothing yet.
 - [ ] Unit: tools against a fake bridge on the socket (request and reply shapes, reload on a newer file, restart after the worker dies). The same tests run against real GIMP when `find.ts` finds one and are skipped otherwise.
 - [ ] Live: `npm run test:gimp` makes a template, fills it with a long title and a 4:3 photo, renders, and exports. Pass: the reopened XCF's title is still a `TextLayer` with the new words, the photo layer's bounds equal the slot's, the title layer is narrower than its box, and the PNG is 1280×720 and under 2 MB.
-- [ ] Live, PSD: open the user's PSD template. Record whether text layers come in as text. Write the answer into this plan.
 - [ ] Perf: metric is wall time per tool call. Probe `test:gimp` logs each call. Baseline from the spike (no trunk baseline exists): cold start 5.4 s, `set_text` 66 ms, render 486 ms. Fail when a warm `set_text` exceeds 200 ms or a warm 1280×720 render exceeds 1 s.
 
 ## PR 3: `feat/graphic-projects`
 
 - [ ] Depends on: PR 1 and PR 2.
 - [ ] Edits: see the file list above.
-- [ ] Builds: the `graphic` row in `KINDS`. Add project gets a **Graphic** choice with a name and a size preset. Its rules say it is a graphic and list the GIMP tools. Claude's and Codex's instructions come from the kind (today Codex gets a fixed `VIDEO_ONLY`, `server/providers/codex.ts`). The linker MCP server lists the kind's tools only. A graphic turn skips the Resolve gate, history, `.drp` backups and the Resolve pill. The pill becomes GIMP's state for a graphic project. A **Graphic** panel shows the latest render and refreshes after each `render`. **Open in GIMP** starts `gimp-3.exe <file>`. The library counts `.xcf` as graphics.
+- [ ] Builds: the `graphic` row in `KINDS`. Add project gets a **Graphic** choice with a name and a size preset. Its rules say it is a graphic and list the GIMP tools. Claude's and Codex's instructions come from the kind (today Codex gets a fixed `VIDEO_ONLY`, `server/providers/codex.ts`). The linker MCP server lists the kind's tools only. A graphic turn skips the Resolve gate, history, `.drp` backups and the Resolve pill. The pill becomes GIMP's state for a graphic project. **Start from a file** copies any `.xcf` the user picks into `graphics/`. A **Graphic** panel shows the latest render and refreshes after each `render`. **Open in GIMP** starts `gimp-3.exe <file>`. The library counts `.xcf` as graphics.
 - [ ] You see: Add project, Graphic, "YouTube thumbnail". A chat asks for a thumbnail. The panel fills in as the agent works.
 - [ ] Unit: the store round-trips a graphic project (`version: 2`, `kind: "graphic"`). A graphic turn starts while a video turn holds Resolve. A graphic project's tool list has no Resolve tools, and a video project's has no GIMP tools.
 - [ ] e2e: `e2e/graphics.spec.ts` adds a Graphic with a replayed Claude turn and the fake bridge. Pass: the panel shows the replayed render, and the footer shows GIMP's state, not Resolve's.
@@ -200,7 +200,7 @@ Every tool that changes the image saves the XCF right after, so a crash loses no
 
 - [ ] Depends on: PR 3.
 - [ ] Edits: `server/collections/*`, new `server/templates/*`, `AddProjectDialog.svelte`, the Brands page, `e2e/templates.spec.ts`.
-- [ ] Builds: templates live in `~/LinkerEdit/templates/` (Your own) and `collections/<slug>/templates/` (each brand, sub-brand and series), like skills. The user adds one by dropping `.xcf` or `.psd` files, the way skills are imported (#63). Add project, Graphic, can start from a template, which copies it into the project. Tools `list_templates` and `graphic_new` from a template are listed. **Edit template** opens a template itself as a graphic project whose saves go back to the library.
+- [ ] Builds: templates live in `~/LinkerEdit/templates/` (Your own) and `collections/<slug>/templates/` (each brand, sub-brand and series), like skills. The user adds one by dropping `.xcf` files, the way skills are imported (#63). Add project, Graphic, can start from a template, which copies it into the project. Tools `list_templates` and `graphic_new` from a template are listed. **Edit template** opens a template itself as a graphic project whose saves go back to the library.
 - [ ] You see: a Templates list on the Brands page with a preview of each, and templates in Add project.
 - [ ] Unit: the template list stacks Your own, brand, sub-brand and series, and a later one with the same name wins (as skills do). A new project from a template leaves the template file byte-for-byte the same.
 - [ ] Live: drop one of the user's own templates, start a project from it, and ask for a new title and photo. Pass: the export has the new title in the template's font and the template file is unchanged.
