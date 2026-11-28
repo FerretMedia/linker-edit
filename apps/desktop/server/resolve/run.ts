@@ -202,7 +202,7 @@ const HANDLERS: Record<string, Handler> = {
     const dir = framesDir(root);
     const stills = await connection.runScript<{ timeline: string; stills: { frame: number; file: string; ok: boolean }[] }>(
       "timeline_stills",
-      { timeline: input.timeline, frames, dir: dir.replaceAll("\\", "/") },
+      { timeline: input.timeline, frames, dir: dir.replaceAll("\\", "/"), size: 640 },
       60,
     );
     let ffmpeg: string | null = null;

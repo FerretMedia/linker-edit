@@ -113,7 +113,7 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(await refusal(tool("import_timeline", { path: "missing.otio", name: "X" }))).toMatch(/There is no file missing\.otio/);
   });
 
-  it.skipIf(!ffmpeg)("shows timeline frames as small JPEGs, putting the playhead back", async () => {
+  it("shows timeline frames as small JPEGs, leaving the playhead alone", async () => {
     const { tool, calls } = setup();
     const result = await tool<{ frames: { frame: number; ok: boolean; file: string }[] }>("view_frames", { timeline: "AI - Cut", frames: [90000, 90030] });
     expect(result.json.frames.map(({ frame, ok }) => ({ frame, ok }))).toEqual([
@@ -126,9 +126,10 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(fs.existsSync(image)).toBe(true);
       expect(fs.existsSync(image.replace(/\.jpg$/, ".png"))).toBe(false);
     }
-    const playhead = calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2]);
-    // 25 fps: 90000 is one hour in; the last move puts the playhead back where it was.
-    expect(playhead).toEqual(["01:00:00:00", "01:00:01:05", "01:00:00:00"]);
+    expect(calls()).toEqual([
+      ["ExportFrame", "AI - Cut", 0, { outputType: "file", maxDimension: 640, quality: 90 }],
+      ["ExportFrame", "AI - Cut", 30, { outputType: "file", maxDimension: 640, quality: 90 }],
+    ]);
   });
 
   it.skipIf(!ffmpeg)("shows moments of a media file, and finds its silences", async () => {

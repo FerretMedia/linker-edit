@@ -65,7 +65,7 @@ export function createPreviewRenderer(options: {
       try {
         const { stills } = await connection.runScript<{ stills: { file: string; ok: boolean }[] }>(
           "timeline_stills",
-          { timeline: timelineId, seconds: [seconds], dir: out.replaceAll("\\", "/") },
+          { timeline: timelineId, seconds: [seconds], dir: out.replaceAll("\\", "/"), size: 960 },
           30,
         );
         const exported = stills[0];

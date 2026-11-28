@@ -88,7 +88,7 @@ describe("still", () => {
       return [{ file: path.join(out, "frame-0-90030.png"), ok: true }];
     });
     expect(await renderer.still("t1", 1.2)).toEqual({ data: Buffer.from("png"), type: "image/png" });
-    expect(scripts).toEqual([{ name: "timeline_stills", args: { timeline: "t1", seconds: [1.2], dir: expect.any(String) }, timeout: 30 }]);
+    expect(scripts).toEqual([{ name: "timeline_stills", args: { timeline: "t1", seconds: [1.2], dir: expect.any(String), size: 960 }, timeout: 30 }]);
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 

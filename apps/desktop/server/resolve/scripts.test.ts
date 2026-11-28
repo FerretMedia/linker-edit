@@ -231,8 +231,21 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(await names("t2")).toEqual(["AI - Cut"]);
   });
 
-  it("exports a still at a time in seconds from the timeline's start, and puts the playhead back", async () => {
+  it("has Resolve export stills at times in seconds from the timeline's start, leaving the playhead and page alone", async () => {
     const { connection, calls } = resolve();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
+    const result = await connection.runScript<{ stills: { frame: number; file: string; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [0.4, 2], dir, size: 960 });
+    // 25 fps, starting at one hour: 0.4 s in is frame 90010; 2 s in is past the timeline's end at 90025.
+    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90010, ok: true }, { frame: 90050, ok: false }]);
+    expect(fs.existsSync(result.stills[0]!.file)).toBe(true);
+    expect(calls()).toEqual([
+      ["ExportFrame", "AI - Cut", 10, { outputType: "file", maxDimension: 960, quality: 90 }],
+      ["ExportFrame", "AI - Cut", 50, { outputType: "file", maxDimension: 960, quality: 90 }],
+    ]);
+  });
+
+  it("moves the playhead to export stills on a Resolve without ExportFrame, and puts it back", async () => {
+    const { connection, calls } = resolve({ ...STATE, resolve_before_21_1_2: true });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
     const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [1.2], dir });
     // 25 fps, starting at one hour: 1.2 s in is frame 90030.
