@@ -1,11 +1,11 @@
 # Exports stills of timeline frames for view_frames and the preview's compare. Reads only. ARGS: timeline, frames
-# (timeline frames) or seconds (from the timeline's start), dir (Node made it), size (longest edge in pixels)
+# (timeline frames) or seconds (from the timeline's start), dir (Node made it), size (longest edge in pixels, 640 unless said)
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 start = call(t, "GetStartFrame") or 0
 rate = float(call(t, "GetSetting", "timelineFrameRate") or 24)
 frames = [int(f) for f in list(ARGS.get("frames") or []) + [start + round(float(s) * rate) for s in ARGS.get("seconds") or []]]
-options = {"outputType": "file", "maxDimension": int(ARGS.get("size") or 0), "quality": 90}
+options = {"outputType": "file", "maxDimension": int(ARGS.get("size") or 640), "quality": 90}
 
 
 def exported(n, frame):
