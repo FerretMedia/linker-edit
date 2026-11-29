@@ -2,7 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { zip } from "../server/skills/testing.ts";
+import { gitRepo, zip } from "../server/skills/testing.ts";
 
 // playwright.config.ts gives the server <tmp>/linker-edit-e2e; your own skills are in its skills folder.
 const dir = path.join(os.tmpdir(), "linker-edit-e2e");
@@ -105,6 +105,40 @@ test("a folder of skills and a zip dropped on a brand's Skills card are listed, 
   await card.getByRole("button", { name: "Remove the skill podcast" }).click();
   await expect(card.getByRole("button", { name: "Remove the skill podcast" })).toHaveCount(0);
   expect(fs.existsSync(path.join(skills, "podcast"))).toBe(false);
+});
+
+test("skills imported from a Git link show their repo, and Update from Git takes what changed there", async ({ page }) => {
+  const repo = gitRepo({
+    "README.md": "# Our skills",
+    "skills/captions/SKILL.md": skill("captions", "Burned-in captions."),
+    "skills/titles/SKILL.md": skill("titles", "Lower thirds."),
+  });
+  await page.goto("/#settings/skills");
+  const card = page.getByRole("region", { name: "Skills" });
+  await expect(card.getByRole("button", { name: "Update from Git" })).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Import" }).click();
+  await card.getByRole("menuitem", { name: "From Git…" }).click();
+  const link = card.getByLabel("Link to a Git repository");
+  await link.fill("not a link");
+  await link.press("Enter");
+  await expect(card.getByRole("status")).toContainText("That isn't a link to a Git repository");
+  await link.fill(repo.url);
+  await card.getByRole("button", { name: "Import", exact: true }).last().click();
+  await expect(card.getByRole("status")).toContainText(/Imported 2 skills from [\w-]+\/skills\./);
+  await expect(link).toHaveCount(0);
+  const captions = card.getByRole("listitem").filter({ hasText: "captions" });
+  await expect(captions.getByTitle(`Imported from ${repo.url}#:skills/captions`)).toHaveText(/\/skills$/);
+
+  repo.commit({ "skills/captions/SKILL.md": skill("captions", "Burned-in captions, two lines at most.") });
+  await card.getByRole("button", { name: "Update from Git" }).click();
+  await expect(card.getByRole("status")).toContainText(/Updated 1 skill from [\w-]+\/skills, 1 already current\./);
+  await expect(captions).toContainText("two lines at most");
+  for (const name of ["captions", "titles"]) {
+    page.once("dialog", (dialog) => void dialog.accept());
+    await card.getByRole("button", { name: `Remove the skill ${name}` }).click();
+  }
+  await expect(card.getByRole("button", { name: "Update from Git" })).toHaveCount(0);
 });
 
 test("your own skills are imported from a folder in Settings, for every project", async ({ page }) => {

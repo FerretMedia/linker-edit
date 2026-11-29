@@ -1,6 +1,7 @@
 import type { AppState, ClientMessage, FolderListing, HistoryEntry, LibrarySort, LibraryView, ResolveLibrary, ServerMessage, SkillImportResult } from "#shared/protocol.ts";
 import { applyServerMessage } from "./appState.ts";
 import type { Host } from "./host.ts";
+import type { SkillImport } from "./skillFiles.ts";
 
 export interface Toast {
   id: number;
@@ -144,13 +145,20 @@ export class ServerConnection {
     });
   }
 
-  /** Imports skills from dropped files into a brand's, sub-brand's or series' (id), or your own (null). */
-  importSkills(id: string | null, files: { path: string; base64: string }[]): Promise<SkillImportResult | { error: string }> {
+  /** Imports skills into a brand's, sub-brand's or series' (id), or your own (null). */
+  importSkills(id: string | null, from: SkillImport): Promise<SkillImportResult | { error: string }> {
     if (this.#socket?.readyState !== WebSocket.OPEN) return Promise.resolve({ error: "Not connected to the Linker-Edit server." });
+    if (!("files" in from) && !this.state?.skillsFromGit) return Promise.resolve({ error: `Update Linker-Edit on ${this.state?.computer ?? "that computer"} to import skills from Git.` });
     const requestId = ++this.#folderRequest;
     return new Promise((resolve) => {
       this.#importReplies.set(requestId, resolve);
-      this.send({ type: "import_skills", requestId, id, files });
+      this.send(
+        "files" in from
+          ? { type: "import_skills", requestId, id, files: from.files }
+          : "git" in from
+            ? { type: "import_skills_from_git", requestId, id, url: from.git }
+            : { type: "update_skills_from_git", requestId, id },
+      );
     });
   }
 

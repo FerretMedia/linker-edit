@@ -10,7 +10,7 @@ import { memoryProjectStore } from "../projects/testing.ts";
 import { EDITING_RULES, PROJECT_RULES } from "../rules.ts";
 import { createLinkerSkills } from "../skills/linkerSkills.ts";
 import type { SkillRoot } from "../skills/skills.ts";
-import { serveFakeLinkerSkills } from "../skills/testing.ts";
+import { gitRepo, serveFakeLinkerSkills } from "../skills/testing.ts";
 import { collectionChain, createCollections, parentRefusal } from "./collections.ts";
 import { fileCollectionStore, type SavedCollection } from "./store.ts";
 import { linkerWithOrgs, memoryCollectionStore } from "./testing.ts";
@@ -404,6 +404,44 @@ describe("skills imported in the app", () => {
     expect(viewer.state.ownSkills).toEqual([]);
     expect(viewer.state.collections[0]!.skills!.map((skill) => skill.name)).toEqual(["hooks", "sound"]);
   });
+
+  it("come from a Git repo, show where from, and take what changed there when asked", async () => {
+    const repo = gitRepo({ "README.md": "# Skills", "skills/color/SKILL.md": "---\ndescription: Grading.\n---\n\nWarm." });
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-import-"));
+    const own = path.join(root, "skills");
+    const app = createApp({
+      version: "0.0.0",
+      store: memoryProjectStore([]),
+      collections: fileCollectionStore({ root }),
+      skills: [],
+      ownSkills: own,
+      createSession: () => ({ send: async () => {}, resumeId: () => null }),
+      checkResolve: async () => ({ state: "not_running" }),
+    });
+    const viewer = client();
+    app.connect(viewer);
+    expect(viewer.state.skillsFromGit).toBe(true);
+    const ask = (message: ClientMessage) => {
+      const reply = viewer.nextImport();
+      app.handleMessage(viewer, message);
+      return reply;
+    };
+
+    expect(await ask({ type: "import_skills_from_git", requestId: 1, id: null, url: repo.url })).toEqual({
+      requestId: 1,
+      result: { imported: ["color"], replaced: [], skipped: [], from: [expect.stringMatching(/\/skills$/)] },
+    });
+    expect(viewer.state.ownSkills).toEqual([{ name: "color", description: "Grading.", file: path.join(own, "color", "SKILL.md"), source: `${repo.url}#:skills/color` }]);
+
+    repo.commit({ "skills/color/SKILL.md": "---\ndescription: Grading, cooler.\n---\n\nCool." });
+    expect(await ask({ type: "update_skills_from_git", requestId: 2, id: null })).toMatchObject({ result: { imported: ["color"], replaced: ["color"], current: [] } });
+    expect(viewer.state.ownSkills![0]!.description).toBe("Grading, cooler.");
+
+    expect(await ask({ type: "import_skills_from_git", requestId: 3, id: null, url: "my skills" })).toEqual({
+      requestId: 3,
+      result: { error: "That isn't a link to a Git repository, such as https://github.com/owner/repo." },
+    });
+  });
 });
 
 describe("skills synced with Linker", () => {
@@ -544,13 +582,17 @@ function client() {
       app.handleMessage(this, { type: "remove_skill", id, name });
       await done;
     },
+    /** The next skills_imported, for an import that answers later. */
+    nextImport: () => next("skills_imported").then(() => imports.at(-1)!),
     send(data: string) {
       const message = JSON.parse(data) as ServerMessage;
       waiting.get(message.type)?.();
       waiting.delete(message.type);
       if (message.type === "toast") toasts.push(message.text);
       if (message.type === "project_file") files.push({ projectId: message.projectId, file: message.file, text: message.text });
-      if (message.type === "skills_imported") imports.push({ requestId: message.requestId, result: message.result });
+      if (message.type === "skills_imported") {
+        imports.push({ requestId: message.requestId, result: message.result });
+      }
       state = applyServerMessage(state, message);
     },
     get state(): AppState {

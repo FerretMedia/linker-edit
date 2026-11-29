@@ -254,7 +254,7 @@ export function createSkillSync(options: SkillSyncOptions) {
       saveBase(dir, base);
     };
     const pull = (skill: RemoteSkill) => {
-      const written = writeSkills(dir, [{ name: skill.name, description: "", files: new Map(Object.entries(skill.files)) }]);
+      const written = writeSkills(dir, [{ name: skill.name, description: "", folder: "", files: new Map(Object.entries(skill.files)) }]);
       if (written.skipped.length) throw new Error(written.skipped[0]!.reason);
       agree(skill.name, { revision: skill.revision, hash: hashFiles(skill.files) });
       touched = true;
