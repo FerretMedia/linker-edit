@@ -369,18 +369,25 @@ export function renderFile(projectDir: string, graphic: string): string | null {
 
 const modified = (file: string | null) => (file ? (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null) : null);
 
+/** The project's graphics, by name: graphics/<name>.xcf. */
+export function graphicNames(projectDir: string): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(projectDir, "graphics"))
+      .filter((file) => /\.xcf$/i.test(file))
+      .map((file) => file.slice(0, -".xcf".length));
+  } catch {
+    return [];
+  }
+}
+
 /** The graphic rendered last, else the one saved last, with when its render was saved; null before the first. */
 export function latestGraphic(projectDir: string): { name: string; renderedMs: number | null } | null {
-  let files: string[];
-  try {
-    files = fs.readdirSync(path.join(projectDir, "graphics")).filter((file) => /\.xcf$/i.test(file));
-  } catch {
-    return null;
-  }
-  const graphics = files.map((file) => {
-    const name = file.slice(0, -".xcf".length);
-    return { name, renderedMs: modified(renderFile(projectDir, name)), savedMs: modified(path.join(projectDir, "graphics", file)) ?? 0 };
-  });
+  const graphics = graphicNames(projectDir).map((name) => ({
+    name,
+    renderedMs: modified(renderFile(projectDir, name)),
+    savedMs: modified(path.join(projectDir, "graphics", `${name}.xcf`)) ?? 0,
+  }));
   graphics.sort((a, b) => (b.renderedMs ?? -1) - (a.renderedMs ?? -1) || b.savedMs - a.savedMs);
   const latest = graphics[0];
   return latest ? { name: latest.name, renderedMs: latest.renderedMs } : null;

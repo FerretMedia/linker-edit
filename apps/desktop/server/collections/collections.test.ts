@@ -269,20 +269,23 @@ describe("brands, sub-brands and series", () => {
     expect(collections.rulesFor(project("loose"))).toBe(`${EDITING_RULES}\n\n${PROJECT_RULES}`);
   });
 
-  it("gives a graphic the graphic rules and its brand's, without the editing rules, PROJECT.md or skills", () => {
+  it("gives a graphic the graphic rules, its brand's and its graphics, without the editing rules, PROJECT.md or skills", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-rules-"));
     fs.mkdirSync(path.join(dir, "sound"));
     fs.writeFileSync(path.join(dir, "sound", "SKILL.md"), "---\ndescription: Music and levels.\n---\n\nUnder speech.");
     fs.writeFileSync(path.join(dir, "PROJECT.md"), "A video's notes.\n");
     const { send, byName, collections, saved } = setup([{ ...project("thumb", dir), kind: "graphic" }], [{ label: "Linker-Edit", dir }]);
-    expect(collections.rulesFor(saved.get("thumb")!)).toBe(GRAPHIC_RULES);
+    expect(collections.rulesFor(saved.get("thumb")!)).toBe(`${GRAPHIC_RULES}\n\n# This project's graphics\n\nNone yet: make one with graphic_new.`);
 
+    fs.mkdirSync(path.join(dir, "graphics"));
+    fs.writeFileSync(path.join(dir, "graphics", "Ep 12 thumbnail.xcf"), "");
     const brand = byName("Ferret Media").id;
     send({ type: "update_collection", id: brand, rules: "Yellow on black, Inter Black." });
     send({ type: "move_project", projectId: "thumb", collectionId: brand });
     const rules = collections.rulesFor(saved.get("thumb")!);
     expect(rules.startsWith(GRAPHIC_RULES)).toBe(true);
     expect(rules).toContain(`## Brand "Ferret Media" (/collections/${brand}/SKILL.md)\n\nYellow on black, Inter Black.`);
+    expect(rules.endsWith("# This project's graphics\n\n- graphics/Ep 12 thumbnail.xcf")).toBe(true);
     for (const left of [EDITING_RULES, PROJECT_RULES, "A video's notes.", "# Skills"]) expect(rules).not.toContain(left);
   });
 
