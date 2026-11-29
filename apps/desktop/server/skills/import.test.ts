@@ -139,10 +139,13 @@ describe("importing skills", () => {
       { path: "Brand Pack.zip", bytes: zip({ "color/SKILL.md": skill("color", "Grading."), "color/references/skin.md": "Skin.", "__MACOSX/color/._SKILL.md": "x", "titles/": "" }) },
       { path: "sound.skill", bytes: zip({ "SKILL.md": "---\ndescription: Music.\n---\n\nUnder speech." }, { stored: true }) },
       { path: "broken.zip", bytes: new Uint8Array([1, 2, 3]) },
+      // As Windows PowerShell's Compress-Archive makes them: backslashes, and an entry for each empty folder.
+      { path: "grade.zip", bytes: zip({ "grade\\SKILL.md": skill("grade", "Grading warm."), "grade\\assets\\": "", "grade\\references\\": "", "grade\\references\\look.md": "Warm." }) },
     ];
     expect(imported(files)).toEqual({
       skills: [
         { name: "color", description: "Grading.", files: ["SKILL.md", "references/skin.md"] },
+        { name: "grade", description: "Grading warm.", files: ["SKILL.md", "references/look.md"] },
         { name: "loose", description: "Loose.", files: ["SKILL.md"] },
         { name: "sound", description: "Music.", files: ["SKILL.md"] },
       ],
