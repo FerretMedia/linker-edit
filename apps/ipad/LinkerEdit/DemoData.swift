@@ -1,11 +1,11 @@
 import Foundation
-import LinkerEditKit
+import LinkerEditCore
 
 /// A fixed chat for screenshots and UI tests (launch argument -demo), in the server's own JSON.
 enum DemoData {
     static func snapshot() -> ServerMessage {
         // Only fails if the JSON below is broken, which the UI tests would show at once.
-        try! ServerMessage.decode(Data(json.utf8))
+        try! ServerMessageCompanion.shared.decode(text: json)
     }
 
     private static let json = #"""

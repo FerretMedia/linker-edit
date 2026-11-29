@@ -1,17 +1,12 @@
 // Subscription limits, read as T3 Code reads them: Claude's through the Agent SDK's usage request, Codex's through
-// `codex app-server` (apps/server/src/provider/claudeUsageLimits.ts, codexUsageLimits.ts, ClaudeProvider.ts and
-// CodexProvider.ts; MIT, see NOTICE). Neither sends a prompt, so reading them costs no tokens.
-import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
+// `codex app-server` (apps/server/src/provider/claudeUsageLimits.ts and codexUsageLimits.ts; MIT, see NOTICE).
 import * as os from "node:os";
-import * as readline from "node:readline";
-import { fileURLToPath } from "node:url";
 import type { UsageLimits, UsageLimitWindow } from "../../shared/usage.ts";
+import { withClaude, withCodexAppServer } from "../providers/cli.ts";
 
 const SESSION_MINS = 5 * 60;
 const WEEK_MINS = 7 * 24 * 60;
 const MONTH_MINS = 30 * 24 * 60;
-const TIMEOUT_MS = 20_000;
 
 const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
 
@@ -92,36 +87,13 @@ export function claudeUsageToLimits(response: ClaudeUsageResponse): UsageLimits 
   return { provider: "claude", windows, unavailable: windows.length === 0 ? "No limits reported." : null };
 }
 
-/** Starts Claude Code with a prompt that never comes, asks for its usage, and stops it. */
-async function readClaude(cwd: string): Promise<UsageLimits> {
-  const { query } = await import("@anthropic-ai/claude-agent-sdk");
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), TIMEOUT_MS);
-  try {
-    const q = query({
-      prompt: (async function* () {
-        await new Promise((resolve) => abortController.signal.addEventListener("abort", resolve, { once: true }));
-      })(),
-      options: {
-        cwd,
-        abortController,
-        persistSession: false,
-        settings: { disableAllHooks: true },
-        allowedTools: [],
-        mcpServers: {},
-        strictMcpConfig: true,
-        env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0", CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1" },
-        stderr: () => {},
-      },
-    });
+/** Asks Claude Code for its usage. */
+function readClaude(cwd: string): Promise<UsageLimits> {
+  return withClaude(cwd, async (q) => {
     await q.initializationResult();
     // Only the rate limits are read, so the scan of local transcripts that fills `behaviors` is skipped.
-    const usage = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
-    return claudeUsageToLimits(usage);
-  } finally {
-    clearTimeout(timer);
-    abortController.abort();
-  }
+    return claudeUsageToLimits(await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }));
+  });
 }
 
 // ---- Codex ----
@@ -185,46 +157,9 @@ export function codexRateLimitsToLimits(snapshot: CodexRateLimitSnapshot | null 
   return { provider: "codex", windows, unavailable: windows.length === 0 ? "No limits reported." : null };
 }
 
-/** The Codex CLI that @openai/codex-sdk runs, started through its Node launcher so every platform finds its binary. */
-function codexLauncher(): string {
-  return createRequire(fileURLToPath(import.meta.resolve("@openai/codex-sdk"))).resolve("@openai/codex/bin/codex.js");
-}
-
-/** Asks `codex app-server` over its line-delimited JSON-RPC for the signed-in account's rate limits. */
-async function readCodex(version: string): Promise<UsageLimits> {
-  const child = spawn(process.execPath, [codexLauncher(), "app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
-  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-  let nextId = 0;
-  const failAll = (error: Error) => {
-    for (const { reject } of pending.values()) reject(error);
-    pending.clear();
-  };
-  child.on("error", failAll);
-  child.on("exit", () => failAll(new Error("Codex stopped before it answered.")));
-  readline.createInterface({ input: child.stdout }).on("line", (line) => {
-    let message: { id?: unknown; result?: unknown; error?: { message?: string } };
-    try {
-      message = JSON.parse(line) as typeof message;
-    } catch {
-      return;
-    }
-    const waiting = typeof message.id === "number" ? pending.get(message.id) : undefined;
-    if (!waiting) return;
-    pending.delete(message.id as number);
-    if (message.error) waiting.reject(new Error(message.error.message ?? "Codex refused the request."));
-    else waiting.resolve(message.result);
-  });
-  const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
-  const request = (method: string, params: unknown) =>
-    new Promise<unknown>((resolve, reject) => {
-      const id = ++nextId;
-      pending.set(id, { resolve, reject });
-      send({ id, method, params });
-    });
-  const timer = setTimeout(() => failAll(new Error("Codex did not answer the usage request.")), TIMEOUT_MS);
-  try {
-    await request("initialize", { clientInfo: { name: "linker-edit", title: "Linker-Edit", version }, capabilities: { experimentalApi: true } });
-    send({ method: "initialized" });
+/** Asks `codex app-server` for the signed-in account's rate limits. */
+function readCodex(version: string): Promise<UsageLimits> {
+  return withCodexAppServer(version, async (request) => {
     const account = (await request("account/read", {})) as { account?: { type?: string } | null } | null;
     // Only a ChatGPT sign-in has a plan's quota; an API key pays per token.
     if (account?.account?.type !== "chatgpt") return { provider: "codex", windows: [], unavailable: "This account has no subscription limits." };
@@ -233,10 +168,7 @@ async function readCodex(version: string): Promise<UsageLimits> {
       rateLimitsByLimitId?: Record<string, CodexRateLimitSnapshot> | null;
     } | null;
     return codexRateLimitsToLimits(response?.rateLimitsByLimitId?.codex ?? response?.rateLimits);
-  } finally {
-    clearTimeout(timer);
-    child.kill();
-  }
+  });
 }
 
 /** Both providers' limits; a provider that can't be read says why instead of failing the other. */

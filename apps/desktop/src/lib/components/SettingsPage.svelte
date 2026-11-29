@@ -16,17 +16,20 @@
   import PenTool from "@lucide/svelte/icons/pen-tool";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Settings2 from "@lucide/svelte/icons/settings-2";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, isAgentInstalling, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
+  import { startsWith } from "#lib/models.ts";
   import { ROLES, rolesOf } from "#lib/roles.ts";
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { sidebarPrefs } from "#lib/sidebarPrefs.svelte.ts";
   import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
+  import AgentsSettings from "./AgentsSettings.svelte";
   import ComputersStorageSettings from "./ComputersStorageSettings.svelte";
   import LinkerConnectSettings from "./LinkerConnectSettings.svelte";
   import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
@@ -72,6 +75,7 @@
 
   const ICONS = {
     general: Settings2,
+    agents: Sparkles,
     skills: BookOpen,
     resolve: Clapperboard,
     figma: PenTool,
@@ -101,6 +105,19 @@
   }
 
   const status = $derived(resolveStatusLine(app.resolve));
+  // Each agent with the model and effort its new threads start with, set in its detail above.
+  const startWithOptions = $derived(
+    app.agents
+      ? app.agents.map((agent) => ({
+          value: agent.provider,
+          label: startsWith(agent),
+          disabled: agent.state === "disabled" || agent.state === "not_installed" || isAgentInstalling(agent.install),
+        }))
+      : [
+          { value: "claude" as const, label: PROVIDER_LABEL.claude, disabled: false },
+          { value: "codex" as const, label: PROVIDER_LABEL.codex, disabled: false },
+        ],
+  );
 
   let copied = $state<string | null>(null);
   async function copy(text: string) {
@@ -321,36 +338,6 @@
             {/if}
           </SettingsGroup>
 
-          <SettingsGroup title="Agents">
-            <SettingsRow
-              label="Approvals"
-              description={app.approvalMode === "auto"
-                ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
-                : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
-            >
-              <Segmented
-                label="Approvals"
-                options={[
-                  { value: "auto", label: "Full access" },
-                  { value: "ask", label: "Supervised" },
-                ]}
-                value={app.approvalMode}
-                onChange={(mode) => send({ type: "set_approval_mode", mode })}
-              />
-            </SettingsRow>
-            <SettingsRow label="New threads start with" description="You can switch agents in any thread, even mid-chat.">
-              <Segmented
-                label="New threads start with"
-                options={[
-                  { value: "claude", label: PROVIDER_LABEL.claude },
-                  { value: "codex", label: PROVIDER_LABEL.codex },
-                ]}
-                value={app.defaultProvider}
-                onChange={(provider) => send({ type: "set_default_provider", provider })}
-              />
-            </SettingsRow>
-          </SettingsGroup>
-
           <SettingsGroup title="Appearance">
             <SettingsRow label="Theme" description="Kept per window, so each of your computers can have its own.">
               <Segmented
@@ -403,6 +390,46 @@
                 </SettingsRow>
               {/if}
             {/if}
+          </SettingsGroup>
+        {:else if current === "agents"}
+          {#if app.agents}
+            <AgentsSettings agents={app.agents} computer={onThisComputer ? null : app.computer} {send} />
+          {:else}
+            <SettingsGroup title="Agents">
+              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't show its agents yet." />
+            </SettingsGroup>
+          {/if}
+
+          <SettingsGroup title="New threads">
+            <SettingsRow label="Start with" description="You can switch agent and model in any thread, even mid-chat.">
+              <!-- A select, not segments like Approvals: each option names a model and effort too. -->
+              <select
+                class="h-8 max-w-64 rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary"
+                aria-label="New threads start with"
+                value={app.defaultProvider}
+                onchange={(event) => send({ type: "set_default_provider", provider: event.currentTarget.value as Provider })}
+              >
+                {#each startWithOptions as option (option.value)}
+                  <option value={option.value} disabled={option.disabled}>{option.label}</option>
+                {/each}
+              </select>
+            </SettingsRow>
+            <SettingsRow
+              label="Approvals"
+              description={app.approvalMode === "auto"
+                ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
+                : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
+            >
+              <Segmented
+                label="Approvals"
+                options={[
+                  { value: "auto", label: "Full access" },
+                  { value: "ask", label: "Supervised" },
+                ]}
+                value={app.approvalMode}
+                onChange={(mode) => send({ type: "set_approval_mode", mode })}
+              />
+            </SettingsRow>
           </SettingsGroup>
         {:else if current === "skills"}
           <SettingsGroup title="Your own skills" description="For every project, with or without a brand. A brand, sub-brand or series has skills of its own on the Brands page.">

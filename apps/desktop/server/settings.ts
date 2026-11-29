@@ -2,7 +2,8 @@
 // linker-edit.config.json, which the user writes by hand and Linker-Edit only reads.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, type ApprovalMode, type ComputerRole, type Provider } from "../shared/protocol.ts";
+import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, type ApprovalMode, type ComputerRole, type ModelChoice, type Provider } from "../shared/protocol.ts";
+import { isProvider, modelChoice } from "./providers/agents.ts";
 
 export interface Settings {
   approvalMode?: ApprovalMode;
@@ -12,6 +13,8 @@ export interface Settings {
   defaultProvider?: Provider;
   /** Quiet threads settle by themselves after this many days; null never. Missing is AUTO_SETTLE_DAYS.default. */
   autoSettleAfterDays?: number | null;
+  /** An agent missing here is on; its new threads start with its model and effort, or its default ones. hiddenModels are left out of the composer's menu. */
+  agents?: Partial<Record<Provider, { enabled?: boolean; hiddenModels?: string[] } & ModelChoice>>;
   /** This computer in the Resolve locks of projects on Google Drive; made the first time it's needed. */
   computerId?: string;
 }
@@ -31,7 +34,6 @@ export interface SettingsStore {
 }
 
 const APPROVAL_MODES = new Set<unknown>(["ask", "auto"]);
-const PROVIDERS = new Set<unknown>(["claude", "codex"]);
 
 /** Reads only what it knows; a missing or broken file is no settings, never an error that stops the app. */
 export function fileSettings(file: string, onError: (error: unknown) => void = console.error): SettingsStore {
@@ -49,8 +51,23 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     // Before roles, "resolveHere": false said Resolve won't be on this computer: one that drives others, with GIMP.
     const roles = parseRoles(values.roles) ?? (values.resolveHere === false ? (["manager", "graphics"] as ComputerRole[]) : null);
     if (roles) settings.roles = roles;
-    if (PROVIDERS.has(values.defaultProvider)) settings.defaultProvider = values.defaultProvider as Provider;
+    if (isProvider(values.defaultProvider)) settings.defaultProvider = values.defaultProvider;
     if (values.autoSettleAfterDays === null || isAutoSettleDays(values.autoSettleAfterDays)) settings.autoSettleAfterDays = values.autoSettleAfterDays;
+    const agents: Settings["agents"] = {};
+    for (const [provider, value] of Object.entries(values.agents && typeof values.agents === "object" ? values.agents : {})) {
+      if (!isProvider(provider) || !value || typeof value !== "object") continue;
+      const { enabled, model, effort, hiddenModels } = value as { enabled?: unknown; model?: unknown; effort?: unknown; hiddenModels?: unknown };
+      const hidden = Array.isArray(hiddenModels) ? hiddenModels.filter((id): id is string => typeof id === "string" && id.trim() !== "") : [];
+      // Each field on its own: a broken effort doesn't lose the model.
+      const agent = {
+        ...(typeof enabled === "boolean" ? { enabled } : {}),
+        ...modelChoice({ model }),
+        ...modelChoice({ effort }),
+        ...(hidden.length ? { hiddenModels: hidden } : {}),
+      };
+      if (Object.keys(agent).length > 0) agents[provider] = agent;
+    }
+    if (Object.keys(agents).length > 0) settings.agents = agents;
     if (typeof values.computerId === "string" && values.computerId) settings.computerId = values.computerId;
     return settings;
   }

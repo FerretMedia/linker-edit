@@ -38,6 +38,23 @@ if (!process.env.TEST_WORKER_INDEX) {
   // A video editor's speech engine downloads by itself: these stand for it.
   fs.mkdirSync(path.join(dir, "tools", "models"), { recursive: true });
   for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(dir, "tools", file), "");
+  // All agents signed in, without asking this computer's CLIs: CI has none signed in.
+  const signedIn = (version: string, plan: string) => ({ state: "ready", version, account: { email: "editor@example.com", plan } });
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
+  fs.writeFileSync(
+    path.join(dir, "agents.json"),
+    JSON.stringify({
+      claude: {
+        ...signedIn("2.1.316", "Claude Max"),
+        models: [
+          { id: "claude-opus-5-5", name: "Opus 5.5", efforts, isDefault: true },
+          { id: "claude-fable-5-2", name: "Fable 5.2", efforts },
+        ],
+      },
+      codex: signedIn("0.166.0", "ChatGPT Plus"),
+      antigravity: { state: "ready", version: "1.5.20", account: null },
+    }),
+  );
   // A teammate's project folder to add through the folder picker.
   fs.mkdirSync(path.join(dir, "team", "Promo"), { recursive: true });
   fs.writeFileSync(path.join(dir, "team", "Promo", "linker-edit.json"), JSON.stringify({ version: 1, name: "Promo", resolve: null }));
@@ -91,6 +108,7 @@ export default defineConfig({
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
         LINKER_EDIT_REPLAY_DESIGN: path.join("server", "providers", "fixtures", "claude-design-turn.jsonl"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(dir, "agents.json"),
         // A stand-in for GIMP, which logs each call here.
         LINKER_EDIT_FAKE_GIMP: path.join(dir, "fake-gimp.jsonl"),
         LINKER_EDIT_GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT.id,

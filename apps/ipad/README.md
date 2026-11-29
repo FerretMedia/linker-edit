@@ -31,59 +31,42 @@ What it leaves out for now: the edit history, the library, settings, adding proj
 apps/ipad
 ├── project.yml                  XcodeGen spec: the app and UI test targets
 ├── LinkerEdit/                  the app: SwiftUI views, AppModel, sign-in sheet, assets
-├── LinkerEditUITests/           UI tests that also take the screenshots
-└── Packages/LinkerEditKit/      everything testable without UI
-    ├── Sources/LinkerEditKit/
-    │   ├── Protocol.swift       Codable mirror of apps/desktop/shared/protocol.ts (what the iPad uses)
-    │   ├── Store.swift          applies snapshot/meta/item like the web UI's appState.ts
-    │   ├── HostConnection.swift URLSessionWebSocketTask to /ws, reconnecting
-    │   ├── LinkerConnect.swift  ConnectAuth: Linker sign-in (PKCE), computers, host sessions
-    │   └── …
-    └── Tests/
-        ├── LinkerEditKitTests/
-        └── Fixtures/            real /ws messages recorded from the Node server
+└── LinkerEditUITests/           UI tests that also take the screenshots
 ```
+
+Everything that isn't UI is the Kotlin core in [`packages/mobile-core`](../../packages/mobile-core), shared with the Android app: the `/ws` protocol, the store, the connection, Linker Connect sign-in and the recent computers. Gradle builds it into `LinkerEditCore.xcframework` with [SKIE](https://skie.touchlab.co), so its flows arrive in Swift as `AsyncSequence`s and its sealed types switch with `onEnum(of:)`. `AppModel` mirrors the core store's flows for the views.
 
 The server is the same one the desktop app runs. Over Tailscale the app connects to its `/ws` with the host's own address as `Origin` (the server checks it), and it plays `/preview/…` files from it.
 
-Unknown message types, item kinds, states and fields decode without failing: the app skips what it doesn't know, so an iPad a release behind still works.
-
-## Protocol fixtures
-
-`Tests/Fixtures/server` holds every message the Node server sent in a scripted session (snapshot, meta, streamed items, an approval, a preview render, a refused message, a toast); `Tests/Fixtures/client` holds what the iPad sends, typed against the server's `ClientMessage`. The Swift tests decode and replay all of them. After a change to `apps/desktop/shared/protocol.ts`, record them again from the repository root:
-
-```sh
-RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts
-```
-
-and push: the iPad CI fails if the models can't read the new messages.
+Unknown message types, item kinds, states and fields decode without failing: the app skips what it doesn't know, so an iPad a release behind still works. The core's tests check this against real `/ws` messages recorded from the Node server; see `ipad-fixtures.test.ts` in the main README.
 
 ## How CI builds it
 
-[`.github/workflows/ipad.yml`](../../.github/workflows/ipad.yml) runs on a macOS runner for pull requests and pushes to `main` that touch `apps/ipad/**` or the workflow, and by hand. It:
+[`.github/workflows/ipad.yml`](../../.github/workflows/ipad.yml) runs on a macOS runner for pull requests and pushes to `main` that touch `apps/ipad/**`, the core's code or the workflow, and by hand. It:
 
-1. installs [XcodeGen](https://github.com/yonaskolb/XcodeGen) with Homebrew and runs `xcodegen generate`;
-2. builds the app for an iPad simulator, unsigned (`CODE_SIGNING_ALLOWED=NO`);
-3. starts the Linker-Edit server from this checkout on port 4390, with its own config (no Resolve or agents there);
-4. runs the `LinkerEditKit` tests on the simulator, one of which connects to that server;
+1. builds `LinkerEditCore.xcframework` from the Kotlin core with Gradle;
+2. installs [XcodeGen](https://github.com/yonaskolb/XcodeGen) with Homebrew and runs `xcodegen generate`;
+3. builds the app for an iPad simulator, unsigned (`CODE_SIGNING_ALLOWED=NO`);
+4. starts the Linker-Edit server from this checkout on port 4390, with its own config (no Resolve or agents there);
 5. runs the UI tests, which take landscape screenshots of the connect screen and a fixed demo chat (light and dark) and connect the app to that server, and uploads the screenshots as the `ipad-screenshots` artifact.
 
-It picks the runner's newest Xcode 26 and an iOS 26 iPad simulator, since the app needs the iOS 26 SDK.
+It picks the runner's newest Xcode 26 and an iOS 26 iPad simulator, since the app needs the iOS 26 SDK. The core's own tests run on the JVM in [`mobile-core.yml`](../../.github/workflows/mobile-core.yml), and on any machine with `./gradlew :mobile-core:jvmTest`.
 
 There is no Swift toolchain on Windows or Linux, so CI is the only way to check Swift changes without a Mac.
 
 ## On a Mac
 
-With Xcode 26 or newer:
+With Xcode 26 or newer and JDK 21, from the repository root:
 
 ```sh
+./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework
 brew install xcodegen
 cd apps/ipad
 xcodegen generate
 open LinkerEdit.xcodeproj
 ```
 
-Run the `LinkerEdit` scheme on an iPad simulator. `LinkerEdit.xcodeproj` and `LinkerEdit/Info.plist` are generated and not committed; change `project.yml` instead. Launch arguments for trying it: `-demo` shows a fixed chat without a computer, `-host http://127.0.0.1:4317` connects at once (the simulator reaches the Mac's own `127.0.0.1`), `-reset` forgets recent computers, `-uiTestAppearance dark` (or `light`) overrides the system's appearance for screenshots.
+Run the `LinkerEdit` scheme on an iPad simulator. Build the framework again after changing the core. `LinkerEdit.xcodeproj` and `LinkerEdit/Info.plist` are generated and not committed; change `project.yml` instead. Launch arguments for trying it: `-demo` shows a fixed chat without a computer, `-host http://127.0.0.1:4317` connects at once (the simulator reaches the Mac's own `127.0.0.1`), `-reset` forgets recent computers, `-uiTestAppearance dark` (or `light`) overrides the system's appearance for screenshots.
 
 ## Linker Connect
 

@@ -1,8 +1,10 @@
-import type { FigmaLink, FigmaStatus, GimpStatus, ResolveStatus } from "#shared/protocol.ts";
+import type { AgentInstall, AgentStatus, FigmaLink, FigmaStatus, GimpStatus, ResolveStatus } from "#shared/protocol.ts";
+import { compareSemver } from "#shared/semver.ts";
 
 /** The sections of Settings; one with a role shows only on a computer for it. */
 export const SETTINGS_SECTIONS = [
   { id: "general", label: "General" },
+  { id: "agents", label: "Agents" },
   { id: "skills", label: "Skills" },
   { id: "resolve", label: "Resolve", role: "video" },
   { id: "figma", label: "Figma", role: "graphics" },
@@ -59,6 +61,60 @@ export function gimpStatusLine(gimp: GimpStatus): { tone: string; title: string;
         title: gimp.tooOld ? "GIMP too old" : "GIMP missing",
         detail: `Graphic projects need GIMP 3.2 or newer${gimp.tooOld ? `, not ${gimp.tooOld}` : ""}.`,
       };
+  }
+}
+
+/** Megabytes to one decimal place (decimal MB), matching download sizes shown in Settings. */
+export function formatMegabytes(bytes: number): string {
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+/** The newer release a managed install can update to, or null when up to date or unknown. */
+export function agentUpdateVersion(install?: AgentInstall): string | null {
+  if (!install?.installedVersion || !install.availableVersion) return null;
+  return compareSemver(install.availableVersion, install.installedVersion) > 0 ? install.availableVersion : null;
+}
+
+/** Progress line for an active managed agent install. */
+export function agentInstallProgress(install: AgentInstall): string {
+  if (install.phase === "downloading") {
+    const bytes =
+      install.downloadedBytes !== undefined && install.totalBytes != null
+        ? ` (${formatMegabytes(install.downloadedBytes)} of ${formatMegabytes(install.totalBytes)})`
+        : install.downloadedBytes !== undefined && install.downloadedBytes > 0
+          ? ` (${formatMegabytes(install.downloadedBytes)})`
+          : "";
+    return install.percent !== null ? `Downloading · ${install.percent}%${bytes}` : `Downloading…${bytes}`;
+  }
+  if (install.phase === "extracting") return "Extracting…";
+  if (install.phase === "verifying") return "Checking download…";
+  return "";
+}
+
+/** An agent's state in a few words, as T3 Code's provider status puts it, for its settings and the composer's picker. */
+export function agentStatusLine(agent: AgentStatus): { tone: string; title: string } {
+  if (agent.install?.phase === "downloading") {
+    return {
+      tone: "bg-warning",
+      title: agent.install.percent !== null ? `Downloading · ${agent.install.percent}%` : "Downloading…",
+    };
+  }
+  if (agent.install?.phase === "extracting") return { tone: "bg-warning", title: "Extracting…" };
+  if (agent.install?.phase === "verifying") return { tone: "bg-warning", title: "Checking download…" };
+  switch (agent.state) {
+    case "disabled":
+      return { tone: "bg-muted-foreground", title: "Disabled" };
+    case "not_installed":
+      return { tone: "bg-muted-foreground", title: "Not installed" };
+    case "checking":
+      return { tone: "bg-warning", title: "Checking…" };
+    case "error":
+      return { tone: "bg-destructive", title: "Couldn't start" };
+    case "signed_out":
+      return { tone: "bg-destructive", title: "Signed out" };
+    case "ready":
+      if (!agent.account) return { tone: "bg-success", title: "Ready" };
+      return { tone: "bg-success", title: agent.account.plan ? `Signed in · ${agent.account.plan}` : "Signed in" };
   }
 }
 

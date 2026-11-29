@@ -3,7 +3,7 @@
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldOff from "@lucide/svelte/icons/shield-off";
   import Square from "@lucide/svelte/icons/square";
-  import type { ApprovalMode, ContextUsage, Provider } from "#shared/protocol.ts";
+  import type { AgentStatus, ApprovalMode, ContextUsage, ModelSelection, Provider } from "#shared/protocol.ts";
   import { formatTokens } from "#lib/context.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import ContextMeter from "./ContextMeter.svelte";
@@ -12,6 +12,9 @@
   let {
     draft = $bindable(),
     provider,
+    model,
+    effort,
+    agents,
     approvalMode,
     busy,
     canSend,
@@ -26,6 +29,9 @@
   }: {
     draft: string;
     provider: Provider;
+    model?: string | null;
+    effort?: string | null;
+    agents?: AgentStatus[];
     approvalMode: ApprovalMode;
     busy: boolean;
     canSend: boolean;
@@ -34,7 +40,7 @@
     compactChip: "compact" | "full" | null;
     onSend: () => void;
     onStop: () => void;
-    onSelectProvider: (provider: Provider) => void;
+    onSelectProvider: (selection: ModelSelection) => void;
     onSetApprovalMode: (mode: ApprovalMode) => void;
     onCompact: () => void;
     onToggleCompactChip: () => void;
@@ -63,7 +69,7 @@
     class="field-sizing-content block max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
   ></textarea>
   <div class="flex items-center gap-1 px-2 pb-2">
-    <ProviderPicker {provider} onSelect={onSelectProvider} />
+    <ProviderPicker {provider} {model} {effort} {agents} onSelect={onSelectProvider} />
     <span class="mx-0.5 h-4 w-px bg-border"></span>
     <button
       type="button"
