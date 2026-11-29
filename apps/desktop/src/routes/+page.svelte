@@ -13,6 +13,7 @@
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
   import type { ChatItem, ClientMessage, HistoryEntry, Provider } from "#shared/protocol.ts";
+  import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
   import ApprovalCard from "#lib/components/ApprovalCard.svelte";
@@ -27,6 +28,7 @@
   import NewVideoStarter from "#lib/components/NewVideoStarter.svelte";
   import ThreadStarter from "#lib/components/ThreadStarter.svelte";
   import ToolRow from "#lib/components/ToolRow.svelte";
+  import TurnSteps from "#lib/components/TurnSteps.svelte";
   import UsagePage from "#lib/components/usage/UsagePage.svelte";
   import WorkingIndicator from "#lib/components/WorkingIndicator.svelte";
   import { ServerConnection } from "#lib/connection.svelte.ts";
@@ -235,19 +237,46 @@
   // ToolSearch is the agent loading tool schemas: plumbing, not work the user cares about.
   const HIDDEN_TOOLS = new Set(["ToolSearch"]);
 
-  // Consecutive tool calls render as one work group, like T3 Code's work log.
-  type Row = { kind: "item"; item: ChatItem } | { kind: "tools"; id: string; items: Extract<ChatItem, { kind: "tool" }>[] };
-  const rows = $derived.by(() => {
+  // Consecutive tool calls render as one work group, like T3 Code's work log. A long editing turn shows its stages
+  // instead, from its first tool call on, with what it says after that below them.
+  type ToolItem = Extract<ChatItem, { kind: "tool" }>;
+  type Row =
+    | { kind: "item"; item: ChatItem }
+    | { kind: "tools"; id: string; items: ToolItem[] }
+    | { kind: "stages"; id: string; stages: TurnStages; tools: ToolItem[]; running: boolean; items: ChatItem[] };
+
+  function turnRows(turn: ChatItem[], running: boolean): Row[] {
+    const tools = turn.filter((item): item is ToolItem => item.kind === "tool" && !HIDDEN_TOOLS.has(item.name));
+    // A brand's setup thread studies videos; it doesn't edit one.
+    const stages = project?.setup ? null : turnStages(tools);
     const result: Row[] = [];
-    for (const item of app?.items ?? []) {
+    let staged: Extract<Row, { kind: "stages" }> | null = null;
+    for (const item of turn) {
       const last = result.at(-1);
       if (item.kind === "tool") {
         if (HIDDEN_TOOLS.has(item.name)) continue;
-        if (last?.kind === "tools") last.items.push(item);
+        if (stages) {
+          if (!staged) result.push((staged = { kind: "stages", id: item.id, stages, tools, running, items: [] }));
+        } else if (last?.kind === "tools") last.items.push(item);
         else result.push({ kind: "tools", id: item.id, items: [item] });
+      } else if (staged) {
+        staged.items.push(item);
       } else {
         result.push({ kind: "item", item });
       }
+    }
+    return result;
+  }
+
+  const rows = $derived.by(() => {
+    const items = app?.items ?? [];
+    const result: Row[] = [];
+    // A turn is a user message and everything up to the next one.
+    let start = 0;
+    for (let end = 1; end <= items.length; end += 1) {
+      if (end < items.length && items[end]!.kind !== "user") continue;
+      result.push(...turnRows(items.slice(start, end), end === items.length && !!app?.busy));
+      start = end;
     }
     return result;
   });
@@ -641,32 +670,44 @@
                 </button>
               {/if}
 
-              {#each shownRows as row (row.kind === "tools" ? row.id : row.item.id)}
+              {#snippet chatItem(item: ChatItem)}
+                {#if item.kind === "user"}
+                  <div class="flex justify-end">
+                    <div class="max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                      {item.text}
+                    </div>
+                  </div>
+                {:else if item.kind === "assistant"}
+                  <div class="prose-chat px-1 select-text">{@html renderMarkdown(item.text)}</div>
+                {:else if item.kind === "notice"}
+                  {#if item.tone === "error"}
+                    <div
+                      class="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-sm text-destructive"
+                    >
+                      <CircleAlert class="mt-0.5 size-4 shrink-0" />
+                      <span class="min-w-0 whitespace-pre-wrap">{item.text}</span>
+                    </div>
+                  {:else}
+                    <div class="px-1 text-xs text-muted-foreground">{item.text}</div>
+                  {/if}
+                {/if}
+              {/snippet}
+
+              {#each shownRows as row (row.kind === "item" ? row.item.id : row.id)}
                 {#if row.kind === "tools"}
                   <div class="flex flex-col">
                     {#each row.items as tool (tool.id)}
                       <ToolRow item={tool} />
                     {/each}
                   </div>
-                {:else if row.item.kind === "user"}
-                  <div class="flex justify-end">
-                    <div class="max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap">
-                      {row.item.text}
-                    </div>
-                  </div>
-                {:else if row.item.kind === "assistant"}
-                  <div class="prose-chat px-1 select-text">{@html renderMarkdown(row.item.text)}</div>
-                {:else if row.item.kind === "notice"}
-                  {#if row.item.tone === "error"}
-                    <div
-                      class="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-sm text-destructive"
-                    >
-                      <CircleAlert class="mt-0.5 size-4 shrink-0" />
-                      <span class="min-w-0 whitespace-pre-wrap">{row.item.text}</span>
-                    </div>
-                  {:else}
-                    <div class="px-1 text-xs text-muted-foreground">{row.item.text}</div>
-                  {/if}
+                {:else if row.kind === "stages"}
+                  <TurnSteps stages={row.stages} tools={row.tools} running={row.running}>
+                    {#each row.items as item (item.id)}
+                      {@render chatItem(item)}
+                    {/each}
+                  </TurnSteps>
+                {:else}
+                  {@render chatItem(row.item)}
                 {/if}
               {/each}
 
