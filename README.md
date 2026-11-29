@@ -6,11 +6,11 @@ Linker-Edit lets AI agents work inside real creative tools. You describe what yo
 
 It isn't a new editor or a black-box render service. Your footage, project and tools stay yours. The agent is one more pair of hands in the edit.
 
-> **Status: early.** Linker-Edit is young and changing fast. Today it connects Claude and Codex to DaVinci Resolve Studio. Expect rough edges, and please report them.
+> **Status: early.** Linker-Edit is young and changing fast. Today it connects Claude, Codex and Google Antigravity to DaVinci Resolve Studio. Expect rough edges, and please report them.
 
 ## What works today
 
-- **Chat with Claude or Codex** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
+- **Chat with Claude, Codex or Antigravity** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
 - **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. Brand setup threads keep their tool rows.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
@@ -29,8 +29,8 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Live Resolve status** in the header: whether Resolve is reachable, and which project and timeline are open.
 - **All your computers in one sidebar.** Like T3 Code, each project lives on one computer, and the sidebar lists the projects of all your computers together, so two threads can work on two edit machines at once. Over Linker Connect or your own Tailscale, a laptop drives the agents and Resolve on your edit machines. On a computer that only does that, click **Resolve won't be on this computer** under *Setup needed*, or turn off *Resolve is on this computer* in Settings: the setup and the speech engine are left out there.
 - **Sign in with Linker, if you like.** Your [Linker](https://linker.cool) account in the sidebar; nothing needs it.
-- **Long chats stay affordable.** A context meter, compaction, chats that survive restarts, and switching between Claude and Codex mid-chat.
-- **Uses the subscriptions you already have.** Linker-Edit drives your logged-in `claude` and `codex` CLIs, with no extra API keys.
+- **Long chats stay affordable.** A context meter, compaction, chats that survive restarts, and switching between Claude, Codex and Antigravity mid-chat.
+- **Uses the subscriptions you already have.** Linker-Edit drives your logged-in `claude`, `codex` and `agy` CLIs, with no extra API keys.
 
 ## Where it's going
 
@@ -46,7 +46,7 @@ Priorities come from real use. If something here matters to you, or is missing, 
 ## Requirements
 
 - **DaVinci Resolve Studio 21.1.2 or newer**, which comes with its own MCP server (`ResolveMCP`). Linker-Edit finds it in Resolve's install folder. Set Preferences → System → General → *External scripting using* to **Local**, and restart Resolve after changing it. The free edition has no MCP server.
-- **Claude Code** (`claude`, logged in) and/or **Codex** (`codex`, logged in). **Settings → Agents** shows whether each is signed in. Linker-Edit uses your sign-in, but not your own setup for coding: chats leave out your skills, your global `CLAUDE.md`, connectors such as Gmail, and for Claude your MCP servers. Codex is told to ignore your global `AGENTS.md`, and still loads the MCP servers in its `config.toml`.
+- **Claude Code** (`claude`, logged in), **Codex** (`codex`, logged in) and/or **Google Antigravity** (`agy`, installed separately and logged in with `agy acp --login`). **Settings → Agents** shows whether each is installed and signed in. Linker-Edit uses your sign-in, but not your own setup for coding: chats leave out your skills, your global `CLAUDE.md`, connectors such as Gmail, and for Claude your MCP servers; Antigravity runs with `--include-default-customizations=false`. Codex is told to ignore your global `AGENTS.md`, and still loads the MCP servers in its `config.toml`.
 - **[Git](https://git-scm.com)**, for the edit history.
 - **[GIMP](https://www.gimp.org/downloads/) 3.2 or newer**, only for graphic projects.
 
@@ -83,7 +83,7 @@ Linker-Edit opens in its own window. Closing the window stops it; `npx linker-ed
 
 ## Configuration
 
-**Settings** (the gear at the bottom of the sidebar, or Ctrl+, / ⌘,) has what you change day to day: your agents, approvals, the agent new threads start with, the theme, how the sidebar groups and settles threads, Resolve on this computer, the speech engine, remote access, your Linker and Google Drive accounts, and updates. It also shows where Linker-Edit keeps its files. **Agents** lists Claude and Codex with the version of each and who it's signed in as, checked when Linker-Edit starts, every 10 minutes and with **Check again**. One that's signed out shows the command to run in a terminal (`claude auth login` or `codex login`); until you do, its threads can't send. Turn an agent off and it can't be picked, and threads already on it can't send until you switch them or turn it back on; one agent always stays on. **Computers and storage** lists every one of your computers with a bar per disk and the space each project takes there, largest first. A computer that's offline shows what it measured last, greyed, with when. Each computer has its own settings: with more than one, choose the computer at the top of the settings list. It starts on the computer of the thread you have open.
+**Settings** (the gear at the bottom of the sidebar, or Ctrl+, / ⌘,) has what you change day to day: your agents, approvals, the agent new threads start with, the theme, how the sidebar groups and settles threads, Resolve on this computer, the speech engine, remote access, your Linker and Google Drive accounts, and updates. It also shows where Linker-Edit keeps its files. **Agents** lists Claude, Codex and Antigravity with the version of each and who it's signed in as, checked when Linker-Edit starts, every 10 minutes and with **Check again**. Claude and Codex come with Linker-Edit; Antigravity is installed separately (on PATH as `agy`, or via `antigravity` in `linker-edit.config.json`). One that's signed out shows the command to run in a terminal (`claude auth login`, `codex login` or `agy acp --login`); until you do, its threads can't send. Turn an agent off and it can't be picked, and threads already on it can't send until you switch them or turn it back on; one installed agent always stays on. **Computers and storage** lists every one of your computers with a bar per disk and the space each project takes there, largest first. A computer that's offline shows what it measured last, greyed, with when. Each computer has its own settings: with more than one, choose the computer at the top of the settings list. It starts on the computer of the thread you have open.
 
 The defaults work for a standard install. To change where things go, create `~/LinkerEdit/linker-edit.config.json` (see `linker-edit.config.example.json`):
 
@@ -103,6 +103,7 @@ The defaults work for a standard install. To change where things go, create `~/L
 | `linkerAppUrl` | `https://app.linker.cool`, Linker's dashboard and API |
 | `linkerClientId` | unset: Linker-Edit's own OAuth app in Linker's Clerk (`okxg8tSdwQEu1rbv`). With another `linkerAuthServer`, the client Linker publishes at `app.linker.cool/oauth/linker-edit.json` |
 | `cloudflared` | unset: Linker Connect uses a `cloudflared` on PATH, or downloads its pinned release into `toolsDir` |
+| `antigravity` | unset: Linker-Edit looks for a managed copy in `toolsDir`, then `agy` or `antigravity` on PATH |
 
 ## Development
 
@@ -125,7 +126,7 @@ The repository is an npm workspaces monorepo. Run `npm install` and the `npm run
 
 ## How approvals work
 
-Like T3 Code, there are two modes, switched in the composer. **Full access** (the default) runs every allowed change without asking: Claude runs with `bypassPermissions`, and Codex without a sandbox. **Supervised** shows Allow/Deny before each change, and keeps Codex sandboxed to the project's folder. The mode you pick is kept across restarts, in `~/LinkerEdit/settings.json`. What Linker-Edit refuses, it refuses in both modes, so full access never means anything goes.
+Like T3 Code, there are two modes, switched in the composer. **Full access** (the default) runs every allowed change without asking: Claude runs with `bypassPermissions`, Codex without a sandbox, and Antigravity allows tool calls automatically. **Supervised** shows Allow/Deny before each change (and before Antigravity's shell commands and file edits), and keeps Codex sandboxed to the project's folder. The mode you pick is kept across restarts, in `~/LinkerEdit/settings.json`. What Linker-Edit refuses, it refuses in both modes, so full access never means anything goes.
 
 Three things keep full access safe:
 - **Backups.** Before the first change to Resolve in each turn, Linker-Edit saves the project and exports it as a `.drp` file into `backups/` in the project's folder (the newest 30 are kept). If that fails, the change doesn't run. Restore one with **File → Import Project** in Resolve.
@@ -144,13 +145,13 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);
   - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
-- **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude and Codex alike.
+- **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude, Codex and Antigravity alike.
   - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
   - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and with a style renders them into `captions/` in the project's folder first.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
 - **Changes to a brief always ask**, with full access too: new rules for a brand, sub-brand or series (`save_brief`) and a lesson from your feedback (`add_lesson`) steer every later edit, so you accept or decline each. The agent's own notes on an example video (`save_example`) don't ask. See [Teaching it a brand](#teaching-it-a-brand).
-- **Reading the edit history** (`git log`, `git show`, `git diff`, `git status`) runs straight away. Claude's other file edits and commands ask only in Supervised mode; Codex's shell commands and file edits run without a sandbox with full access, and sandboxed to the project's folder in Supervised mode.
+- **Reading the edit history** (`git log`, `git show`, `git diff`, `git status`) runs straight away. Claude's and Antigravity's other file edits and commands ask only in Supervised mode; Codex's shell commands and file edits run without a sandbox with full access, and sandboxed to the project's folder in Supervised mode.
 
 The rules are built into the tools, not only into the agent's instructions:
 - they only change timelines named `AI - …`;
@@ -162,7 +163,7 @@ Claude also gets Resolve's own MCP server:
 - **Its `run_script` tool**, as an escape hatch for what Linker-Edit's tools can't do yet. The project is backed up first. With full access a script runs straight away; in Supervised mode it shows Allow/Deny with the full script.
 - **Refused outright, in both modes:** scripts that open, close or switch projects or databases, delete media, bins, timelines, render jobs or render presets, or replace a clip's media.
 
-These refusals run in a hook that Claude's `bypassPermissions` doesn't skip. Codex gets only the read-only docs tools, because it has no hook to check a script or back the project up first. No agent gets Resolve's `run_script_unsafe` tool, its `launch_resolve` tool (`start_resolve` replaces it), or its tools for deleting LUTs.
+These refusals run in a hook that Claude's `bypassPermissions` doesn't skip. Codex gets only Resolve's read-only docs tools, and Antigravity gets only Linker-Edit's own `linker` tools, because neither has a hook to check a script or back the project up first. No agent gets Resolve's `run_script_unsafe` tool, its `launch_resolve` tool (`start_resolve` replaces it), or its tools for deleting LUTs.
 
 ## Projects and threads
 
@@ -180,7 +181,7 @@ Resolve has one project open at a time, so Linker-Edit follows it:
 
 **Starting Resolve:**
 
-Resolve doesn't have to be running when you send a message. When the task needs it, Claude or Codex starts it on the edit computer with `start_resolve`, waits until it's ready (up to a few minutes), and opens the thread's project. Closing Linker-Edit leaves Resolve running.
+Resolve doesn't have to be running when you send a message. When the task needs it, Claude, Codex or Antigravity starts it on the edit computer with `start_resolve`, waits until it's ready (up to a few minutes), and opens the thread's project. Closing Linker-Edit leaves Resolve running.
 
 - With another project open, the same questions are asked as when you send a message.
 - A Blackmagic Cloud project, or a project not linked to Resolve yet, you open in Resolve yourself after it has started.
@@ -241,7 +242,7 @@ A template is a GIMP file of yours that graphics start from: its text layers hol
 
 Each project folder is a Git repository. Linker-Edit saves the open Resolve project in it:
 
-- **After every turn in which the agent changed Resolve.** The commit is authored by Claude or Codex and holds your prompt, the Resolve actions and a summary such as `"AI - Rough cut": 3 clips removed, length 4:02 → 3:41`.
+- **After every turn in which the agent changed Resolve.** The commit is authored by Claude, Codex or Antigravity and holds your prompt, the Resolve actions and a summary such as `"AI - Rough cut": 3 clips removed, length 4:02 → 3:41`.
 - **Before every turn, if you changed something in Resolve yourself.** The agent can tell your edits from its own. In a Blackmagic Cloud project, these saves are labelled as changes made outside Linker-Edit, since a collaborator may have made them.
 
 Each timeline is a folder under `resolve/<project>/` with `cuts.json`, `audio.json`, `markers.json` and `metadata.json`, one clip per line, so `git log -p` reads like an edit decision list. Media is never stored.
@@ -262,7 +263,7 @@ Everything said and every Resolve result stays in the agent's context for the re
 - **Threads survive restarts.** Each thread is kept in `.linker-edit/threads/` in its project folder, which Git ignores, and the agent continues the same conversation. If it can't (say Claude's session was deleted), it starts a new one with a summary of the chat.
 - **Switching agent keeps the chat.** The new agent gets a short summary of it with your next message: what was asked, what was said, and what changed in Resolve. It doesn't get the other agent's full context.
 
-Codex has no context meter or compaction here: its SDK doesn't report how full the context is or run `/compact`.
+Codex and Antigravity have no context meter or compaction here: neither reports how full the context is or runs `/compact`.
 
 ## Usage
 
@@ -292,7 +293,7 @@ A **brand** is an org you're in on Linker: sign in with Linker and each of your 
 
 The **Brands** button next to Settings, at the foot of the sidebar, opens every brand with its sub-brands, series and projects, where you make, rename, move and delete sub-brands and series and write their rules. **Add project** asks for a brand, then a sub-brand or series in it. Workspaces from an earlier version are listed under **Not in a brand** until you move them into one. A brand whose org you left on Linker is greyed and takes nothing new.
 
-**Set up with AI** on a brand, sub-brand or series opens a setup thread. It runs on your own Claude or Codex, and it changes nothing in Resolve.
+**Set up with AI** on a brand, sub-brand or series opens a setup thread. It runs on your own Claude, Codex or Antigravity, and it changes nothing in Resolve.
 
 1. Point it at your **finished Resolve projects**, a folder of **finished videos**, or both, and if you have them the **raw footage** some were cut from and the brand's **assets**.
 2. It visits the projects one by one, read only, and looks at what a rendered video can't show: how the tracks are used, shot lengths, titles, where music starts and stops. They have to be [added to Linker-Edit](#projects-and-threads) first. You're asked before Resolve leaves a project you're working in, and it goes back to that one afterwards.
@@ -301,7 +302,7 @@ The **Brands** button next to Settings, at the foot of the sidebar, opens every 
 5. It tells you what it found, with the numbers, and asks only what it can't see: who watches, where the music comes from, where the examples disagree.
 6. It proposes rules for what it sets up and for each series. You see what changes and **Accept** or **Decline**. Nothing is saved without that.
 
-`SKILL.md` is in the Agent Skills format, so you can use the same folder as a skill in Claude Code or Codex. A `RULES.md` from an earlier version becomes the `SKILL.md` the first time something in the brand, sub-brand or series is saved.
+`SKILL.md` is in the Agent Skills format, so you can use the same folder as a skill in Claude Code, Codex or Antigravity. A `RULES.md` from an earlier version becomes the `SKILL.md` the first time something in the brand, sub-brand or series is saved.
 
 Its notes on each example are kept as files next to the rules, in `~/LinkerEdit/collections/<name>/examples`.
 
