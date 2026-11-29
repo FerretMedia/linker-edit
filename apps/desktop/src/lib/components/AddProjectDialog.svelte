@@ -9,12 +9,14 @@
   import ImageIcon from "@lucide/svelte/icons/image";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
-  import { GRAPHIC_PRESETS, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
+  import { PROJECT_KINDS } from "#shared/project-kind.ts";
+  import { GRAPHIC_PRESETS, type AppState, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
   import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
   import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { MachineConnection } from "#lib/machines.svelte.ts";
+  import { rolesOf } from "#lib/roles.ts";
   import Dialog from "./Dialog.svelte";
   import FolderPicker from "./FolderPicker.svelte";
   import PathField from "./PathField.svelte";
@@ -115,11 +117,11 @@
   // --- Google Drive: the projects in Linker-Edit/ there, and where this computer keeps a copy ---
   const onDrive = $derived(server?.state?.driveProjects ?? null);
   let driveFilter = $state("");
-  let picked = $state<string | null>(untrack(() => mirrorOf?.folderId ?? null));
+  let pickedFolder = $state<string | null>(untrack(() => mirrorOf?.folderId ?? null));
   // The copy goes in the computer's projects folder unless the user picks another.
   let pickedDir = $state<string | null>(null);
   const mirrorDir = $derived(pickedDir ?? server?.state?.setup?.folders.projects ?? "");
-  const pickedProject = $derived(onDrive?.projects.find((project) => project.folderId === picked && !project.projectId) ?? null);
+  const pickedProject = $derived(onDrive?.projects.find((project) => project.folderId === pickedFolder && !project.projectId) ?? null);
   const driveProjects = $derived.by(() => {
     const query = driveFilter.trim().toLowerCase();
     return (onDrive?.projects ?? [])
@@ -156,13 +158,17 @@
     onClose();
   }
 
-  // A video in Resolve, or a graphic in GIMP. An older server makes no graphics.
+  // A video in Resolve, or a graphic in GIMP, as the computer's roles say. An older server makes no graphics.
   const KINDS = [
     { value: "video", label: "Video in Resolve" },
     { value: "graphic", label: "Graphic in GIMP" },
   ] as const;
-  let kind = $state<(typeof KINDS)[number]["value"]>("video");
-  const makesGraphics = $derived(server?.state?.gimp !== undefined);
+  /** The kinds of project a computer takes; none on a manager only. */
+  const kindsOn = (state: AppState | null | undefined) =>
+    KINDS.filter((entry) => (!state || rolesOf(state).includes(PROJECT_KINDS[entry.value].role)) && (entry.value === "video" || state?.gimp !== undefined));
+  const kinds = $derived(kindsOn(server?.state));
+  let picked = $state<(typeof KINDS)[number]["value"]>("video");
+  const kind = $derived(kinds.some((entry) => entry.value === picked) ? picked : (kinds[0]?.value ?? null));
   const gimp = $derived(server?.state?.gimp ?? { state: "checking" as const });
   let graphicName = $state("");
   let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
@@ -213,13 +219,15 @@
           <button
             type="button"
             class="flex h-11 w-full items-center gap-3 rounded-lg border px-3 text-left transition-colors hover:bg-accent disabled:opacity-50 disabled:hover:bg-transparent"
-            disabled={entry.status !== "connected"}
+            disabled={entry.status !== "connected" || kindsOn(entry.server.state).length === 0}
             onclick={() => choose(entry.id)}
           >
             <Monitor class="size-4 shrink-0 text-muted-foreground" />
             <span class="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
             {#if entry.status !== "connected"}
               <span class="shrink-0 text-2xs text-muted-foreground">{STATUS[entry.status]}</span>
+            {:else if kindsOn(entry.server.state).length === 0}
+              <span class="shrink-0 text-2xs text-muted-foreground">Manager only</span>
             {:else if entry.machine.via === "this"}
               <span class="shrink-0 text-2xs text-muted-foreground">This computer</span>
             {/if}
@@ -273,10 +281,15 @@
         {/if}
       </div>
     {/if}
-    {#if makesGraphics}
-      <Segmented label="Kind of project" options={KINDS} value={kind} onChange={(value) => (kind = value)} />
+    {#if kinds.length > 1 && kind}
+      <Segmented label="Kind of project" options={kinds} value={kind} onChange={(value) => (picked = value)} />
     {/if}
-    {#if kind === "graphic" && makesGraphics}
+    {#if !kind}
+      <p class="text-sm text-muted-foreground">
+        {machine.name} is a manager only, so it holds no projects. Add the project on another computer, or turn on Video editor or Graphics
+        editor in its Settings, General.
+      </p>
+    {:else if kind === "graphic"}
       <form
         class="flex flex-col gap-3"
         onsubmit={(event) => {
@@ -509,12 +522,12 @@
               <button
                 type="button"
                 role="radio"
-                aria-checked={picked === project.folderId}
+                aria-checked={pickedFolder === project.folderId}
                 disabled={!!project.projectId}
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors disabled:opacity-60 {picked === project.folderId
+                class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors disabled:opacity-60 {pickedFolder === project.folderId
                   ? 'bg-primary/10'
                   : 'hover:bg-accent disabled:hover:bg-transparent'}"
-                onclick={() => (picked = project.folderId)}
+                onclick={() => (pickedFolder = project.folderId)}
               >
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="truncate text-sm">{project.name}</span>
