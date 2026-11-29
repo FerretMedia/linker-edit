@@ -8,7 +8,7 @@ import { fakeGoogle } from "../../e2e/fake-google.ts";
 import { createDriveClient, type DriveClient } from "./client.ts";
 import { createResolveHandoff, HandoffRefused, type HandoffProject } from "./handoff.ts";
 import { parseLock, type Device, type ResolveLock } from "./lock.ts";
-import { syncProject } from "./sync/sync.ts";
+import { syncProject, SyncStopped } from "./sync/sync.ts";
 
 const rig: Device = { computerId: "rig", name: "Edit rig", kind: "desktop" };
 const laptop: Device = { computerId: "laptop", name: "Laptop", kind: "desktop" };
@@ -29,11 +29,16 @@ afterEach(() => void google.server.close());
 const md5 = (bytes: string | Buffer) => createHash("md5").update(bytes).digest("hex");
 
 /** A computer that mirrors the project, with its own folder, sync and hand-off. */
-function computer(me: Device, options: { settle?: () => Promise<void>; now?: () => Date; dir?: string } = {}) {
+function computer(me: Device, options: { settle?: () => Promise<void>; now?: () => Date; dir?: string; online?: () => boolean } = {}) {
   const dir = options.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), `linker-edit-handoff-${me.computerId}-`));
   const project: HandoffProject = { id: "p1", dir, drive: { folderId, accountId: "a1" }, name: "Launch reel" };
   const sync = () => syncProject({ drive, dir, folderId, computer: me.name });
-  const handoff = createResolveHandoff({ drive, me, syncNow: sync, settle: options.settle ?? (async () => {}), now: options.now });
+  // As the sync service rejects syncNow when Drive can't be reached.
+  const syncNow = async () => {
+    if (options.online?.() === false) throw new SyncStopped("Can't reach Google Drive. Trying again shortly.");
+    return sync();
+  };
+  const handoff = createResolveHandoff({ drive, me, syncNow, settle: options.settle ?? (async () => {}), now: options.now });
   const pass = async () => handoff.passed(project, (await sync()).remote);
   return { dir, project, handoff, sync, pass };
 }
@@ -140,6 +145,54 @@ describe("Resolve hand-off through Google Drive", () => {
     await laptopSide.handoff.release(laptopSide.project);
     expect(await desk.handoff.claim(desk.project)).toEqual({ took: true, drp: null });
     expect(lockOnDrive()).toMatchObject({ holder: rig, drpMd5: md5("handed over") });
+  });
+
+  it("hands back the version it was handed when Resolve here never opened it, not its own older copy", async () => {
+    const desk = computer(rig);
+    await desk.sync();
+    await desk.handoff.claim(desk.project);
+    const away = computer(laptop);
+    await away.sync();
+    await away.handoff.ask(away.project);
+    await desk.pass();
+    await desk.handoff.handOff(desk.project, async (file) => fs.writeFileSync(file, "the rig's newest"));
+
+    // The laptop never opens it, and the rig asks for it back.
+    await away.pass();
+    await desk.handoff.ask(desk.project);
+    expect(await away.pass()).toMatchObject({ state: "here", update: true, lock: { wanted: rig } });
+    expect(await away.handoff.handOff(away.project, async (file) => fs.writeFileSync(file, "the laptop's older copy"))).toEqual(rig);
+
+    expect(onDrive("resolve/Launch reel.drp")!.content!.toString()).toBe("the rig's newest");
+    expect(lockOnDrive()).toMatchObject({ holder: rig, drpMd5: md5("the rig's newest") });
+    expect(await desk.handoff.claim(desk.project)).toEqual({ took: false, drp: null });
+  });
+
+  it("keeps the holder's own copy when a hand-off fails after the export", async () => {
+    const desk = computer(rig);
+    await desk.sync();
+    await desk.handoff.claim(desk.project);
+    let online = true;
+    const away = computer(laptop, { online: () => online });
+    await away.sync();
+    await away.handoff.ask(away.project);
+    await desk.pass();
+    await desk.handoff.handOff(desk.project, async (file) => fs.writeFileSync(file, "version 1"));
+    const { drp } = await away.handoff.claim(away.project);
+    away.handoff.imported(away.project, drp!.md5);
+
+    // The laptop edits, the rig asks for it back, and the laptop drops offline mid hand-off.
+    await desk.handoff.ask(desk.project);
+    await away.pass();
+    online = false;
+    await expect(away.handoff.handOff(away.project, async (file) => fs.writeFileSync(file, "version 2, edited on the laptop"))).rejects.toThrow("Can't reach");
+    online = true;
+
+    expect(await away.pass()).toMatchObject({ state: "here", update: false, lock: { wanted: rig } });
+    expect(await away.handoff.claim(away.project)).toEqual({ took: false, drp: null });
+    await away.handoff.handOff(away.project, async (file) => fs.writeFileSync(file, "version 2, edited on the laptop"));
+    expect(onDrive("resolve/Launch reel.drp")!.content!.toString()).toBe("version 2, edited on the laptop");
+    expect(lockOnDrive()).toMatchObject({ holder: rig, drpMd5: md5("version 2, edited on the laptop") });
   });
 
   it("gives up on a lock another device wrote over before the read-back", async () => {
