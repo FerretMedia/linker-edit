@@ -63,9 +63,34 @@ function fakeDrive(bytesPerSecond: number | null) {
     ...(file.content ? { md5Checksum: md5(file.content), size: String(file.content.length) } : {}),
   });
 
-  /** The parts of Drive's search syntax the sync uses: "'id' in parents", "trashed = false", "name = '…'", "mimeType = '…'". */
+  /** q split on a word ("and", "or") outside quotes and brackets. */
+  function split(q: string, word: string): string[] {
+    const parts: string[] = [];
+    let depth = 0;
+    let quoted = false;
+    let start = 0;
+    for (let at = 0; at < q.length; at += 1) {
+      const char = q[at];
+      if (char === "\\") at += 1;
+      else if (char === "'") quoted = !quoted;
+      else if (!quoted && char === "(") depth += 1;
+      else if (!quoted && char === ")") depth -= 1;
+      else if (!quoted && depth === 0 && q.startsWith(` ${word} `, at)) {
+        parts.push(q.slice(start, at));
+        start = at + word.length + 2;
+      }
+    }
+    return [...parts, q.slice(start)];
+  }
+
+  /**
+   * The parts of Drive's search syntax Linker-Edit uses: "'id' in parents", "trashed = false", "name = '…'",
+   * "mimeType = '…'", joined with "and", and "or" inside brackets.
+   */
   function matches(file: FakeFile, q: string): boolean {
-    return q.split(" and ").every((clause) => {
+    return split(q, "and").every((clause) => {
+      const group = /^\((.*)\)$/.exec(clause);
+      if (group) return split(group[1]!, "or").some((part) => matches(file, part));
       const parent = /^'(.+)' in parents$/.exec(clause);
       if (parent) return file.parents.includes(parent[1]!);
       if (clause === "trashed = false") return !file.trashed;
@@ -130,8 +155,13 @@ function fakeDrive(bytesPerSecond: number | null) {
     const id = decodeURIComponent(pathname.split("/").pop()!);
     const file = files.get(id);
     switch (route) {
-      case "GET /drive/v3/files":
-        return answer(200, { files: [...files.values()].filter((each) => matches(each, url.searchParams.get("q") ?? "")).map(resource) });
+      case "GET /drive/v3/files": {
+        // In pages, as Drive answers: the page token is where the next page starts.
+        const found = [...files.values()].filter((each) => matches(each, url.searchParams.get("q") ?? ""));
+        const from = Number(url.searchParams.get("pageToken") ?? 0);
+        const to = from + Number(url.searchParams.get("pageSize") ?? 100);
+        return answer(200, { files: found.slice(from, to).map(resource), ...(to < found.length ? { nextPageToken: String(to) } : {}) });
+      }
       case "POST /drive/v3/files": {
         const fields = json() as { name: string; parents: string[] };
         return answer(200, resource(add({ name: fields.name, parent: fields.parents[0]! })));
@@ -180,8 +210,11 @@ function fakeDrive(bytesPerSecond: number | null) {
 
 export type FakeDrive = ReturnType<typeof fakeDrive>;
 
-/** Google's endpoints at their usual paths; calls lists each request as "METHOD /path". */
-export function fakeGoogle(options: { bytesPerSecond?: number } = {}) {
+/**
+ * Google's endpoints at their usual paths; calls lists each request as "METHOD /path". latency holds each answer
+ * back, as a real Drive's round trip does.
+ */
+export function fakeGoogle(options: { bytesPerSecond?: number; latency?: number } = {}) {
   const calls: string[] = [];
   const codes = new Map<string, { challenge: string; redirectUri: string }>();
   const refreshTokens = new Set<string>();
@@ -198,7 +231,8 @@ export function fakeGoogle(options: { bytesPerSecond?: number } = {}) {
     };
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
+    req.on("end", () => setTimeout(reply, options.latency ?? 0));
+    const reply = () => {
       const body = Buffer.concat(chunks);
       const form = new URLSearchParams(body.toString());
       switch (route) {
@@ -240,9 +274,40 @@ export function fakeGoogle(options: { bytesPerSecond?: number } = {}) {
         default:
           if (!drive.handle(req, res, url, body)) answer(404, { error: "not_found" });
       }
-    });
+    };
   });
   return { server, calls, drive };
+}
+
+/**
+ * Linker-Edit's tree on the e2e Drive, as another computer left it: Week 1 in the series Weekly of a brand whose org
+ * the e2e person isn't in, so the specs that change brands never meet it.
+ */
+export const E2E_DRIVE_TREE = {
+  brand: { id: "org_drive", name: "Drive Studio", rules: "Cut tight." },
+  series: { id: "e2e-weekly", name: "Weekly", rules: "Hook in the first 2 seconds." },
+  project: { folderId: "e2e-week-1", name: "Week 1" },
+};
+
+function seedTree(drive: FakeDrive) {
+  const { brand, series, project } = E2E_DRIVE_TREE;
+  const text = (value: string) => Buffer.from(value);
+  const collection = (fields: { id: string; kind: string; name: string; parentId: string | null; orgId: string | null; rules: string }, parent: string) => {
+    const { rules, ...rest } = fields;
+    const file = { version: 1, ...rest, icon: { kind: "monogram", text: "", color: "blue" }, library: [], musicOnlyFromHere: false, autonomous: false, lessons: [], edits: [], updatedAt: "2026-11-28T09:00:00.000Z" };
+    const folder = drive.add({ name: fields.name, parent }).id;
+    drive.add({ name: "collection.json", parent: folder, content: text(JSON.stringify(file)) });
+    drive.add({ name: "SKILL.md", parent: folder, content: text(`---\nname: ${fields.name.toLowerCase().replace(/ /g, "-")}\ndescription: "Rules"\n---\n\n${rules}\n`) });
+    return folder;
+  };
+  const root = drive.add({ name: "Linker-Edit", parent: "root" }).id;
+  const brandFolder = collection({ ...brand, kind: "brand", parentId: null, orgId: brand.id }, root);
+  const seriesFolder = collection({ ...series, kind: "series", parentId: brand.id, orgId: null }, brandFolder);
+  drive.add({ id: project.folderId, name: project.name, parent: seriesFolder });
+  const link = { folderId: project.folderId, accountId: FAKE_GOOGLE_USER.permissionId };
+  const file = { version: 1, name: project.name, kind: "video", resolve: null, collection: { id: series.id, name: series.name }, drive: link };
+  drive.add({ name: "linker-edit.json", parent: project.folderId, content: text(`${JSON.stringify(file, null, 2)}\n`) });
+  drive.add({ name: "clip.mov", parent: project.folderId, content: Buffer.alloc(64 * 1024, 3) });
 }
 
 if (import.meta.main) {
@@ -250,5 +315,6 @@ if (import.meta.main) {
   const google = fakeGoogle({ bytesPerSecond: E2E_DRIVE_SPEED });
   google.drive.add({ id: E2E_DRIVE_PROJECT.folderId, name: "Launch reel", parent: "root" });
   google.drive.add({ name: E2E_DRIVE_PROJECT.clip, parent: E2E_DRIVE_PROJECT.folderId, content: Buffer.alloc(E2E_DRIVE_PROJECT.clipSize, 7) });
+  seedTree(google.drive);
   google.server.listen(port, "127.0.0.1", () => console.log(`Fake Google on http://127.0.0.1:${port}`));
 }

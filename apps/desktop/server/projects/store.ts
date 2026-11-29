@@ -91,8 +91,11 @@ export interface ProjectStore {
   load(): { project: SavedProject; threads: SavedThread[] }[];
   /** A new folder under the store's root for a new project. */
   create(project: Omit<SavedProject, "id" | "dir" | "icon" | "pinned" | "archived">): SavedProject;
-  /** Registers a folder that already has a linker-edit.json, with the threads it has. */
-  adopt(dir: string): { project: SavedProject; threads: SavedThread[] };
+  /**
+   * Registers a folder that already has a linker-edit.json, with the threads it has. mirrored says this computer keeps
+   * it in sync with its folder on Google Drive; linker-edit.json stays as it is.
+   */
+  adopt(dir: string, options?: { mirrored?: boolean }): { project: SavedProject; threads: SavedThread[] };
   saveProject(project: SavedProject): void;
   /** The project as its files say now, after another computer's linker-edit.json came down from Drive. */
   reload(project: SavedProject): SavedProject;
@@ -405,7 +408,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       saveProject(project);
       return project;
     },
-    adopt(dir) {
+    adopt(dir, { mirrored = false } = {}) {
       const resolved = path.resolve(dir);
       if (!fs.existsSync(path.join(resolved, PROJECT_FILE))) {
         throw new Error(`${resolved} has no ${PROJECT_FILE}, so it isn't a Linker-Edit project folder.`);
@@ -415,6 +418,8 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       }
       const id = randomUUID();
       prepare(resolved);
+      const local = path.join(stateDir(resolved), "local.json");
+      if (mirrored) writeJson(local, { ...readJson<LocalJson>(local), mirror: { state: "mirrored" } } satisfies LocalJson);
       registry = { ...registry, projects: [...registry.projects, { id, dir: resolved }] };
       saveRegistry();
       return { project: readProject({ id, dir: resolved }), threads: readThreads(resolved) };

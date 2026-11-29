@@ -17,7 +17,7 @@ export function memoryCollectionStore(
     load: () => [...collections.values()].map((collection) => structuredClone(collection)),
     create(fields) {
       next += 1;
-      const collection: SavedCollection = { ...structuredClone(NEW_COLLECTION), ...structuredClone(fields), id: `collection-${next}` };
+      const collection: SavedCollection = { ...structuredClone(NEW_COLLECTION), ...structuredClone(fields), id: fields.id ?? `collection-${next}` };
       collections.set(collection.id, structuredClone(collection));
       return collection;
     },
@@ -26,6 +26,12 @@ export function memoryCollectionStore(
     },
     remove(id) {
       collections.delete(id);
+    },
+    rekey(from, to) {
+      // In place, keeping the order they were made in.
+      const entries = [...collections].map(([id, collection]) => (id === from ? ([to, { ...collection, id: to }] as const) : ([id, collection] as const)));
+      collections.clear();
+      for (const [id, collection] of entries) collections.set(id, collection);
     },
     rulesFile: (id) => (collections.has(id) ? `/collections/${id}/${RULES_FILE}` : null),
     examples: (id) =>

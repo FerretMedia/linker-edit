@@ -2,7 +2,7 @@
 // packages/client-runtime/src/state/threadSort.ts, threadSettled.ts, threadInbox.ts and
 // apps/web/src/components/Sidebar.tsx and Sidebar.logic.ts.
 
-import type { DriveSync, ProjectSummary, ThreadSummary } from "#shared/protocol.ts";
+import type { DriveProject, DriveProjects, DriveSync, ProjectSummary, ThreadSummary } from "#shared/protocol.ts";
 import { scopedKey } from "./machines.ts";
 
 /** How much of a Drive sync is done, once its pass knows how much it moves. */
@@ -50,6 +50,27 @@ export function machineProjects(machines: readonly { id: string; projects: reado
       offline: machine.offline,
     })),
   );
+}
+
+/** A project only on Google Drive, listed greyed under the machine whose Drive has it. */
+export interface CloudProject extends Omit<DriveProject, "projectId"> {
+  machineId: string;
+  /** Unique across machines and projects. */
+  key: string;
+}
+
+/** The projects on the machines' Google Drives that no machine has a copy of, each once: the first machine's. */
+export function cloudOnlyProjects(projects: readonly SidebarProject[], drives: readonly { id: string; drive: DriveProjects | undefined }[]): CloudProject[] {
+  const seen = new Set(projects.flatMap((project) => (project.drive ? [project.drive.folderId] : [])));
+  return drives
+    .flatMap(({ id, drive }) =>
+      (drive?.projects ?? []).flatMap(({ projectId, ...project }) => {
+        if (projectId || seen.has(project.folderId)) return [];
+        seen.add(project.folderId);
+        return [{ ...project, machineId: id, key: scopedKey(id, `drive:${project.folderId}`) }];
+      }),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const listed = (thread: ThreadSummary, project: SidebarProject): SidebarThread => ({ ...thread, project, key: scopedKey(project.machineId, thread.id) });

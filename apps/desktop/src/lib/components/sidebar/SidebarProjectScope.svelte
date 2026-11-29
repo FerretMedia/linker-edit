@@ -2,7 +2,9 @@
   // T3 Code's project scope (the Projects combobox in apps/web/src/components/Sidebar.tsx, ProjectScopeRowIcon,
   // ProjectRowActions, ProjectPinButton and ProjectEnvironmentBadge; MIT, see NOTICE): picks which projects' threads
   // the sidebar lists. A click lists one project, Shift+click adds or takes one away, All projects lists them all.
+  // Projects only on Google Drive come last, greyed with a cloud: a click asks where a copy goes.
   import Check from "@lucide/svelte/icons/check";
+  import Cloud from "@lucide/svelte/icons/cloud";
   import Folder from "@lucide/svelte/icons/folder";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import Monitor from "@lucide/svelte/icons/monitor";
@@ -11,23 +13,27 @@
   import Search from "@lucide/svelte/icons/search";
   import Settings from "@lucide/svelte/icons/settings";
   import { tick } from "svelte";
-  import { syncText, type SidebarProject } from "#lib/sidebar.ts";
+  import { syncText, type CloudProject, type SidebarProject } from "#lib/sidebar.ts";
   import DriveSyncState from "./DriveSyncState.svelte";
   import ProjectIcon from "./ProjectIcon.svelte";
 
   let {
     projects,
+    cloudProjects,
     scope,
     machineOf,
     machineStatus,
     onScope,
     onAddProject,
+    onMirror,
     onPin,
     onProjectSettings,
     onContextMenu,
   }: {
     /** In the sidebar's order: pinned first. */
     projects: SidebarProject[];
+    /** Projects on Google Drive that no machine has a copy of. */
+    cloudProjects: CloudProject[];
     /** The listed projects' keys; empty lists every project. */
     scope: string[];
     /** A project's machine, when there's more than one. */
@@ -35,12 +41,16 @@
     machineStatus: (project: SidebarProject) => "connecting" | "connected" | "offline";
     onScope: (keys: string[]) => void;
     onAddProject: () => void;
+    onMirror: (project: CloudProject) => void;
     onPin: (project: SidebarProject) => void;
     onProjectSettings: (project: SidebarProject) => void;
     onContextMenu: (project: SidebarProject, x: number, y: number) => void;
   } = $props();
 
-  type Item = { value: "add" | "all"; label: string } | { value: string; label: string; project: SidebarProject };
+  type Item =
+    | { value: "add" | "all"; label: string }
+    | { value: string; label: string; project: SidebarProject }
+    | { value: string; label: string; cloud: CloudProject };
 
   let open = $state(false);
   let query = $state("");
@@ -57,6 +67,7 @@
       { value: "add", label: "Add project" },
       { value: "all", label: "All projects" },
       ...projects.filter((project) => !project.archived).map((project) => ({ value: project.key, label: project.name, project })),
+      ...cloudProjects.map((cloud) => ({ value: cloud.key, label: cloud.name, cloud })),
     ];
     const words = fold(query).split(/\s+/).filter(Boolean);
     return words.length === 0 ? all : all.filter((item) => words.every((word) => fold(item.label).includes(word)));
@@ -85,6 +96,9 @@
     if (item.value === "add") {
       close();
       onAddProject();
+    } else if ("cloud" in item) {
+      close();
+      onMirror(item.cloud);
     } else if (item.value === "all") {
       onScope([]);
       close();
@@ -188,6 +202,7 @@
     <ul id="sidebar-project-scope-list" role="listbox" aria-label="Projects" aria-multiselectable="true" class="min-h-0 overflow-y-auto p-1">
       {#each items as item, index (item.value)}
         {@const project = "project" in item ? item.project : null}
+        {@const cloud = "cloud" in item ? item.cloud : null}
         {@const selected = project ? scope.includes(item.value) : item.value === "all" && scope.length === 0}
         {@const machine = project ? machineOf(project) : null}
         <!-- The keys go through the search field, as in a combobox; the row holds buttons, so it isn't one. -->
@@ -197,11 +212,13 @@
           role="option"
           aria-label="{item.label}{project?.open ? ', open in Resolve' : ''}{machine ? `, on ${machine}` : ''}{project?.offline ? ', offline' : ''}{project?.sync
             ? `, ${syncText(project.sync)}`
-            : ''}"
-          aria-selected={item.value === "add" ? undefined : selected}
+            : ''}{cloud ? ', on Google Drive only' : ''}"
+          aria-selected={item.value === "add" || cloud ? undefined : selected}
+          title={cloud ? `On Google Drive only${cloud.place.length ? `, in ${cloud.place.join(" / ")}` : ""}. Click to keep a copy here.` : undefined}
           data-highlighted={index === highlighted || undefined}
-          data-testid={project ? "sidebar-scope-project" : undefined}
-          class="group/scope-row flex min-h-7 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm outline-none select-none hover:bg-foreground/[0.09] data-highlighted:bg-foreground/[0.09] {project?.offline
+          data-testid={project ? "sidebar-scope-project" : cloud ? "sidebar-scope-cloud" : undefined}
+          class="group/scope-row flex min-h-7 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm outline-none select-none hover:bg-foreground/[0.09] data-highlighted:bg-foreground/[0.09] {project?.offline ||
+          cloud
             ? 'opacity-60'
             : ''}"
           onpointermove={() => (highlighted = index)}
@@ -215,6 +232,8 @@
         >
           {#if item.value === "add"}
             <FolderPlus class="size-4 shrink-0 text-muted-foreground" />
+          {:else if cloud}
+            <Cloud aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" />
           {:else}
             <span class="relative flex shrink-0">
               {#if project}
