@@ -4,6 +4,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Monitor from "@lucide/svelte/icons/monitor";
   import SquarePen from "@lucide/svelte/icons/square-pen";
+  import type { ProjectKind } from "#shared/protocol.ts";
   import { LIBRARY_LABEL } from "#lib/labels.ts";
   import { isUnread, threadStatus, type SidebarProject, type SidebarThread } from "#lib/sidebar.ts";
   import ProjectIcon from "./ProjectIcon.svelte";
@@ -46,9 +47,11 @@
     return null;
   });
 
+  /** What a project of a kind is, where it isn't its Resolve project. */
+  const KIND_LINE: Partial<Record<ProjectKind, string>> = { graphic: "Graphic, made in GIMP" };
   const tooltip = $derived(
     [
-      project.link ? `${project.link.name} · ${LIBRARY_LABEL[project.link.kind]}` : "Not linked to a Resolve project yet",
+      KIND_LINE[project.kind] ?? (project.link ? `${project.link.name} · ${LIBRARY_LABEL[project.link.kind]}` : "Not linked to a Resolve project yet"),
       project.dir,
       machine && `On ${machine}${project.offline ? ", offline: as it was when last seen" : ""}`,
     ]

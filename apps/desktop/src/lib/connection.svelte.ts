@@ -1,4 +1,4 @@
-import type { AppState, ClientMessage, FolderListing, HistoryEntry, LibrarySort, LibraryView, ResolveLibrary, ServerMessage } from "#shared/protocol.ts";
+import type { AppState, ClientMessage, FolderListing, GraphicView, HistoryEntry, LibrarySort, LibraryView, ResolveLibrary, ServerMessage } from "#shared/protocol.ts";
 import { applyServerMessage } from "./appState.ts";
 import type { Host } from "./host.ts";
 
@@ -19,6 +19,8 @@ export class ServerConnection {
   history = $state<{ projectId: string; entries: HistoryEntry[] } | null>(null);
   /** A project's PROJECT.md; null until the project file panel first asks for it. */
   projectFile = $state<{ projectId: string; file: string; text: string } | null>(null);
+  /** A graphic project's newest graphic; null until its panel first asks for it. */
+  graphic = $state<{ projectId: string; graphic: GraphicView | null } | null>(null);
   /** Null until the add-project dialog asks for it. */
   library = $state<ResolveLibrary | { error: string } | null>(null);
   /** The library page's library, while the page is open. */
@@ -71,6 +73,7 @@ export class ServerConnection {
       const message = JSON.parse(event.data as string) as ServerMessage;
       if (message.type === "history") this.history = { projectId: message.projectId, entries: message.entries };
       else if (message.type === "project_file") this.projectFile = { projectId: message.projectId, file: message.file, text: message.text };
+      else if (message.type === "graphic") this.graphic = { projectId: message.projectId, graphic: message.graphic };
       else if (message.type === "library") this.library = message.library;
       else if (message.type === "library_view") this.libraryView = message.view;
       else if (message.type === "folders") {
@@ -112,6 +115,7 @@ export class ServerConnection {
     this.state = null;
     this.history = null;
     this.projectFile = null;
+    this.graphic = null;
     this.library = null;
     this.libraryView = null;
   }

@@ -6,9 +6,10 @@
   import LogOut from "@lucide/svelte/icons/log-out";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Settings from "@lucide/svelte/icons/settings";
+  import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
   import { useHost } from "#lib/hostContext.ts";
-  import { resolveStatusLine } from "#lib/settings.ts";
+  import { gimpStatusLine, resolveStatusLine } from "#lib/settings.ts";
   import AppUpdateCard from "../AppUpdateCard.svelte";
   import LinkerAccountRow from "../LinkerAccount.svelte";
 
@@ -43,6 +44,9 @@
 
   const remotePage = $derived(!host().local);
   const status = $derived(app ? resolveStatusLine(app.resolve) : null);
+  // In a graphic project the pill is GIMP's: Resolve has nothing to do with it.
+  const openProject = $derived(app?.projects.find((project) => project.id === app.projectId));
+  const gimpLine = $derived(app?.gimp && openProject && PROJECT_KINDS[openProject.kind].worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
   // A computer that only drives an edit rig: nothing to set up here, so nothing to show.
   const controlOnly = $derived(!app || (!app.resolveHere && app.resolve.state === "setup_needed"));
 
@@ -162,26 +166,36 @@
         <LogOut />
       </button>
     {/if}
-    {#if app && status && !controlOnly}
+    {#snippet pill(line: { tone: string; title: string; detail: string }, program: string, refresh: () => void)}
+      <button
+        type="button"
+        class="group flex min-h-8 w-full cursor-pointer items-start gap-2 rounded-(--control-radius) px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
+        onclick={refresh}
+        title={[machine && `${program} on ${machine}`, line.title, line.detail, "Click to refresh"].filter(Boolean).join("\n")}
+      >
+        <span class="mt-1.5 size-2 shrink-0 rounded-full {line.tone}"></span>
+        <span class="min-w-0 flex-1">
+          {#if machine}
+            <span class="block truncate text-2xs text-muted-foreground">{machine}</span>
+          {/if}
+          <span class="block truncate text-xs font-medium">{line.title}</span>
+          {#if line.detail}
+            <span class="mt-0.5 block text-2xs text-muted-foreground">{line.detail}</span>
+          {/if}
+        </span>
+        <RefreshCw class="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+      </button>
+    {/snippet}
+    {#if app?.gimp && gimpLine}
       <div class="min-w-0 flex-1">
-        <button
-          type="button"
-          class="group flex min-h-8 w-full cursor-pointer items-start gap-2 rounded-(--control-radius) px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
-          onclick={() => send({ type: "refresh_resolve" })}
-          title={[machine && `Resolve on ${machine}`, status.title, status.detail, "Click to refresh"].filter(Boolean).join("\n")}
-        >
-          <span class="mt-1.5 size-2 shrink-0 rounded-full {status.tone}"></span>
-          <span class="min-w-0 flex-1">
-            {#if machine}
-              <span class="block truncate text-2xs text-muted-foreground">{machine}</span>
-            {/if}
-            <span class="block truncate text-xs font-medium">{status.title}</span>
-            {#if status.detail}
-              <span class="mt-0.5 block text-2xs text-muted-foreground">{status.detail}</span>
-            {/if}
-          </span>
-          <RefreshCw class="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-        </button>
+        {@render pill(gimpLine, "GIMP", () => send({ type: "refresh_gimp" }))}
+        {#if app.gimp.state === "not_installed"}
+          <a class="mb-1 ml-6 block text-2xs text-primary hover:underline" href={app.gimp.download} target="_blank" rel="noreferrer">Get GIMP at gimp.org</a>
+        {/if}
+      </div>
+    {:else if app && status && !controlOnly}
+      <div class="min-w-0 flex-1">
+        {@render pill(status, "Resolve", () => send({ type: "refresh_resolve" }))}
         {#if app.resolve.state === "setup_needed"}
           <button
             type="button"

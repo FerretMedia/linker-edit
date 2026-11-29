@@ -1,7 +1,8 @@
 <script lang="ts">
-  // A folder field for a form: shows the folder chosen, by name and path, and opens PathPickerDialog to choose
-  // or change it. Nothing to type, so nothing to mistype.
+  // A folder field for a form, or with accept a file field: shows the path chosen, by name and path, and opens
+  // PathPickerDialog to choose or change it. Nothing to type, so nothing to mistype.
   import { onMount, tick } from "svelte";
+  import FileImage from "@lucide/svelte/icons/file-image";
   import Folder from "@lucide/svelte/icons/folder";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import X from "@lucide/svelte/icons/x";
@@ -15,6 +16,7 @@
     title,
     placeholder = "Choose a folder…",
     clearable = false,
+    accept,
     browse,
   }: {
     value?: string;
@@ -26,6 +28,8 @@
     placeholder?: string;
     /** Shows a button to empty the field, for an optional folder. */
     clearable?: boolean;
+    /** An extension, such as ".xcf": the field takes a file with it instead of a folder. */
+    accept?: string;
     browse: (path: string) => Promise<FolderListing | { error: string }>;
   } = $props();
 
@@ -43,12 +47,16 @@
   <button
     type="button"
     class="group flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-left transition-colors hover:border-primary/60 hover:bg-accent/40 focus-visible:border-primary focus-visible:outline-none"
-    aria-label={path ? `${label}: ${path}. Change` : `${label}: choose a folder`}
+    aria-label={path ? `${label}: ${path}. Change` : `${label}: choose a ${accept ? "file" : "folder"}`}
     aria-haspopup="dialog"
     onclick={() => (open = true)}
   >
     {#if path}
-      <Folder class="size-4 shrink-0 text-primary" />
+      {#if accept}
+        <FileImage class="size-4 shrink-0 text-primary" />
+      {:else}
+        <Folder class="size-4 shrink-0 text-primary" />
+      {/if}
       <span class="flex min-w-0 flex-1 flex-col">
         <span class="truncate text-sm">{name}</span>
         <span class="truncate font-mono text-2xs text-muted-foreground" title={path}>{path}</span>
@@ -73,5 +81,5 @@
 </div>
 
 {#if open && ready}
-  <PathPickerDialog title={dialogTitle} {label} start={path} {browse} onPick={(picked) => (value = picked)} onClose={() => (open = false)} />
+  <PathPickerDialog title={dialogTitle} {label} start={path} {accept} {browse} onPick={(picked) => (value = picked)} onClose={() => (open = false)} />
 {/if}

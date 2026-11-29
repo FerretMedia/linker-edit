@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { briefRequest, isResolveTool, lineDiff, toolLabel } from "./labels.ts";
+import { GRAPHIC_TOOLS } from "../../server/gimp/tools.ts";
+import { briefRequest, GIMP_TOOLS, isGimpTool, isResolveTool, lineDiff, toolLabel } from "./labels.ts";
 
 describe("a change to the brief", () => {
   it("shows new rules against the old, line by line and in order", () => {
@@ -28,6 +29,8 @@ describe("a change to the brief", () => {
     expect(briefRequest("mcp__linker__add_clips", {})).toBeNull();
     // A brief tool isn't a Resolve tool, and keeps its short name.
     expect([isResolveTool("mcp__linker__add_clips"), isResolveTool("mcp__linker__save_brief")]).toEqual([true, false]);
+    expect([isResolveTool("mcp__linker__render"), isGimpTool("mcp__linker__render"), isGimpTool("mcp__linker__render_timeline")]).toEqual([false, true, false]);
+    expect([...GIMP_TOOLS]).toEqual(GRAPHIC_TOOLS.map((tool) => tool.name));
     expect(toolLabel("mcp__linker__study_media", {})).toBe("study_media");
   });
 });

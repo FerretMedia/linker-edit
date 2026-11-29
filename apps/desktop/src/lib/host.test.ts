@@ -45,6 +45,7 @@ describe("host", () => {
     expect(host.url("/media/a.mov")).toBe("https://pc.tail1.ts.net:8443/media/a.mov?t=t%2F1");
     expect(host.url("/preview/p.mp4")).toBe("https://pc.tail1.ts.net:8443/preview/p.mp4?t=t%2F1");
     expect(host.url("/library/f/Tone.wav")).toBe("https://pc.tail1.ts.net:8443/library/f/Tone.wav?t=t%2F1");
+    expect(host.url("/graphic/p/thumb.png?v=1")).toBe("https://pc.tail1.ts.net:8443/graphic/p/thumb.png?v=1&t=t%2F1");
     expect(host.url("/api/timeline?id=1")).toBe("https://pc.tail1.ts.net:8443/api/timeline?id=1&t=t%2F1");
     expect(host.url("/api/linker/sign-in")).toBe("https://pc.tail1.ts.net:8443/api/linker/sign-in");
 
