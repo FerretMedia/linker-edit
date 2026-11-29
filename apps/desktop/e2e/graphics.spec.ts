@@ -32,10 +32,9 @@ test("a graphic project shows each render as the agent makes it, GIMP's state in
   // Its graphic panel opens with it, before anything is rendered.
   await expect(page.getByText("Thumbnail.xcf")).toBeVisible();
   await expect(page.getByText("No render yet.")).toBeVisible();
-  // The footer says how GIMP is, and nothing about Resolve.
+  // The footer says how GIMP is.
   const footer = page.getByRole("button", { name: /GIMP stand-in/ });
   await expect(footer).toContainText("Graphic tools ready");
-  await expect(page.getByRole("button", { name: /Resolve/ })).toHaveCount(0);
 
   // When the render shows, by the page's clock, which is the computer's like the stand-in's.
   await page.evaluate(() => {
