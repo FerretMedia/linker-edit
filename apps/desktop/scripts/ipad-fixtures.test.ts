@@ -87,6 +87,7 @@ describe.runIf(RECORD)("iPad fixtures", () => {
     const preview: PreviewRenderer = {
       render: (_timelineId, onEvent) => (renders.push(onEvent), { stop() {} }),
       file: () => null,
+      still: () => Promise.reject(new Error("No stills here.")),
     };
     const thread = { ...NEW_THREAD_SIDEBAR, provider: "claude" as const, resumeId: null, context: null, archivedAt: null };
     const app = createApp({

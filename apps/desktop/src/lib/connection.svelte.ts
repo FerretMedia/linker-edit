@@ -1,6 +1,7 @@
-import type { AppState, ClientMessage, FolderListing, HistoryEntry, LibrarySort, LibraryView, ResolveLibrary, ServerMessage } from "#shared/protocol.ts";
+import type { AppState, ClientMessage, FolderListing, HistoryEntry, LibrarySort, LibraryView, ResolveLibrary, ServerMessage, SkillImportResult } from "#shared/protocol.ts";
 import { applyServerMessage } from "./appState.ts";
 import type { Host } from "./host.ts";
+import type { SkillImport } from "./skillFiles.ts";
 
 export interface Toast {
   id: number;
@@ -41,6 +42,7 @@ export class ServerConnection {
   #folderRequest = 0;
   #folderReplies = new Map<number, (listing: FolderListing | { error: string }) => void>();
   #sortReplies = new Map<number, (sort: LibrarySort | { error: string }) => void>();
+  #importReplies = new Map<number, (result: SkillImportResult | { error: string }) => void>();
 
   constructor(host: Host, options: { reloads?: boolean } = {}) {
     this.host = host;
@@ -79,6 +81,9 @@ export class ServerConnection {
       } else if (message.type === "library_sorted") {
         this.#sortReplies.get(message.requestId)?.(message.sort);
         this.#sortReplies.delete(message.requestId);
+      } else if (message.type === "skills_imported") {
+        this.#importReplies.get(message.requestId)?.(message.result);
+        this.#importReplies.delete(message.requestId);
       }
       else if (message.type === "refused") this.onRefused?.(message.threadId, message.text);
       else if (message.type === "toast") this.toast(message.text, message.tone);
@@ -140,6 +145,23 @@ export class ServerConnection {
     });
   }
 
+  /** Imports skills into a brand's, sub-brand's or series' (id), or your own (null). */
+  importSkills(id: string | null, from: SkillImport): Promise<SkillImportResult | { error: string }> {
+    if (this.#socket?.readyState !== WebSocket.OPEN) return Promise.resolve({ error: "Not connected to the Linker-Edit server." });
+    if (!("files" in from) && !this.state?.skillsFromGit) return Promise.resolve({ error: `Update Linker-Edit on ${this.state?.computer ?? "that computer"} to import skills from Git.` });
+    const requestId = ++this.#folderRequest;
+    return new Promise((resolve) => {
+      this.#importReplies.set(requestId, resolve);
+      this.send(
+        "files" in from
+          ? { type: "import_skills", requestId, id, files: from.files }
+          : "git" in from
+            ? { type: "import_skills_from_git", requestId, id, url: from.git }
+            : { type: "update_skills_from_git", requestId, id },
+      );
+    });
+  }
+
   toast(text: string, tone: "info" | "error") {
     const id = ++this.#toastId;
     this.toasts = [...this.toasts.filter((toast) => toast.text !== text), { id, text, tone }];
@@ -156,5 +178,7 @@ export class ServerConnection {
     this.#folderReplies.clear();
     for (const reply of this.#sortReplies.values()) reply({ error: LOST });
     this.#sortReplies.clear();
+    for (const reply of this.#importReplies.values()) reply({ error: LOST });
+    this.#importReplies.clear();
   }
 }

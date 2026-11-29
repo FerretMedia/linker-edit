@@ -11,6 +11,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 ## What works today
 
 - **Chat with Claude or Codex** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
+- **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. Brand setup threads keep their tool rows.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
 - **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
@@ -20,7 +21,8 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Your library.** Point Linker-Edit at the folders where you keep music, sound effects, logos and LUTs. The agent looks there first and brings files into the project, and you play, star and tag them on the library page.
 - **Silence cutting.** It finds pauses straight from the audio, quickly and precisely, and builds a tightened timeline from what's left.
 - **Delivery and exchange.** It renders timelines to files with any Resolve preset, format or size, and exports or imports OTIO, EDL, FCPXML and AAF.
-- **Titles, color and selects.** It adds Text+ titles, applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
+- **Titles, color and selects.** It adds animated lower thirds and title cards as Resolve's own Fusion titles, so you change their words, font and colors in the Inspector. It applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
+- **Its two title templates** go in Resolve's own titles folder (`Fusion/Templates/Edit/Titles`) the first time the agent adds a title: `Linker Lower Third` and `Linker Title Card`. Resolve sees them after its next restart, and the agent says when it needs one. Delete the two `.setting` files there to remove them.
 - **Edit history.** Every change to your Resolve project is saved to Git with what was asked and what changed, so you can ask the agent what it did, or to undo it.
 - **Preview in the app.** Watch what the agent made beside the chat: a cut preview of it or any earlier version right away, or a full render with color and effects.
 - **Live Resolve status** in the header: whether Resolve is reachable, and which project and timeline are open.
@@ -139,10 +141,10 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `set_current_timeline`, which only changes which timeline Resolve shows;
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);
-  - `study_media` and `compare_cut`, which only measure and transcribe video files.
+  - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude and Codex alike.
-  - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`.
-  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `set_color`, `detect_scene_cuts`.
+  - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
+  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and with a style renders them into `captions/` in the project's folder first.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
 - **Changes to a brief always ask**, with full access too: new rules for a brand, sub-brand or series (`save_brief`) and a lesson from your feedback (`add_lesson`) steer every later edit, so you accept or decline each. The agent's own notes on an example video (`save_example`) don't ask. See [Teaching it a brand](#teaching-it-a-brand).
@@ -307,7 +309,11 @@ A skill says how one kind of work is done, such as color grading. The agent sees
 - `sound`: choosing music, levels, loudness.
 - `titles-and-captions`: what to put on screen, and where.
 
-A brand, sub-brand or series can have skills of its own: pick it on the Brands page, and use **Add skill**. You can also add your own for every project, as a file. Each is a folder with a `SKILL.md` in the Agent Skills format, plus other `.md` files it names:
+Bring your own skills by dropping them on the **Skills** card, or with **Import**: your own, for every project, in **Settings → Skills**; a brand's, sub-brand's or series' on the Brands page. Drop one `SKILL.md`, a skill's folder, a folder of many skills, or a `.zip` or `.skill` export, such as Claude's. Every `SKILL.md` makes its folder a skill, with its `references/`, `scripts/` and other text files; a loose `.md` file becomes a skill by itself. A skill of the same name is replaced whole. Hidden files, binaries and files over 256 KB are left out, and the app says which and why. One drop can be up to 8 MB.
+
+**Import → From Git…** takes skills from a Git repo: paste a link to it, or to a folder or `SKILL.md` in it, such as `https://github.com/anthropics/skills`. Only folders with a `SKILL.md` come in; the repo's docs and code are left out without a word. A public GitHub repo downloads without Git. Any other host, or a private repo, needs Git installed on the computer Linker-Edit runs on, signed in to that host: Linker-Edit never asks for a password. Each skill keeps the link to where it came from and the commit, in its `SKILL.md` front matter under `metadata`, and shows the repo next to its name. **Update from Git** asks each repo once and replaces the skills whose files changed there; one that is gone from the repo stays until you remove it. Skills only update when you click it, so a skill never changes under you.
+
+Each skill is a folder with a `SKILL.md` in the Agent Skills format, so you can also put one in place by hand:
 
 ```
 ~/LinkerEdit/skills/color-grading/SKILL.md                     for all your projects, with or without a brand
@@ -315,7 +321,14 @@ A brand, sub-brand or series can have skills of its own: pick it on the Brands p
 ~/LinkerEdit/collections/reels/skills/color-grading/           for a series
 ```
 
-Skills of the same name add up. The agent reads all of them, and the most specific one wins where they disagree, so a series' skill only says what is different. The `description` in its front matter tells the agent what work it is for.
+Skills of the same name add up. The agent reads all of them, and the most specific one wins where they disagree, so a series' skill only says what is different. The `description` in its front matter tells the agent what work it is for; an imported skill without one gets its first paragraph, and one that only adds to a skill of its name needs none.
+
+Signed in with Linker, your own skills are on every computer you use, and a brand's are with everyone in its Linker org. Linker-Edit checks with Linker when it starts, when you sign in, right after an import or a removal, and every minute. A sub-brand's and a series' skills stay on the computer they're on, like the sub-brand or series itself. Each Skills card says where its list stands: **Synced with Linker**, **On this computer only**, or what's wrong.
+
+- **Only admins and editors** of a brand's org can add or remove its skills; anyone in it gets them.
+- **A skill Linker can't keep**, such as one over 64 files or 512 KB, or with a file name other than letters, digits, dots, dashes and underscores, stays on this computer, and the card says which and why.
+- **Changed on two computers before they synced**, Linker's copy wins. The other is kept in `~/LinkerEdit/skills-bin/<date>/`.
+- **Offline**, imports and removals happen on this computer, and Linker catches up when it's back.
 
 ## Library
 

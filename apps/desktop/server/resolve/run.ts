@@ -2,11 +2,18 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { shortenText } from "../providers/shorten.ts";
+import { captionLimits, captionsAss } from "../overlay/ass.ts";
+import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "../overlay/captions.ts";
+import { renderOverlay } from "../overlay/render.ts";
+import { captionStyle } from "../overlay/style.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
+import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
 import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
+import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
+import { fusionTitlesDir, installTitleTemplates, titlePlan, titleStyle, type TitleStyleName } from "./titles.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
 
@@ -21,6 +28,10 @@ export interface ToolContext {
   pollMs?: number;
   /** Aborts when the user stops the turn: long jobs such as renders stop with it. */
   signal?: AbortSignal;
+  /** Resolve's folder for Edit page titles, where Linker-Edit's title templates go; this computer's when left out. */
+  titlesDir?: string;
+  /** The app's transcriber, for captions; captions can't be made without it. */
+  transcribe?: (files: string[], language?: string) => Promise<TranscriptResult[]>;
 }
 
 export interface ToolResult {
@@ -33,6 +44,7 @@ type Input = Record<string, unknown>;
 type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
+const CAPTIONS_BIN = "Linker - Captions";
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
 
@@ -44,10 +56,162 @@ const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() ||
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? findFfmpeg)();
 
+/** What get_timeline returns, as far as captions read it. */
+interface TimelineRead {
+  id: string;
+  name: string;
+  frame_rate: unknown;
+  width: unknown;
+  height: unknown;
+  start_frame: number;
+  audio: { items: (TimelineClip & { media: string | null; enabled?: boolean })[] }[];
+  media: Record<string, { path: string; fps: unknown }>;
+}
+
+/** A subtitle on a timeline's subtitle track, as subtitles.py reads it: timeline frames, and the text in Resolve. */
+interface SubtitleItem {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface SubtitlesRead {
+  timeline: string;
+  track: number | null;
+  subtitles: SubtitleItem[];
+  job: { JobStatus?: string; Error?: string };
+  refused?: string;
+}
+
+/** The timeline's subtitles in Resolve, the captions' text of record, or why there are none. */
+type TextOfRecord = (SubtitlesRead & { track: number; kept: boolean; uncorrected: number }) | { missing: string };
+
+// Whisper's language codes, and Resolve's names for the same languages (AUTO_CAPTION_<name>).
+const RESOLVE_LANGUAGES = new Map(
+  [
+    ...`af AFRIKAANS ar ARABIC hy ARMENIAN az AZERBAIJANI be BELARUSIAN bs BOSNIAN bg BULGARIAN yue CANTONESE ca CATALAN
+    hr CROATIAN cs CZECH da DANISH nl DUTCH en ENGLISH et ESTONIAN fi FINNISH fr FRENCH gl GALICIAN de GERMAN el GREEK
+    he HEBREW hi HINDI hu HUNGARIAN is ICELANDIC id INDONESIAN it ITALIAN ja JAPANESE kn KANNADA kk KAZAKH ko KOREAN
+    lv LATVIAN lt LITHUANIAN mk MACEDONIAN ms MALAY zh MANDARIN_SIMPLIFIED mi MAORI mr MARATHI my MYANMAR ne NEPALI
+    no NORWEGIAN nn NORWEGIAN fa PERSIAN pl POLISH pt PORTUGUESE ro ROMANIAN ru RUSSIAN sr SERBIAN sk SLOVAK
+    sl SLOVENIAN es SPANISH sw SWAHILI sv SWEDISH tl TAGALOG ta TAMIL th THAI tr TURKISH uk UKRAINIAN ur URDU
+    vi VIETNAMESE cy WELSH`.matchAll(/(\S+)\s+(\S+)/g),
+  ].map(([, code, name]) => [code!, `AUTO_CAPTION_${name}`]),
+);
+
+const languageSetting = (code: string | undefined): Record<string, string> => {
+  const name = code && RESOLVE_LANGUAGES.get(code.trim().toLowerCase());
+  return name ? { SUBTITLE_LANGUAGE: name } : {};
+};
+
+/**
+ * The timeline's own Resolve subtitles: those already on it, with the user's edits, or new ones Resolve makes from its
+ * audio. Corrections are made on the subtitle track itself, so it stays the text of record.
+ */
+async function textOfRecord(
+  connection: ResolveConnection,
+  args: { timeline: unknown; settings: Record<string, string | number>; enabled?: boolean },
+  fixes: Record<string, string>,
+  context: ToolContext,
+): Promise<TextOfRecord> {
+  let read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, make: true }, 30);
+  const kept = read.subtitles.length > 0;
+  // Resolve makes them in the background; a stopped turn only stops waiting for them.
+  const deadline = Date.now() + 30 * 60_000;
+  const running = () => /^(Initializing|Analyzing|Cancelling)$/.test(read.job.JobStatus ?? "");
+  while (read.subtitles.length === 0 && running() && Date.now() < deadline) {
+    if (context.signal?.aborted) throw new Error("Stopped by the user while Resolve was still making subtitles.");
+    await sleep(context.pollMs ?? 2000);
+    read = await connection.runScript<SubtitlesRead>("subtitles", args, 30);
+  }
+  if (read.subtitles.length === 0 || read.track === null) {
+    const why = read.refused ?? read.job.Error ?? (running() ? "Resolve was still making subtitles after 30 minutes." : "Resolve found no speech to subtitle.");
+    return { missing: why };
+  }
+  const track = read.track;
+  const fixed = (item: SubtitleItem) => correctText(item.text, fixes);
+  const renames = Object.fromEntries(read.subtitles.filter((item) => fixed(item) !== item.text).map((item) => [item.id, fixed(item)]));
+  if (Object.keys(renames).length) read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, renames }, 30);
+  // Subtitles that kept the old spelling: Resolve didn't take the correction.
+  return { ...read, track, kept, uncorrected: read.subtitles.filter((item) => fixed(item) !== item.text).length };
+}
+
+/** add_captions' corrections: heard → written, one word each. */
+function corrections(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  const entries = value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : null;
+  if (!entries || entries.some(([heard, written]) => typeof written !== "string" || /\s/.test(heard.trim()))) {
+    throw new Error('corrections maps a word as heard to how it is written, one word each: {"farret": "Ferret"}.');
+  }
+  return Object.fromEntries(entries.map(([heard, written]) => [heard.trim(), (written as string).trim()]));
+}
+
 function existingFile(file: string, base: string): string {
   const full = path.resolve(base, file);
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`There is no file ${file} on this computer.`);
   return full;
+}
+
+/** reframe's clips: where the agent saw each one's subject. */
+function subjectsOf(value: unknown): Map<string, Point> {
+  const subjects = new Map<string, Point>();
+  for (const clip of Array.isArray(value) ? (value as Record<string, unknown>[]) : []) {
+    const point = { x: clip?.x, y: clip?.y ?? 0.5 };
+    const fraction = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
+    if (typeof clip?.id !== "string" || !fraction(point.x) || !fraction(point.y)) {
+      throw new Error("Each of clips is {id, x, y}: x and y are fractions of the picture from its top left, 0 to 1.");
+    }
+    subjects.set(clip.id, point as Point);
+  }
+  return subjects;
+}
+
+/** Timeline frames as Resolve renders them, made small for the agent to see. */
+async function timelineStills(connection: ResolveConnection, context: ToolContext, timeline: unknown, frames: number[]) {
+  const dir = framesDir(context.framesRoot ?? path.join(os.tmpdir(), "linker-edit-frames"));
+  const stills = await connection.runScript<{ timeline: string; stills: { frame: number; file: string; ok: boolean }[] }>(
+    "timeline_stills",
+    { timeline, frames, dir: dir.replaceAll("\\", "/") },
+    60,
+  );
+  let ffmpeg: string | null = null;
+  try {
+    ffmpeg = ffmpegOf(context);
+  } catch {
+    // Without ffmpeg the agent gets Resolve's full-size stills.
+  }
+  const shown = [];
+  for (const still of stills.stills) {
+    const exported = still.ok && fs.existsSync(still.file);
+    shown.push({ frame: still.frame, ok: exported, file: exported ? await shrinkImage(ffmpeg, still.file) : null });
+  }
+  return { timeline: stills.timeline, frames: shown };
+}
+
+/** Runs Resolve's Smart Reframe on one clip and waits for it: "done", "unavailable" in this Resolve, or what went wrong. */
+async function smartReframe(connection: ResolveConnection, timeline: string, item: string, context: ToolContext): Promise<string> {
+  type Status = { JobStatus?: string; Error?: string };
+  if (context.signal?.aborted) throw new Error("Stopped by the user while Resolve's Smart Reframe was running.");
+  let started: { ok: boolean | null; status: Status } | null = null;
+  try {
+    started = await connection.runScript("smart_reframe_start", { timeline, item_id: item }, 60);
+  } catch (error) {
+    // Resolve may still be analysing when the script runs out of time; the status below says.
+    if (!(error instanceof ResolveError && error.kind === "timeout")) throw error;
+  }
+  if (started?.ok === null) return "unavailable";
+  if (started?.ok === false) return "Resolve couldn't reframe this clip";
+  const deadline = Date.now() + 10 * 60_000;
+  let status: Status = started?.status ?? {};
+  for (;;) {
+    if (!/^(Initializing|Analyzing)$/.test(status.JobStatus ?? "Analyzing")) break;
+    if (context.signal?.aborted) throw new Error("Stopped by the user while Resolve's Smart Reframe was running.");
+    if (Date.now() > deadline) return "still running after 10 minutes";
+    await sleep(context.pollMs ?? 2000);
+    status = await connection.runScript<Status>("smart_reframe_status", {}, 10);
+  }
+  return /^(Complete|Inactive)$/.test(status.JobStatus ?? "") ? "done" : (status.Error ?? `it ended ${status.JobStatus}`);
 }
 
 /** Tools that do part or all of their work in Node, around Resolve's scripts. */
@@ -156,12 +320,172 @@ const HANDLERS: Record<string, Handler> = {
     };
   },
 
+  async add_animated_title(connection, input, context) {
+    const words = text(input.text);
+    if (!words) throw new Error("Pass the title's text.");
+    const styleName = text(input.style) ?? "lower_third";
+    const style = titleStyle(styleName, input.overrides);
+    const animation = text(input.animation) ?? "slide";
+    const start = num(input.frame);
+    if (start === undefined || !Number.isInteger(start)) throw new Error("Pass frame: the timeline frame the title starts at.");
+    const duration = num(input.duration);
+    if (duration !== undefined && !(Number.isInteger(duration) && duration > 0)) throw new Error("duration is a whole number of frames.");
+    // The timeline's size and frame rate, and a refusal before anything is installed or added.
+    type Read = { id: string; name: string; width: unknown; height: unknown; frame_rate: unknown; start_frame: number };
+    const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", from_frame: start, to_frame: start }, 30);
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
+    if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+    if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
+    const plan = titlePlan({ text: words, subtitle: text(input.subtitle) }, styleName as TitleStyleName, style, animation, frame, duration);
+
+    const dir = context.titlesDir ?? fusionTitlesDir();
+    const written = installTitleTemplates(dir);
+    const { inserted, ...placed } = await connection.runScript<{ inserted: boolean } & Record<string, unknown>>(
+      "animated_title",
+      { timeline: read.id, template: plan.template, start, frames: plan.frames, track_name: "Titles", inputs: plan.inputs, splines: plan.splines },
+      60,
+    );
+    if (!inserted) {
+      throw new Error(
+        `Resolve doesn't know the title "${plan.template}" yet: it reads its titles folder (${dir}) when it starts${written.length ? ", and Linker-Edit has just put its titles there" : ""}. Ask the user to save their work and restart Resolve, then add the title again.`,
+      );
+    }
+    const check = [plan.still.from, Math.floor(plan.frames / 2), plan.still.to - 1].map((offset) => start + offset);
+    return {
+      ...placed,
+      template: plan.template,
+      style: styleName,
+      animation,
+      lines: plan.lines,
+      check: `Look with view_frames at ${check.join(", ")}: in place after the way in, the middle, and the last frame before the way out.`,
+    };
+  },
+
   async import_media(connection, input) {
     const paths = strings(input.paths);
     if (paths.length === 0) throw new Error("Pass the files to import in paths.");
     const bad = paths.filter((file) => !path.isAbsolute(file) || !fs.existsSync(file));
     if (bad.length) throw new Error(`These aren't files on this computer: ${bad.join(", ")}. Pass absolute paths.`);
     return connection.runScript("tool_import_media", input, 60);
+  },
+
+  async add_captions(connection, input, context) {
+    const fixes = corrections(input.corrections);
+    const from = num(input.from_frame) ?? Number.NEGATIVE_INFINITY;
+    const to = num(input.to_frame) ?? Number.POSITIVE_INFINITY;
+    const inRange = (at: number) => at >= from && at <= to;
+
+    // No look asked for: Resolve's own subtitles are the captions.
+    if (input.style === undefined && input.overrides === undefined) {
+      const record = await textOfRecord(connection, { timeline: input.timeline, settings: languageSetting(text(input.language)), enabled: true }, fixes, context);
+      if ("missing" in record) throw new Error(`${record.missing} Making subtitles from speech needs DaVinci Resolve Studio's AI features.`);
+      return {
+        timeline: record.timeline,
+        subtitle_track: record.track,
+        subtitles: record.kept ? "kept: they were on the timeline already, with any edits the user made" : "made from the audio by Resolve",
+        ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections.` } : {}),
+        tell_user: `The captions are Resolve's own subtitles on subtitle track ${record.track}: they can edit the text there. For animated captions they can drag one of Resolve's animated subtitle styles, such as Word Highlight, from the Effects library onto the subtitle track's header. No script can do that for them.`,
+        captions: record.subtitles.filter((item) => inRange(item.start)).map((item) => `${item.start}-${item.end}: ${item.text.replace(/\s*\n\s*/g, " / ")}`),
+      };
+    }
+
+    const styleName = text(input.style) ?? "clean";
+    const style = captionStyle(styleName, input.overrides);
+    if (!context.transcribe) throw new Error("Transcription is off here, so styled captions can't follow the words. Leave out style and overrides for Resolve's own subtitles.");
+    const track = num(input.track) ?? 1;
+    const read = await connection.runScript<TimelineRead>(
+      "tool_get_timeline",
+      { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
+      30,
+    );
+    // place_overlay refuses it too; this saves transcribing and rendering first.
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
+    if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+    const clips = (read.audio[0]?.items ?? []).filter((clip) => clip.media && read.media[clip.media]?.path && clip.enabled !== false);
+    if (clips.length === 0) throw new Error(`Audio track ${track} of "${read.name}" has no clips with media there. Pass track: the audio track with the speech.`);
+
+    const files = [...new Set(clips.map((clip) => read.media[clip.media!]!.path))];
+    const results = await context.transcribe(files, text(input.language));
+    const failed = results.flatMap((result) => ("error" in result ? [`${result.file}: ${result.error}`] : []));
+    const timeline = { start_frame: read.start_frame, fps: frame.fps };
+    const speech = clips.flatMap((clip) => {
+      const media = read.media[clip.media!]!;
+      const result = results[files.indexOf(media.path)];
+      if (!result || "error" in result) return [];
+      const part = clipSpeech(clip, result.transcript.segments.flatMap((segment) => segment.words), Number.parseFloat(String(media.fps)) || frame.fps, timeline);
+      return [{ ...part, words: part.words.map((word) => ({ ...word, text: correctText(word.text, fixes) })) }];
+    });
+    const limits = captionLimits(style, frame);
+    const heardLanguage = results.flatMap((result) => ("error" in result ? [] : [result.transcript.language]))[0];
+    const record = await textOfRecord(
+      connection,
+      {
+        timeline: read.id,
+        settings: {
+          ...languageSetting(text(input.language) ?? heardLanguage),
+          SUBTITLE_CHARS_PER_LINE: Math.min(60, limits.chars),
+          SUBTITLE_LINE_BREAK: style.lines > 1 ? "AUTO_CAPTION_LINE_DOUBLE" : "AUTO_CAPTION_LINE_SINGLE",
+        },
+      },
+      fixes,
+      context,
+    );
+    const seconds = (at: number) => (at - read.start_frame) / frame.fps;
+    // Without Resolve's subtitles, the captions come from the transcript alone.
+    const captions =
+      "missing" in record
+        ? groupCaptions(
+            speech.map((part) => ({ ...part, words: part.words.filter((word) => inRange(read.start_frame + word.start * frame.fps)) })),
+            limits,
+          )
+        : subtitleCaptions(
+            record.subtitles.filter((item) => inRange(item.start)).map((item) => ({ start: seconds(item.start), end: seconds(item.end), text: correctText(item.text, fixes) })),
+            speech,
+            limits,
+          );
+    if (captions.length === 0) {
+      throw new Error(`There is no speech on audio track ${track} of "${read.name}" there.${failed.length ? ` Not transcribed: ${failed.join("; ")}` : ""}`);
+    }
+
+    const ass = captionsAss(captions, style, frame);
+    const name = `${safeName(read.name.replace(/^AI - /, ""))} captions`;
+    const overlay = await renderOverlay(ffmpegOf(context), ass.ass, { ...frame, frames: ass.frames }, path.join(context.dir, "captions"), name, context.signal);
+    const placed = await connection.runScript<Record<string, unknown>>(
+      "place_overlay",
+      {
+        timeline: read.id,
+        file: overlay.file,
+        bin: CAPTIONS_BIN,
+        start: read.start_frame + ass.from,
+        track_name: "Captions",
+        subtitle_track: "missing" in record ? null : record.track,
+      },
+      60,
+    );
+    const frameOf = (seconds: number) => read.start_frame + Math.round(seconds * frame.fps);
+    return {
+      ...placed,
+      style: styleName,
+      file: overlay.file,
+      ...("missing" in record
+        ? { subtitles: `none: ${record.missing} These captions come from Linker-Edit's transcript, so there is no text to edit in Resolve.` }
+        : {
+            subtitle_track: record.track,
+            subtitles: `${record.kept ? "kept, with any edits the user made" : "made from the audio by Resolve"}. They hold the captions' text and are turned off so the captions don't show twice. When the user edits them, take the caption clip off with remove_clips and call add_captions again with the same style.`,
+            ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections. The captions have them.` } : {}),
+          }),
+      ...(overlay.fonts.length ? { fonts: overlay.fonts } : {}),
+      ...(overlay.missingGlyphs ? { note: "Some characters were in no font, so they are missing from the captions." } : {}),
+      ...(failed.length ? { not_transcribed: failed } : {}),
+      check: "Look with view_frames at a few word times. Check names and numbers below: fix them with corrections.",
+      captions: captions.map((caption) => `${frameOf(caption.start)}-${frameOf(caption.end)}: ${caption.lines.map((line) => line.map((word) => word.text).join(" ")).join(" / ")}`),
+    };
   },
 
   async find_silences(_connection, input, context) {
@@ -199,31 +523,84 @@ const HANDLERS: Record<string, Handler> = {
     }
     const frames = numbers(input.frames).slice(0, MAX_FRAMES);
     if (frames.length === 0) throw new Error("Pass timeline frames, or a file with seconds.");
-    const dir = framesDir(root);
-    const stills = await connection.runScript<{ timeline: string; stills: { frame: number; file: string; ok: boolean }[] }>(
-      "timeline_stills",
-      { timeline: input.timeline, frames, dir: dir.replaceAll("\\", "/") },
-      60,
-    );
-    let ffmpeg: string | null = null;
-    try {
-      ffmpeg = ffmpegOf(context);
-    } catch {
-      // Without ffmpeg the agent gets Resolve's full-size stills.
+    const stills = await timelineStills(connection, context, input.timeline, frames);
+    const missing = stills.frames.some((still) => !still.ok);
+    return {
+      result: { ...stills, ...(missing ? { note: "Resolve exported no still for some frames: outside the timeline, or Resolve is busy." } : {}) },
+      images: stills.frames.flatMap((still) => (still.file ? [still.file] : [])),
+    };
+  },
+
+  async reframe(connection, input, context) {
+    const shape = text(input.shape) ?? "vertical";
+    if (!Object.hasOwn(SHAPES, shape)) throw new Error('shape is "vertical" or "square".');
+    const subjects = subjectsOf(input.clips);
+    type Clip = { id: string; source_id: string; name: string; track: number; start: number; end: number; resolution: unknown };
+    const target = await connection.runScript<{
+      id: string;
+      name: string;
+      width: unknown;
+      height: unknown;
+      sizing: unknown;
+      in_place: boolean;
+      copied_from?: TimelineRef;
+      clips: Clip[];
+    }>("reframe_prepare", { timeline: input.timeline, name: text(input.name), shape, ...SHAPES[shape as Shape], by_hand: subjects.size > 0 }, 60);
+    const frame = { width: Number(target.width), height: Number(target.height) };
+    const sizing = inputSizing(target.sizing);
+    // Reframing a vertical timeline again changes only the clips named, so the others keep what Smart Reframe did.
+    const named = target.in_place && subjects.size > 0 ? target.clips.filter((clip) => subjects.has(clip.source_id)) : target.clips;
+    const unknown = [...subjects.keys()].filter((id) => !target.clips.some((clip) => clip.source_id === id));
+    const framed = named.flatMap((clip) => {
+      const source = parseResolution(clip.resolution);
+      const subject = subjects.get(clip.source_id);
+      return source ? [{ clip, source, subject, properties: frameClip(source, frame, sizing, subject ?? MIDDLE) }] : [];
+    });
+    const keptAsIs = named.filter((clip) => !parseResolution(clip.resolution)).map((clip) => `${clip.name} (video track ${clip.track} at frame ${clip.start})`);
+    const refused = framed.length
+      ? (await connection.runScript<{ refused: string[] }>("reframe_apply", { timeline: target.id, clips: framed.map(({ clip, properties }) => ({ id: clip.id, properties })) }, 60)).refused
+      : [];
+
+    let smart = input.smart_reframe !== false;
+    const clips = [];
+    for (const { clip, source, subject, properties } of framed) {
+      let placed = subject ? "subject" : "middle";
+      let error: string | undefined;
+      if (!subject && smart) {
+        const outcome = await smartReframe(connection, target.id, clip.id, context);
+        if (outcome === "done") placed = "smart reframe";
+        else if (outcome === "unavailable") smart = false;
+        else error = `Smart Reframe: ${outcome}`;
+      }
+      // Smart Reframe moves the picture itself, over the clip: only the zoom is ours.
+      const set = placed === "smart reframe" ? { ZoomX: properties.ZoomX, ZoomY: properties.ZoomY } : properties;
+      clips.push({ id: clip.id, name: clip.name, start: clip.start, end: clip.end, source: `${source.width}x${source.height}`, properties: set, placed, ...(error ? { error } : {}) });
     }
-    const shown = [];
-    for (const still of stills.stills) {
-      const exported = still.ok && fs.existsSync(still.file);
-      shown.push({ frame: still.frame, ok: exported, file: exported ? await shrinkImage(ffmpeg, still.file) : null });
-    }
-    const missing = shown.some((still) => !still.ok);
+
+    const middles = clips.slice(0, MAX_FRAMES).map((clip) => clip.start + Math.floor((clip.end - clip.start) / 2));
+    const stills = middles.length ? await timelineStills(connection, context, target.id, middles) : null;
+    const soft = framed.filter(({ source }) => enlargement(source, frame) > 1).map(({ clip }) => clip.id);
+    const notes = [
+      clips.length > MAX_FRAMES ? `The images show the middle frame of the first ${MAX_FRAMES} clips; view_frames shows the rest.` : "The images show each clip's middle frame, in order.",
+      ...(soft.length ? [`Enlarged past their own size, so soft: ${soft.join(", ")}.`] : []),
+      ...(input.smart_reframe !== false && !smart ? ["This Resolve has no Smart Reframe: clips without a subject are centred."] : []),
+    ];
     return {
       result: {
-        timeline: stills.timeline,
-        frames: shown,
-        ...(missing ? { note: "Resolve exported no still for some frames: outside the timeline, or Resolve is busy." } : {}),
+        timeline: target.name,
+        id: target.id,
+        ...(target.copied_from ? { copied_from: target.copied_from } : {}),
+        width: frame.width,
+        height: frame.height,
+        sizing,
+        clips,
+        frames: stills?.frames.map(({ frame, ok }) => ({ frame, ok })) ?? [],
+        ...(keptAsIs.length ? { kept_as_is: keptAsIs } : {}),
+        ...(unknown.length ? { unknown_clips: unknown } : {}),
+        ...(refused.length ? { refused } : {}),
+        note: notes.join(" "),
       },
-      images: shown.flatMap((still) => (still.file ? [still.file] : [])),
+      images: stills?.frames.flatMap((still) => (still.file ? [still.file] : [])) ?? [],
     };
   },
 

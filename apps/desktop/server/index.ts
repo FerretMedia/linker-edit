@@ -15,6 +15,7 @@ import { fileLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";
 import { ffmpegProbe } from "./library/scan.ts";
 import { createLinker } from "./linker.ts";
+import { createLinkerSkills } from "./skills/linkerSkills.ts";
 import { prepareCloudflared } from "./connect/cloudflared.ts";
 import { createConnect } from "./connect/connect.ts";
 import { createSessions } from "./connect/sessions.ts";
@@ -95,10 +96,12 @@ const app = createApp({
   store: fileProjectStore({ root: config.projectsDir, legacyDir: config.workspaceDir }),
   // Workspaces and series live next to the config: ~/LinkerEdit/collections.json and collections/.
   collections: fileCollectionStore({ root: path.dirname(config.configFile) }),
-  skills: [
-    { label: "Linker-Edit", dir: path.join(APP_ROOT, "skills") },
-    { label: "Your own", dir: path.join(path.dirname(config.configFile), "skills") },
-  ],
+  skills: [{ label: "Linker-Edit", dir: path.join(APP_ROOT, "skills") }],
+  ownSkills: path.join(path.dirname(config.configFile), "skills"),
+  linkerSkills: {
+    api: createLinkerSkills({ appUrl: config.linker.appUrl, accessToken: linker.accessToken }),
+    bin: path.join(path.dirname(config.configFile), "skills-bin"),
+  },
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
   createSession: (provider, approvalMode, dir, resumeId, rules) => {
     const projectConfig = { ...config, workspaceDir: dir };
@@ -111,9 +114,10 @@ const app = createApp({
   createHistory: replay
     ? undefined
     : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
-  preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve }),
+  preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve, ffmpeg: findFfmpeg }),
   resolveProjects: createResolveProjects(resolve),
-  resolveTools: (tool, input, dir, signal) => runResolveTool(resolve, tool, input, { dir, signal }),
+  resolveTools: (tool, input, dir, signal) =>
+    runResolveTool(resolve, tool, input, { dir, signal, transcribe: (files, language) => transcriber.transcribe(files, language) }),
   // A replayed turn never touches Resolve, so there is nothing to back up.
   backupProject: replay ? undefined : (dir) => backupProject(resolve, dir),
   applyTimeline: (dir, timelineId) => applyTimeline(resolve, dir, timelineId),
