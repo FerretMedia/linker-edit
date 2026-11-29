@@ -201,6 +201,21 @@ describe("Drive sync", () => {
     expect(fs.readFileSync(path.join(b.dir, "clip.mov")).equals(bytes)).toBe(true);
   });
 
+  it("leaves a file on Drive whose name Windows refuses, on Windows, and says so instead of failing", async () => {
+    google.drive.add({ name: "clip.mov", parent: folderId, content: Buffer.from("footage") });
+    google.drive.add({ name: "take 2?.mov", parent: folderId, content: Buffer.from("named on a Mac") });
+    google.drive.add({ name: "notes\\draft.txt", parent: folderId, content: Buffer.from("named on a Mac too") });
+    const rig = computer("rig");
+    const sync = () => syncProject({ drive: client(), dir: rig.dir, folderId, computer: "rig", platform: "win32" });
+
+    for (const result of [await sync(), await sync()]) {
+      expect(result.failures).toEqual([]);
+      expect([...result.unfit].sort()).toEqual(["notes\\draft.txt", "take 2?.mov"]);
+    }
+    expect(Object.keys(files(rig.dir))).toEqual(["clip.mov"]);
+    expect(onDrive()).toEqual(["clip.mov", "notes\\draft.txt", "take 2?.mov"]);
+  });
+
   it("stops, deleting nothing, when the project's folder is in Drive's bin", async () => {
     const a = computer("A");
     a.write("clip.mov", "bytes");
