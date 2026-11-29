@@ -1,0 +1,99 @@
+// Claude Code and Codex asked about themselves without a prompt, as T3 Code asks them (apps/server/src/provider/
+// ClaudeProvider.ts and CodexProvider.ts; MIT, see NOTICE), so asking costs no tokens. Usage limits are read this way.
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import * as readline from "node:readline";
+import { fileURLToPath } from "node:url";
+import type { Query } from "@anthropic-ai/claude-agent-sdk";
+
+export const CLI_TIMEOUT_MS = 20_000;
+
+/** Rejects after ms, so a CLI that never answers can't hold up what waits on it. */
+function deadline(ms: number, what: string): { promise: Promise<never>; clear: () => void } {
+  let timer: NodeJS.Timeout | undefined;
+  const promise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} didn't answer in ${ms / 1000} seconds.`)), ms);
+  });
+  return { promise, clear: () => clearTimeout(timer) };
+}
+
+/** Starts Claude Code with a prompt that never comes, hands it to use, and stops it. */
+export async function withClaude<T>(cwd: string, use: (query: Query) => Promise<T>, timeoutMs = CLI_TIMEOUT_MS): Promise<T> {
+  const { query } = await import("@anthropic-ai/claude-agent-sdk");
+  const abortController = new AbortController();
+  const timeout = deadline(timeoutMs, "Claude Code");
+  try {
+    const q = query({
+      prompt: (async function* () {
+        await new Promise((resolve) => abortController.signal.addEventListener("abort", resolve, { once: true }));
+      })(),
+      options: {
+        cwd,
+        abortController,
+        persistSession: false,
+        settings: { disableAllHooks: true },
+        allowedTools: [],
+        mcpServers: {},
+        strictMcpConfig: true,
+        env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0", CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1" },
+        stderr: () => {},
+      },
+    });
+    return await Promise.race([use(q), timeout.promise]);
+  } finally {
+    timeout.clear();
+    abortController.abort();
+  }
+}
+
+/** The Codex CLI that @openai/codex-sdk runs, started through its Node launcher so every platform finds its binary. */
+function codexLauncher(): string {
+  return createRequire(fileURLToPath(import.meta.resolve("@openai/codex-sdk"))).resolve("@openai/codex/bin/codex.js");
+}
+
+export type CodexRequest = (method: string, params: unknown) => Promise<unknown>;
+
+/** Starts `codex app-server`, initializes it over its line-delimited JSON-RPC, hands its requests to use, and stops it. */
+export async function withCodexAppServer<T>(version: string, use: (request: CodexRequest) => Promise<T>, timeoutMs = CLI_TIMEOUT_MS): Promise<T> {
+  const child = spawn(process.execPath, [codexLauncher(), "app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  let nextId = 0;
+  const failAll = (error: Error) => {
+    for (const { reject } of pending.values()) reject(error);
+    pending.clear();
+  };
+  child.on("error", failAll);
+  child.on("exit", () => failAll(new Error("Codex stopped before it answered.")));
+  readline.createInterface({ input: child.stdout }).on("line", (line) => {
+    let message: { id?: unknown; result?: unknown; error?: { message?: string } };
+    try {
+      message = JSON.parse(line) as typeof message;
+    } catch {
+      return;
+    }
+    const waiting = typeof message.id === "number" ? pending.get(message.id) : undefined;
+    if (!waiting) return;
+    pending.delete(message.id as number);
+    if (message.error) waiting.reject(new Error(message.error.message ?? "Codex refused the request."));
+    else waiting.resolve(message.result);
+  });
+  const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
+  const request: CodexRequest = (method, params) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = ++nextId;
+      pending.set(id, { resolve, reject });
+      send({ id, method, params });
+    });
+  const timeout = deadline(timeoutMs, "Codex");
+  try {
+    const run = async () => {
+      await request("initialize", { clientInfo: { name: "linker-edit", title: "Linker-Edit", version }, capabilities: { experimentalApi: true } });
+      send({ method: "initialized" });
+      return use(request);
+    };
+    return await Promise.race([run(), timeout.promise]);
+  } finally {
+    timeout.clear();
+    child.kill();
+  }
+}
