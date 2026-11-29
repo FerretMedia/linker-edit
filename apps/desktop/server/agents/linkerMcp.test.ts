@@ -6,13 +6,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
+import { GRAPHIC_TOOLS } from "../gimp/tools.ts";
 import { RESOLVE_TOOLS } from "../resolve/tools.ts";
 
 const SERVER = path.join(import.meta.dirname, "linkerMcp.ts");
 
 /** The "linker" MCP server in front of a stand-in Linker-Edit server that answers every call with reply. */
-async function linker(reply: (route: string, body: { tool?: string; input?: unknown }) => object) {
-  const seen: { route: string; auth: string | undefined; body: { tool?: string; input?: unknown } }[] = [];
+async function linker(reply: (route: string, body: { tool?: string; input?: unknown }) => object, env: Record<string, string> = {}) {
+  const seen: { route: string; auth: string | undefined; body: { tool?: string; input?: unknown; thread?: string } }[] = [];
   const api = http.createServer((req, res) => {
     let text = "";
     req.on("data", (chunk) => (text += chunk));
@@ -25,7 +26,7 @@ async function linker(reply: (route: string, body: { tool?: string; input?: unkn
   await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
   const port = (api.address() as AddressInfo).port;
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, LINKER_EDIT_API: `http://127.0.0.1:${port}`, LINKER_EDIT_TOKEN: "t0ken" },
+    env: { ...process.env, LINKER_EDIT_API: `http://127.0.0.1:${port}`, LINKER_EDIT_TOKEN: "t0ken", ...env },
     stdio: ["pipe", "pipe", "inherit"],
   });
   const answers = new Map<number, (message: { result: Record<string, unknown> }) => void>();
@@ -61,6 +62,42 @@ describe("linker MCP server", () => {
       const deferred = (tools as { name: string; _meta?: Record<string, unknown> }[]).filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === false);
       expect(deferred.map((tool) => tool.name)).toContain("set_color");
       expect(deferred.map((tool) => tool.name)).not.toContain("add_clips");
+    } finally {
+      close();
+    }
+  });
+
+  it("lists a graphic project's GIMP tools and no Resolve tools, and a video project's no GIMP tools", async () => {
+    const names = async (kind: string) => {
+      const { request, close } = await linker(() => ({}), { LINKER_EDIT_PROJECT_KIND: kind });
+      try {
+        return ((await request("tools/list")) as { tools: { name: string }[] }).tools.map((tool) => tool.name);
+      } finally {
+        close();
+      }
+    };
+    const gimpTools = GRAPHIC_TOOLS.map((tool) => tool.name);
+    const resolveTools = [...RESOLVE_TOOLS.map((tool) => tool.name), "transcribe", "library_import"];
+    const graphic = await names("graphic");
+    const video = await names("video");
+    expect(graphic).toEqual(gimpTools);
+    expect(resolveTools.filter((name) => graphic.includes(name))).toEqual([]);
+    expect(video).toEqual(expect.arrayContaining(resolveTools));
+    expect(gimpTools.filter((name) => video.includes(name))).toEqual([]);
+  });
+
+  it("sends a graphic project's calls with its thread, and refuses a Resolve tool there without asking the server", async () => {
+    const { request, seen, close } = await linker(() => ({ text: '{"file":"renders/thumb.png"}', isError: false }), {
+      LINKER_EDIT_PROJECT_KIND: "graphic",
+      LINKER_EDIT_THREAD: "thread-7",
+    });
+    try {
+      expect(await request("tools/call", { name: "render", arguments: { name: "thumb" } })).toEqual({
+        content: [{ type: "text", text: '{"file":"renders/thumb.png"}' }],
+        isError: false,
+      });
+      expect(await request("tools/call", { name: "add_clips", arguments: {} })).toEqual({ content: [{ type: "text", text: "Unknown tool add_clips." }], isError: true });
+      expect(seen).toEqual([{ route: "/api/graphic-tool", auth: "Bearer t0ken", body: { tool: "render", input: { name: "thumb" }, thread: "thread-7" } }]);
     } finally {
       close();
     }

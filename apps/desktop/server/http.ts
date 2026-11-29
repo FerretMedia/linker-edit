@@ -156,14 +156,12 @@ async function transcribe(app: App, { files, language }: Record<string, unknown>
   return { text: await app.transcribe(files, typeof language === "string" ? language : undefined) };
 }
 
-async function resolveTool(app: App, { tool, input }: Record<string, unknown>) {
-  if (typeof tool !== "string") throw new Error("tool must be a tool name.");
-  return app.resolveTool(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
-}
+type ToolRoute = (tool: string, input: Record<string, unknown>, thread?: unknown) => Promise<unknown>;
 
-async function libraryTool(app: App, { tool, input }: Record<string, unknown>) {
+/** An agent's tool call: the tool, its input, and the thread its MCP server says it works for. */
+async function toolCall(run: ToolRoute, { tool, input, thread }: Record<string, unknown>) {
   if (typeof tool !== "string") throw new Error("tool must be a tool name.");
-  return app.libraryTool(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
+  return run(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {}, thread);
 }
 
 export interface RemoteRoutes {
@@ -510,20 +508,16 @@ export function createServer(
       handleAgentCall(apiToken, req, res, (body) => transcribe(app, body));
       return;
     }
-    if (urlPath === "/api/resolve-tool") {
-      handleAgentCall(apiToken, req, res, (body) => resolveTool(app, body));
-      return;
-    }
-    if (urlPath === "/api/library-tool") {
-      handleAgentCall(apiToken, req, res, (body) => libraryTool(app, body));
-      return;
-    }
-    const run = { "/api/study-tool": app.studyTool, "/api/brief-tool": app.briefTool, "/api/skill-tool": app.skillTool }[urlPath];
+    const run: ToolRoute | undefined = {
+      "/api/resolve-tool": app.resolveTool,
+      "/api/library-tool": app.libraryTool,
+      "/api/study-tool": app.studyTool,
+      "/api/brief-tool": app.briefTool,
+      "/api/skill-tool": app.skillTool,
+      "/api/graphic-tool": app.graphicTool,
+    }[urlPath];
     if (run) {
-      handleAgentCall(apiToken, req, res, async ({ tool, input }) => {
-        if (typeof tool !== "string") throw new Error("tool must be a tool name.");
-        return run(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
-      });
+      handleAgentCall(apiToken, req, res, (body) => toolCall(run, body));
       return;
     }
     // Plays library files on the library page. Every request already passed the gate above: this computer, or

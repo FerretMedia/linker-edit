@@ -3,6 +3,7 @@
 // Every tool that changes a graphic saves it before it answers, so the user's own GIMP always opens the latest.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { GRAPHIC_PRESETS, type GraphicPreset } from "../../shared/protocol.ts";
 import type { BridgeArgs, BridgeOp, GimpWorker } from "./worker.ts";
 
 interface Property {
@@ -44,13 +45,6 @@ export interface GraphicTool {
   annotations: { readOnlyHint: boolean; destructiveHint: boolean };
   run: (input: Input, context: GraphicContext) => Promise<Answer>;
 }
-
-export const PRESETS = {
-  youtube_thumbnail: [1280, 720],
-  square: [1080, 1080],
-  portrait: [1080, 1350],
-  story: [1080, 1920],
-} as const;
 
 const COLOR = "^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8})$";
 
@@ -116,7 +110,7 @@ const tools: GraphicTool[] = [
       type: "object",
       properties: {
         name: { type: "string", description: 'A short file name without extension, like "thumbnail".' },
-        preset: { type: "string", enum: Object.keys(PRESETS), description: "youtube_thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920." },
+        preset: { type: "string", enum: Object.keys(GRAPHIC_PRESETS), description: "youtube_thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920." },
         width: size("Instead of a preset, in pixels."),
         height: size("Instead of a preset, in pixels."),
         template: { type: "string", description: "Instead of a size: an .xcf to copy, absolute or relative to the project folder." },
@@ -137,7 +131,7 @@ const tools: GraphicTool[] = [
         fs.copyFileSync(template, xcf, fs.constants.COPYFILE_EXCL);
         return { result: { file: shown(projectDir, xcf), ...(await gimp.call<object>("graphic_layers", { xcf })) } };
       }
-      const [width, height] = input.preset ? PRESETS[input.preset as keyof typeof PRESETS] : [input.width, input.height];
+      const [width, height] = input.preset ? GRAPHIC_PRESETS[input.preset as GraphicPreset] : [input.width, input.height];
       if (width === undefined || height === undefined) throw new Error("Give both width and height.");
       const layers = await gimp.call<object>("graphic_new", { xcf, width, height, background: input.background ?? "#ffffff" });
       return { result: { file: shown(projectDir, xcf), ...layers } };

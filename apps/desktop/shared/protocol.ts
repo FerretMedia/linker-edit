@@ -140,6 +140,34 @@ export type ProjectSource =
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
   | { kind: "folder"; dir: string };
 
+/** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
+export const GRAPHIC_PRESETS = {
+  youtube_thumbnail: [1280, 720],
+  square: [1080, 1080],
+  portrait: [1080, 1350],
+  story: [1080, 1920],
+} as const;
+
+export type GraphicPreset = keyof typeof GRAPHIC_PRESETS;
+
+/** GIMP on the server's computer, which graphic projects are made in. */
+export type GimpStatus =
+  | { state: "checking" }
+  | {
+      state: "found";
+      /** gimp-console, which the graphic tools run in. */
+      console: string;
+      /** The GIMP app, for opening a graphic in the user's own GIMP. */
+      app: string;
+      version: string;
+    }
+  | {
+      state: "not_installed";
+      download: string;
+      /** A GIMP older than 3.2 is installed, which can't run the graphic tools. */
+      tooOld?: string;
+    };
+
 /** One folder in a FolderListing. */
 export interface FolderEntry {
   name: string;

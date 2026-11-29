@@ -3,6 +3,8 @@ import type { ProjectKind } from "./protocol.ts";
 /** The panels beside a project's chat. */
 export type ProjectPanel = "preview" | "history" | "file" | "graphic";
 
+export type WorksIn = "resolve" | "gimp";
+
 interface KindRules {
   /**
    * It has a Resolve project of its own: linked to the one open on its first message, kept in an edit history, and
@@ -13,7 +15,7 @@ interface KindRules {
    * The program its agent works in, whose tools it gets. Resolve does one thing at a time, so a turn in it takes it
    * app-wide; GIMP's calls queue, so a turn in it runs beside the others.
    */
-  worksIn: "resolve" | "gimp";
+  worksIn: WorksIn;
   /** The panels beside its chat. Without "file" it has no PROJECT.md. */
   panels: readonly ProjectPanel[];
 }

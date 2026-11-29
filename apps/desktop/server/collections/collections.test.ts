@@ -7,7 +7,7 @@ import { applyServerMessage } from "../../src/lib/appState.ts";
 import { createApp } from "../app.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { memoryProjectStore } from "../projects/testing.ts";
-import { EDITING_RULES, PROJECT_RULES } from "../rules.ts";
+import { EDITING_RULES, GRAPHIC_RULES, PROJECT_RULES } from "../rules.ts";
 import type { SkillRoot } from "../skills/skills.ts";
 import { collectionChain, createCollections, parentRefusal } from "./collections.ts";
 import type { SavedCollection } from "./store.ts";
@@ -267,6 +267,23 @@ describe("brands, sub-brands and series", () => {
 
     // A project in no collection, with no file yet, gets the editing rules and how to keep its file.
     expect(collections.rulesFor(project("loose"))).toBe(`${EDITING_RULES}\n\n${PROJECT_RULES}`);
+  });
+
+  it("gives a graphic the graphic rules and its brand's, without the editing rules, PROJECT.md or skills", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-rules-"));
+    fs.mkdirSync(path.join(dir, "sound"));
+    fs.writeFileSync(path.join(dir, "sound", "SKILL.md"), "---\ndescription: Music and levels.\n---\n\nUnder speech.");
+    fs.writeFileSync(path.join(dir, "PROJECT.md"), "A video's notes.\n");
+    const { send, byName, collections, saved } = setup([{ ...project("thumb", dir), kind: "graphic" }], [{ label: "Linker-Edit", dir }]);
+    expect(collections.rulesFor(saved.get("thumb")!)).toBe(GRAPHIC_RULES);
+
+    const brand = byName("Ferret Media").id;
+    send({ type: "update_collection", id: brand, rules: "Yellow on black, Inter Black." });
+    send({ type: "move_project", projectId: "thumb", collectionId: brand });
+    const rules = collections.rulesFor(saved.get("thumb")!);
+    expect(rules.startsWith(GRAPHIC_RULES)).toBe(true);
+    expect(rules).toContain(`## Brand "Ferret Media" (/collections/${brand}/SKILL.md)\n\nYellow on black, Inter Black.`);
+    for (const left of [EDITING_RULES, PROJECT_RULES, "A video's notes.", "# Skills"]) expect(rules).not.toContain(left);
   });
 
   it("lists the skills last, and looks for them from Linker-Edit's to the series'", () => {

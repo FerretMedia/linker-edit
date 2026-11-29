@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
 import type { AppState, ClientMessage, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
+import type { AgentScope } from "./agents/commands.ts";
+import type { Gimp } from "./gimp/gimp.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
@@ -74,7 +76,7 @@ function connected(project: string | null, projectId: string | null = null): Res
 
 const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 
-type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber">> & {
+type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp">> & {
   store?: ReturnType<typeof memoryProjectStore>;
   history?: History;
 };
@@ -88,12 +90,14 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
   const dirs: string[] = [];
+  const scopes: AgentScope[] = [];
   const store = options.store ?? memoryProjectStore([{ project: workspaceProject }]);
   const app = createApp({
     version: "0.0.0",
     store,
-    createSession: (provider, _approvalMode, dir, resumeId): ProviderSession => {
+    createSession: (provider, _approvalMode, dir, resumeId, _rules, scope): ProviderSession => {
       sessions.push(provider);
+      scopes.push(scope);
       resumeIds.push(resumeId);
       dirs.push(dir);
       let id = resumeId ?? null;
@@ -120,6 +124,7 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
     applyTimeline: options.applyTimeline,
     settings: options.settings,
     transcriber: options.transcriber,
+    gimp: options.gimp,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -128,7 +133,7 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
   /** Every turn is over, including one in a thread the client moved away from or deleted. */
   // Polled: a turn in a thread the client left ends without changing anything this client sees.
   const allDone = () => vi.waitFor(() => expect(app.busy()).toBe(false), { timeout: 5000 });
-  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, dirs, store };
+  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, dirs, scopes, store };
 }
 
 /** A history that records what it was asked to save. */
@@ -1594,5 +1599,89 @@ describe("meta broadcasts", () => {
     // Both end with the same state.
     const fold = (messages: ServerMessage[]) => messages.reduce<AppState | null>((state, message) => applyServerMessage(state, message), null);
     expect(fold(patched.messages)).toEqual(fold(full.messages));
+  });
+});
+
+describe("graphic projects", () => {
+  const graphic: SavedProject = { ...workspaceProject, id: "thumb", dir: "/projects/Thumb", name: "Thumb", kind: "graphic" };
+
+  /** A GIMP that says what it was asked to run. */
+  function fakeGimp() {
+    const runs: string[] = [];
+    const gimp: Gimp = {
+      status: () => ({ state: "found", console: "gimp-console-3.exe", app: "gimp-3.exe", version: "3.2.8" }),
+      check: async () => gimp.status(),
+      onStatus: () => {},
+      run: async (tool, _input, dir) => (runs.push(`${tool} in ${dir}`), { text: "{}", isError: false }),
+      open: () => {},
+      close: () => {},
+    };
+    return { gimp, runs };
+  }
+
+  it("runs a graphic turn while a video turn has Resolve, with GIMP's tools and not Resolve's", async () => {
+    const { open, opened } = gate();
+    const started = gate();
+    const { gimp, runs } = fakeGimp();
+    const replies: unknown[] = [];
+    const harness = setupWith(
+      { store: memoryProjectStore([{ project: workspaceProject }, { project: graphic }]), gimp, resolveTools: async () => ({ text: "[]" }) },
+      () => (started.open(), opened),
+      async () => {
+        const thread = harness.client.state.threadId;
+        replies.push(await harness.app.graphicTool("render", { name: "thumb" }, thread));
+        replies.push(await harness.app.resolveTool("list_timelines", {}, thread));
+      },
+    );
+    const { app, client, send, allDone, scopes } = harness;
+    send({ type: "send", text: "cut it" });
+    await started.opened;
+    const video = client.state.threadId;
+
+    send({ type: "new_thread", projectId: "thumb" });
+    expect(client.state.blocked).toBeNull();
+    send({ type: "send", text: "make a thumbnail" });
+    await client.until((state) => state.items.length > 0 && !state.busy);
+    expect(replies).toEqual([
+      { text: "{}", isError: false },
+      { text: "This thread's turn doesn't work in Resolve, so Resolve calls are refused.", isError: true },
+    ]);
+    expect(runs).toEqual(["render in /projects/Thumb"]);
+    expect(scopes.map((scope) => scope.kind)).toEqual(["video", "graphic"]);
+    // The video turn still has Resolve to itself, and GIMP's tools aren't its.
+    expect(await app.graphicTool("render", { name: "thumb" }, video)).toEqual({
+      text: "No turn is running in a graphic project for this thread, so graphic tools are refused.",
+      isError: true,
+    });
+    send({ type: "new_thread", projectId: "workspace" });
+    expect(client.state.blocked?.message).toBe('Claude is working in "cut it". One thread works in Resolve at a time.');
+    open();
+    await allDone();
+  });
+
+  it("asks before a graphic change in supervised mode, and not before a read", async () => {
+    const { gimp, runs } = fakeGimp();
+    const replies: unknown[] = [];
+    const harness = setupWith({ store: memoryProjectStore([{ project: graphic }]), gimp }, async () => {
+      const thread = harness.client.state.threadId;
+      replies.push(await harness.app.graphicTool("graphic_layers", { name: "thumb" }, thread));
+      replies.push(await harness.app.graphicTool("set_text", { name: "thumb", layer: "title", text: "NEW" }, thread));
+      replies.push(await harness.app.graphicTool("set_text", { name: "thumb", layer: "title", text: "NEWER" }, thread));
+    });
+    const { client, send, turnDone } = harness;
+    send({ type: "set_approval_mode", mode: "ask" });
+    send({ type: "send", text: "change the title" });
+    await client.until((state) => state.approvals.length > 0);
+    expect(client.state.approvals).toMatchObject([{ tool: "mcp__linker__set_text", input: { text: "NEW" } }]);
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: false });
+    await client.until((state) => state.approvals.length > 0);
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+    await turnDone();
+    expect(replies).toEqual([
+      { text: "{}", isError: false },
+      { text: "The user declined this action.", isError: true },
+      { text: "{}", isError: false },
+    ]);
+    expect(runs).toEqual(["graphic_layers in /projects/Thumb", "set_text in /projects/Thumb"]);
   });
 });

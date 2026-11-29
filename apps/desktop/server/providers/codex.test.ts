@@ -135,4 +135,12 @@ describe("Codex session", () => {
     const options = codexOptions({ ...testConfig, resolveMcp: { command: null } });
     expect(Object.keys((options.config as { mcp_servers: object }).mcp_servers)).toEqual(["linker"]);
   });
+
+  it("tells Codex a graphic project is a graphic, and gives it only the linker server with its thread and kind", () => {
+    const config = codexOptions(testConfig, { thread: "thread-7", kind: "graphic" }).config as { developer_instructions: string; mcp_servers: Record<string, { env?: object }> };
+    expect(config.developer_instructions).toMatch(/^This is a graphic in Linker-Edit, made in GIMP, not a code repository/);
+    expect(codexOptions(testConfig).config).toMatchObject({ developer_instructions: expect.stringMatching(/^This is a video edit in Linker-Edit, not a code repository/) });
+    expect(Object.keys(config.mcp_servers)).toEqual(["linker"]);
+    expect(config.mcp_servers.linker!.env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
+  });
 });

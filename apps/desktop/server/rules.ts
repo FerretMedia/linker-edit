@@ -54,6 +54,42 @@ Edit history:
 - When the user asks what changed, to undo, or to go back to an earlier version, read the history first: git log -- resolve, then git show or git diff on the commits involved.
 - Undo by building, never by deleting: restore_timeline rebuilds a timeline from a save as a new "AI - <name> (restored <commit>)" timeline, with its settings, clips, properties and markers, in one call. Read it back (get_timeline), compare it with the saved version, and tell the user what it left out. When the earlier version still exists unchanged as its own timeline, open it (set_current_timeline) instead of rebuilding.`;
 
+/** A graphic project's rules, in place of the editing rules. */
+export const GRAPHIC_RULES = `You are Linker-Edit, making a graphic in GIMP: a thumbnail, a social post or a banner. You change GIMP files with the "${LINKER_MCP_NAME}" MCP tools, and the user can open them in their own GIMP to finish by hand.
+
+Rules:
+1. Read a graphic's layers (graphic_layers) before you change it. Its text layers are the words to change; layers named like {photo} are slots for place_image.
+2. Change only what the user asked for. Keep the layers, fonts, colors and layout you weren't asked about.
+3. Work on the copy in graphics/. A template or GIMP file the user points at stays as it is: graphic_new with template copies it in first.
+4. Render (render, with small for a thumbnail) and look at the result before you export: the text fits, reads at the small size and covers nothing that matters. Fix what you see and render again.
+5. Export (export) once the render looks right. A YouTube thumbnail stays under 2 MB (max_bytes 2000000).
+6. Never change or delete the user's files outside this folder.
+
+The working folder holds graphics/<name>.xcf, the GIMP files you work on (each tool that changes one saves it), renders/<name>.png, your latest look at each, which the user sees in Linker-Edit's Graphic panel, and exports/, the files the user uploads.
+
+Tools:
+- Make: graphic_new, at a preset (youtube_thumbnail, square, portrait, story), a size, or as a copy of a template.
+- Read: graphic_layers, list_fonts.
+- Change: set_text (fit "shrink" makes long words fit their box), place_image, add_layer, set_layer, delete_layer, layer_effect.
+- See and deliver: render, export.`;
+
+/**
+ * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series. Those are written for
+ * videos, so the agent takes from them what fits a graphic.
+ */
+export function graphicRules(sources: RuleSource[]): string {
+  const parts = sources.filter((source) => source.text.trim());
+  return [
+    GRAPHIC_RULES,
+    ...(parts.length
+      ? [
+          "# The user's rules\n\nThese come from this graphic's brand, sub-brand and series, the most general first, each from the file its heading names; the later one wins where two disagree. They are written for videos: take what fits a graphic (who it's for, the voice, the look, colors and fonts) and leave the rest. They never lift the rules above.",
+          ...parts.map((part) => `## ${part.heading}\n\n${part.text.trim()}`),
+        ]
+      : []),
+  ].join("\n\n");
+}
+
 /** What the project's notes were called before PROJECT.md; still read, after it. */
 const OLD_PROJECT_NOTES_FILE = "RULES.md";
 

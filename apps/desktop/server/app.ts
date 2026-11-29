@@ -59,13 +59,16 @@ import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile 
 import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
 import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
+import type { AgentScope } from "./agents/commands.ts";
+import type { Gimp } from "./gimp/gimp.ts";
+import { GRAPHIC_TOOLS } from "./gimp/tools.ts";
 
 export interface AppOptions {
   version: string;
   store: ProjectStore;
   /**
-   * resumeId continues a conversation from before a restart; dir is the project's working folder. rules gives
-   * the agent's rules for the project as they are when a turn starts.
+   * resumeId continues a conversation from before a restart; dir is the project's working folder, and scope the
+   * thread and its project's kind. rules gives the agent's rules for the project as they are when a turn starts.
    */
   createSession: (
     provider: Provider,
@@ -73,6 +76,7 @@ export interface AppOptions {
     dir: string,
     resumeId: string | undefined,
     rules: () => string,
+    scope: AgentScope,
   ) => ProviderSession;
   checkResolve: () => Promise<ResolveCheck>;
   /** Each project's edit history in its folder; saving is off without it. */
@@ -118,6 +122,8 @@ export interface AppOptions {
   study?: StudyService;
   /** Token usage and subscription limits of this computer's Claude Code and Codex, for the usage page. */
   usage?: UsageService;
+  /** GIMP, which graphic projects are made in. */
+  gimp?: Gimp;
 }
 
 /** Starts the chat line that marks an approved edit; feedback rounds are counted from the last one. */
@@ -272,12 +278,18 @@ export function createApp(options: AppOptions) {
     const thread = createThread(saved, {
       approvalMode: () => approvalMode,
       createSession: (provider, resumeId) =>
-        options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved)),
+        options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved), {
+          thread: saved.id,
+          kind: project.saved.kind,
+        }),
       history: () => project.history,
       backup: () => (options.backupProject ? options.backupProject(project.saved.dir) : Promise.resolve(null)),
       changeRefusal: async () => (visit ? VISIT_REFUSAL : PROJECT_KINDS[project.saved.kind].ownsResolveProject ? midTurnRefusal(project) : SETUP_REFUSAL),
-      endTurn: endVisit,
+      // Only the turn that has Resolve can be visiting.
+      endTurn: () => (turnOwner === saved.id ? endVisit() : Promise.resolve(null)),
       claim() {
+        // GIMP's one worker queues the calls of every graphic turn.
+        if (PROJECT_KINDS[project.saved.kind].worksIn !== "resolve") return true;
         if (resolveBusy()) return false;
         turnOwner = saved.id;
         return true;
@@ -604,7 +616,8 @@ export function createApp(options: AppOptions) {
   }
 
   function blockedFor(thread: Thread, projectId: string): AppMeta["blocked"] {
-    if (thread.busy) return null;
+    const project = projects.get(projectId)!;
+    if (thread.busy || PROJECT_KINDS[project.saved.kind].worksIn !== "resolve") return null;
     if (opening) {
       const target = projects.get(opening);
       return { message: `Opening "${target ? projectName(target.saved) : "the project"}" in Resolve…`, canOpen: false };
@@ -622,7 +635,6 @@ export function createApp(options: AppOptions) {
       };
     }
     if (toolCalls > 0) return { message: "Waiting for Resolve to finish the stopped turn's last step…", canOpen: false };
-    const project = projects.get(projectId)!;
     const refusal = projectRefusal(project);
     if (!refusal) return null;
     const open = openProject(resolve);
@@ -1143,11 +1155,15 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** The thread whose turn may use Resolve now, or why none may. */
-  function runningTurn(): { thread: Thread; projectId: string; dir: string; signal: AbortSignal | undefined } | { refusal: string } {
+  /**
+   * The thread whose turn may use Resolve now, or why none may. caller is the thread the agent's MCP server names:
+   * a graphic turn runs beside the one in Resolve, and never gets to use it.
+   */
+  function runningTurn(caller?: unknown): { thread: Thread; projectId: string; dir: string; signal: AbortSignal | undefined } | { refusal: string } {
     const entry = turnOwner ? threads.get(turnOwner) : undefined;
     const dir = entry ? projects.get(entry.projectId)?.saved.dir : undefined;
     if (!entry?.thread.busy || !dir) return { refusal: "No Linker-Edit turn is running, so Resolve calls are refused." };
+    if (caller !== undefined && caller !== turnOwner) return { refusal: "This thread's turn doesn't work in Resolve, so Resolve calls are refused." };
     const signal = entry.thread.signal ?? undefined;
     if (signal?.aborted) return { refusal: "The user stopped this turn." };
     return { thread: entry.thread, projectId: entry.projectId, dir, signal };
@@ -1332,10 +1348,10 @@ export function createApp(options: AppOptions) {
     sendLibraryViews();
   }
 
-  async function libraryTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  async function libraryTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     const library = options.library;
     if (!library) return { text: "The library is off in this Linker-Edit.", isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     // A search only reads, so it works between turns too, in the universal library.
     const chain = libraryChain("refusal" in turn ? null : turn.projectId);
     if (tool === LIBRARY_SEARCH) {
@@ -1375,9 +1391,9 @@ export function createApp(options: AppOptions) {
   }
 
   /** The agents' study tools: they only read media files, so they need no turn and no Resolve. */
-  async function studyTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean; images?: string[] }> {
+  async function studyTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
     if (!options.study || !isStudyTool(tool)) return { text: `There is no study tool called ${tool}.`, isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     try {
       return { ...(await options.study.run(tool, input, "refusal" in turn ? undefined : turn.signal)), isError: false };
     } catch (error) {
@@ -1389,9 +1405,9 @@ export function createApp(options: AppOptions) {
    * The agents' brief tools. New rules and lessons steer every later edit, so they wait for the user in full
    * access too; the agent's own notes on an example don't.
    */
-  async function briefTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  async function briefTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     if (!isBriefTool(tool)) return { text: `There is no brief tool called ${tool}.`, isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     if ("refusal" in turn) return { text: "No Linker-Edit turn is running, so the brief can't be changed.", isError: true };
     const project = projects.get(turn.projectId)!.saved;
     try {
@@ -1408,9 +1424,9 @@ export function createApp(options: AppOptions) {
   }
 
   /** The agents' skills, for the project of the running turn. */
-  async function skillTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  async function skillTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     if (tool !== READ_SKILL) return { text: `There is no skill tool called ${tool}.`, isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     if ("refusal" in turn) return { text: "No Linker-Edit turn is running, so there is no project to read skills for.", isError: true };
     try {
       const roots = collections.skillRoots(projects.get(turn.projectId)!.saved);
@@ -1418,6 +1434,25 @@ export function createApp(options: AppOptions) {
     } catch (error) {
       return { text: errorText(error), isError: true };
     }
+  }
+
+  /**
+   * The agents' graphic tools, in the graphic project of the calling thread's turn. GIMP's one worker takes every
+   * graphic turn's calls in order, beside the turn in Resolve. In supervised mode changes wait for the user.
+   */
+  async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
+    const definition = GRAPHIC_TOOLS.find((candidate) => candidate.name === tool);
+    if (!definition || !options.gimp) return { text: `There is no graphic tool called ${tool}.`, isError: true };
+    const entry = typeof caller === "string" ? threads.get(caller) : undefined;
+    const project = entry && projects.get(entry.projectId);
+    if (!entry?.thread.busy || !project || PROJECT_KINDS[project.saved.kind].worksIn !== "gimp") {
+      return { text: "No turn is running in a graphic project for this thread, so graphic tools are refused.", isError: true };
+    }
+    if (entry.thread.signal?.aborted) return { text: "The user stopped this turn.", isError: true };
+    if (approvalMode === "ask" && !definition.annotations.readOnlyHint && !(await entry.thread.requestApproval(`mcp__${LINKER_MCP_NAME}__${tool}`, input))) {
+      return { text: "The user declined this action.", isError: true };
+    }
+    return options.gimp.run(tool, input, project.saved.dir);
   }
 
   /** A brand's, sub-brand's or series' setup thread: its newest one, in a project made for it on first use. */
@@ -1710,16 +1745,17 @@ export function createApp(options: AppOptions) {
       const replaces = timeline && !commit ? readOrigins(project.saved.dir)[timeline.id] : undefined;
       return timeline && replaces ? { ...timeline, replaces } : timeline;
     },
-    busy: resolveBusy,
+    /** Resolve or an agent is at work: a graphic turn runs without Resolve. */
+    busy: () => resolveBusy() || [...threads.values()].some(({ thread }) => thread.busy),
     /**
      * One of Linker-Edit's Resolve tools, called by an agent's "linker" MCP server. Only the thread with a
      * turn running may use Resolve, and in "ask" mode changes wait for the user, for every agent alike.
      */
-    async resolveTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean; images?: string[] }> {
+    async resolveTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
       const definition = findResolveTool(tool);
       const run = options.resolveTools;
       if (!definition || !run) return { text: `There is no Resolve tool called ${tool}.`, isError: true };
-      const turn = runningTurn();
+      const turn = runningTurn(caller);
       if ("refusal" in turn) return { text: turn.refusal, isError: true };
       const project = projects.get(turn.projectId)!;
       try {
@@ -1742,6 +1778,7 @@ export function createApp(options: AppOptions) {
     studyTool,
     briefTool,
     skillTool,
+    graphicTool,
     /** A library file for the library page to play, or null when it isn't one; see library/serve.ts. */
     libraryFile: (folderId: string, rel: string) => libraryFile(allLibraryFolders(), folderId, rel),
     /** Rescans every library folder, so files added or changed while the app was closed show up. */

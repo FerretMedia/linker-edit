@@ -12,7 +12,7 @@ import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
-import { agentRules, AUTONOMOUS_RULES, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
+import { agentRules, AUTONOMOUS_RULES, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
 import { listSkills, removeSkill, savedSkills, saveSkill, skillsSection, type SkillRoot } from "../skills/skills.ts";
 import { exampleName, RULES_FILE, skillBody, type CollectionStore, type SavedCollection } from "./store.ts";
 
@@ -395,7 +395,8 @@ export function createCollections(host: CollectionsHost) {
 
     /**
      * The agent's rules for this project: the editing rules, then those of its brand, sub-brand, series and its
-     * own, each with the lessons learned there. A setup thread gets the setup assistant's rules instead.
+     * own, each with the lessons learned there. A setup thread gets the setup assistant's rules instead, and a graphic
+     * the graphic rules with only its collections'.
      */
     rulesFor(project: SavedProject): string {
       const chain = collectionChain(collections, project);
@@ -407,6 +408,7 @@ export function createCollections(host: CollectionsHost) {
       }
       // Like a repository inside folders with instructions of their own: each heading names the file it is from.
       const sources: RuleSource[] = chain.map((part) => ({ heading: `${label(part)} (${store.rulesFile(part.id) ?? RULES_FILE})`, text: briefText(part) }));
+      if (project.kind === "graphic") return graphicRules(sources);
       sources.push({ heading: `This project (${PROJECT_NOTES_FILE} in the working folder)`, text: readProjectNotes(project.dir) });
       const skills = skillsSection(listSkills(skillRoots(project)));
       return agentRules(sources, [PROJECT_RULES, ...(autonomous(project) ? [AUTONOMOUS_RULES] : []), ...(nearest ? [LEARNING_RULES] : []), ...(skills ? [skills] : [])]);
