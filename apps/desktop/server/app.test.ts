@@ -922,6 +922,7 @@ describe("app projects", () => {
     id: name.toLowerCase(),
     dir: `/projects/${name}`,
     name: null,
+    kind: "video",
     link: { kind: "local", name, projectId },
     local: {},
     icon: null,
@@ -1327,7 +1328,7 @@ describe("app projects", () => {
 
     it("lets a setup thread look, asking before it leaves what the user is working in, and goes back to that", async () => {
       const results: { text: string; isError: boolean }[] = [];
-      const brand: SavedProject = { ...workspaceProject, id: "brand", setup: true, collection: { id: "c", name: "Ferret" } };
+      const brand: SavedProject = { ...workspaceProject, id: "brand", kind: "setup", collection: { id: "c", name: "Ferret" } };
       const { app, client, send, turnDone, opens, ran } = twoProjects([interview, promo, linked("Doc", "doc-id"), brand], async (call) => {
         for (const [tool, input] of [
           ["list_timelines", {}],

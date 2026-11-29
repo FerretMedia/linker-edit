@@ -108,7 +108,7 @@
     {/if}
   </label>
 
-  {#if !project.setup}
+  {#if project.kind === "video"}
     <div class="flex items-center gap-3 text-xs">
       <div class="min-w-0 flex-1">
         <p class="text-sm">Works on its own</p>

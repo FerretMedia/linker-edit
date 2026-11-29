@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseProjectIcon } from "../../shared/project-icon.ts";
-import type { ChatItem, ContextUsage, LocalLink, ProjectIcon, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
+import { parseProjectKind } from "../../shared/project-kind.ts";
+import type { ChatItem, ContextUsage, LocalLink, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
 
 /** A thread as kept on disk, so a restart continues it. The sidebar fields are null in files from before them. */
 export interface SavedThread extends Omit<ThreadSidebarState, "createdAt"> {
@@ -25,6 +26,7 @@ export interface SavedProject {
   dir: string;
   /** Null shows the linked Resolve project's name. */
   name: string | null;
+  kind: ProjectKind;
   link: ResolveLink | null;
   local: LocalLink;
   /** In linker-edit.json, so a teammate sees the same icon. */
@@ -34,8 +36,6 @@ export interface SavedProject {
   archived: boolean;
   /** The workspace or series it is in. Missing in files from before workspaces. */
   collection?: ProjectCollection | null;
-  /** Holds its collection's setup threads rather than a Resolve project; see ProjectSummary.setup. */
-  setup?: boolean;
   /** Whether its agent makes the first cut without asking; missing follows its series or workspace. */
   autonomous?: boolean;
   /** Its folder on Google Drive; missing for a project that isn't on Drive. */
@@ -106,10 +106,13 @@ const VERSION = 1;
 interface ProjectFile {
   version: number;
   name: string | null;
+  /** Missing in files from before project kinds, which have only setup. */
+  kind?: ProjectKind;
   resolve: ResolveLink | null;
   /** Missing in files from before project icons. */
   icon?: ProjectIcon | null;
   collection?: ProjectCollection;
+  /** Written beside kind "setup" too, for an older Linker-Edit that reads only this. */
   setup?: boolean;
   autonomous?: boolean;
   drive?: DriveLink;
@@ -259,13 +262,13 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       id,
       dir,
       name: file?.name ?? null,
+      kind: parseProjectKind(file ?? {}),
       link: file?.resolve ?? null,
       local,
       icon: parseProjectIcon(file?.icon),
       pinned: pinned === true,
       archived: archived === true,
       ...(collection && typeof collection.id === "string" ? { collection: { id: collection.id, name: String(collection.name ?? "") } } : {}),
-      ...(file?.setup === true ? { setup: true } : {}),
       ...(typeof file?.autonomous === "boolean" ? { autonomous: file.autonomous } : {}),
       ...(typeof drive?.folderId === "string" && typeof drive.accountId === "string" ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
       ...(mirror?.state === "mirrored" ? { mirrored: true } : {}),
@@ -327,10 +330,11 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       const file: ProjectFile = {
         version: VERSION,
         name: project.name,
+        kind: project.kind,
         resolve: project.link,
         ...(project.icon ? { icon: project.icon } : {}),
         ...(project.collection ? { collection: { id: project.collection.id, name: project.collection.name } } : {}),
-        ...(project.setup ? { setup: true } : {}),
+        ...(project.kind === "setup" ? { setup: true } : {}),
         ...(project.autonomous === undefined ? {} : { autonomous: project.autonomous }),
         ...(project.drive ? { drive: project.drive } : {}),
       };

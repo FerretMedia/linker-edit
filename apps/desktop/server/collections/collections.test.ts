@@ -49,7 +49,7 @@ function setup(projects: SavedProject[] = [], skills: SkillRoot[] = [], initial:
   return { collections, store, saved, commits, send, byName, setOrgs, changes: () => changes };
 }
 
-const project = (id: string, dir = `/projects/${id}`): SavedProject => ({ id, dir, name: id, link: null, local: {}, icon: null, pinned: false, archived: false });
+const project = (id: string, dir = `/projects/${id}`): SavedProject => ({ id, dir, name: id, kind: "video", link: null, local: {}, icon: null, pinned: false, archived: false });
 
 const collection = (id: string, kind: CollectionKind, parentId: string | null): SavedCollection => ({
   id,
