@@ -20,6 +20,7 @@ import { fileLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";
 import { ffmpegProbe } from "./library/scan.ts";
 import { createLinker } from "./linker.ts";
+import { createLinkerRelay } from "./linkerTools.ts";
 import { createLinkerSkills } from "./skills/linkerSkills.ts";
 import { prepareCloudflared } from "./connect/cloudflared.ts";
 import { createConnect } from "./connect/connect.ts";
@@ -69,7 +70,6 @@ const gimp = createGimp(
       }
     : {},
 );
-void gimp.check();
 
 // Figma for graphic design projects: the files Linker-Edit's plugin runs in, and the plugin's folder the user imports
 // in Figma, written for this port.
@@ -176,6 +176,7 @@ const app = createApp({
   }),
   remote,
   linker,
+  linkerTools: createLinkerRelay({ accessToken: linker.accessToken, mcpUrl: config.linker.mcpUrl }),
   google,
   driveSync,
   connect,

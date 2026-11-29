@@ -1,4 +1,4 @@
-import type { ProjectKind } from "./protocol.ts";
+import type { ComputerRole, ProjectKind } from "./protocol.ts";
 
 /** The panels beside a project's chat. */
 export type ProjectPanel = "preview" | "history" | "file" | "graphic";
@@ -26,14 +26,16 @@ interface KindRules {
   panels: readonly ProjectPanel[];
   /** The kinds of skill it lists: a skill's front matter may say which kind of project it is for. */
   skills: readonly ProjectKind[];
+  /** What a computer has to be for to show projects of this kind and work on them. */
+  role: ComputerRole;
 }
 
 /** What differs per kind of project. A new kind is a row here. */
 export const PROJECT_KINDS: Record<ProjectKind, KindRules> = {
-  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"], skills: ["video"] },
-  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [], skills: ["setup"] },
-  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"], skills: ["graphic"] },
-  design: { ownsResolveProject: false, worksIn: "figma", panels: ["graphic"], skills: ["design", "graphic"] },
+  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"], skills: ["video"], role: "video" },
+  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [], skills: ["setup"], role: "video" },
+  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"], skills: ["graphic"], role: "graphics" },
+  design: { ownsResolveProject: false, worksIn: "figma", panels: ["graphic"], skills: ["design", "graphic"], role: "graphics" },
 };
 
 /**

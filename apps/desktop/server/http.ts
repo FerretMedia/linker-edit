@@ -559,6 +559,10 @@ export function createServer(
       handleAgentCall(apiToken, req, res, (body) => toolCall(run, body));
       return;
     }
+    if (urlPath === "/api/linker-mcp") {
+      handleAgentCall(apiToken, req, res, (body) => app.linkerMcp(body.message, body.thread));
+      return;
+    }
     // Plays library files on the library page. Every request already passed the gate above: this computer, or
     // the owner's own devices over Tailscale. Only files inside library folders go out; see library/serve.ts.
     if (urlPath.startsWith("/library/")) {

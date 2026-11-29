@@ -180,6 +180,13 @@ describe("server", () => {
       status: 200,
       body: '{"text":"There is no Resolve tool called list_timelines.","isError":true}',
     });
+    const linker = { message: { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "get_page" } }, thread: "t" };
+    expect((await post("/api/linker-mcp", linker)).status).toBe(403);
+    expect(JSON.parse((await post("/api/linker-mcp", linker, "secret")).body)).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      result: { content: [{ type: "text", text: "No Linker-Edit turn is running for this thread, so Linker's tools are refused." }], isError: true },
+    });
   });
 
   it("serves a graphic project's renders, and nothing else in its folder or another project's", async () => {

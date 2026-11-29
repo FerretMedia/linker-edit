@@ -9,6 +9,7 @@
   import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
   import { useHost } from "#lib/hostContext.ts";
+  import { rolesOf } from "#lib/roles.ts";
   import { figmaStatusLine, gimpStatusLine, resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
   import AppUpdateCard from "../AppUpdateCard.svelte";
   import LinkerAccountRow from "../LinkerAccount.svelte";
@@ -49,15 +50,17 @@
   const worksIn = $derived(openProject ? PROJECT_KINDS[openProject.kind].worksIn : null);
   const gimpLine = $derived(app?.gimp && worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
   const figmaLine = $derived(app?.figma && openProject && worksIn === "figma" ? figmaStatusLine(app.figma, openProject.figma ?? null) : null);
-  // A computer that only drives an edit rig: nothing to set up here, so nothing to show.
-  const controlOnly = $derived(!app || (!app.resolveHere && app.resolve.state === "setup_needed"));
+  // Resolve and its speech engine are for a computer that edits video; there's nothing of theirs to show on another.
+  const video = $derived(!!app && rolesOf(app).includes("video"));
+  // States the user has to act on; Settings, Resolve, explains them in full.
+  const resolveNeedsYou = $derived(app?.resolve.state === "setup_needed" || app?.resolve.state === "blocked" || app?.resolve.state === "unreachable");
 
   const transcribing = $derived.by(() => {
     if (!app) return null;
     const transcription = app.transcription;
     switch (transcription.state) {
       case "idle":
-        if (!app.resolveHere) return null;
+        if (!video) return null;
         // Downloaded by itself when the app starts; this is the way to try again after that failed.
         return transcription.ready === false
           ? { title: "Transcription isn't set up", detail: "A one-time download of up to 1.6 GB", action: "setup" as const }
@@ -129,6 +132,58 @@
     </div>
   {/if}
 
+  {#snippet note(line: ReturnType<typeof resolveStatusLine>, program: string, refresh: () => void, action = "Click to refresh", Icon = RefreshCw)}
+    <button
+      type="button"
+      class="group block w-full cursor-pointer rounded-(--control-radius) px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
+      onclick={refresh}
+      title={[machine && `${program} on ${machine}`, line.title, line.detail, action].filter(Boolean).join("\n")}
+    >
+      {#if machine}
+        <span class="block truncate ps-4 text-2xs text-muted-foreground">{machine}</span>
+      {/if}
+      <span class="flex items-center gap-2">
+        <span class="size-2 shrink-0 rounded-full {line.tone}"></span>
+        <span class="min-w-0 flex-1 truncate text-xs font-medium">{line.title}</span>
+        <Icon class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+      </span>
+      {#if line.detail}
+        <span class="mt-0.5 line-clamp-3 ps-4 text-2xs text-muted-foreground">{line.detail}</span>
+      {/if}
+    </button>
+  {/snippet}
+
+  {#if app?.gimp && gimpLine}
+    <div>
+      {@render note(gimpLine, "GIMP", () => send({ type: "refresh_gimp" }))}
+      {#if app.gimp.state === "not_installed"}
+        <div class="mb-1 flex flex-wrap gap-x-3 ps-6 text-2xs">
+          <a class="text-primary hover:underline" href={app.gimp.download} target="_blank" rel="noreferrer">Get GIMP at gimp.org</a>
+        </div>
+      {/if}
+    </div>
+  {:else if figmaLine}
+    {@render note(figmaLine, "Figma", () => onSettings("figma"), "Click for the plugin's setup", Settings)}
+  {:else if app && status && video}
+    <div>
+      {@render note(status, "Resolve", () => send({ type: "refresh_resolve" }))}
+      {#if resolveNeedsYou}
+        <div class="mb-1 flex flex-wrap gap-x-3 ps-6 text-2xs">
+          <button type="button" class="cursor-pointer text-primary hover:underline" onclick={() => onSettings("resolve")}>Details</button>
+          {#if app.resolve.state === "setup_needed"}
+            <button
+              type="button"
+              class="cursor-pointer text-left text-primary hover:underline"
+              onclick={() => onSettings("general")}
+            >
+              No Resolve on {machine ?? "this computer"}?
+            </button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
   <div class="flex items-start gap-1">
     <button
       type="button"
@@ -167,52 +222,6 @@
       >
         <LogOut />
       </button>
-    {/if}
-    {#snippet pill(line: { tone: string; title: string; detail: string }, program: string, refresh: () => void, action = "Click to refresh", Icon = RefreshCw)}
-      <button
-        type="button"
-        class="group flex min-h-8 w-full cursor-pointer items-start gap-2 rounded-(--control-radius) px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
-        onclick={refresh}
-        title={[machine && `${program} on ${machine}`, line.title, line.detail, action].filter(Boolean).join("\n")}
-      >
-        <span class="mt-1.5 size-2 shrink-0 rounded-full {line.tone}"></span>
-        <span class="min-w-0 flex-1">
-          {#if machine}
-            <span class="block truncate text-2xs text-muted-foreground">{machine}</span>
-          {/if}
-          <span class="block truncate text-xs font-medium">{line.title}</span>
-          {#if line.detail}
-            <span class="mt-0.5 block text-2xs text-muted-foreground">{line.detail}</span>
-          {/if}
-        </span>
-        <Icon class="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-      </button>
-    {/snippet}
-    {#if app?.gimp && gimpLine}
-      <div class="min-w-0 flex-1">
-        {@render pill(gimpLine, "GIMP", () => send({ type: "refresh_gimp" }))}
-        {#if app.gimp.state === "not_installed"}
-          <a class="mb-1 ml-6 block text-2xs text-primary hover:underline" href={app.gimp.download} target="_blank" rel="noreferrer">Get GIMP at gimp.org</a>
-        {/if}
-      </div>
-    {:else if figmaLine}
-      <div class="min-w-0 flex-1">
-        {@render pill(figmaLine, "Figma", () => onSettings("figma"), "Click for the plugin's setup", Settings)}
-      </div>
-    {:else if app && status && !controlOnly}
-      <div class="min-w-0 flex-1">
-        {@render pill(status, "Resolve", () => send({ type: "refresh_resolve" }))}
-        {#if app.resolve.state === "setup_needed"}
-          <button
-            type="button"
-            class="mb-1 ml-6 text-2xs text-primary hover:underline"
-            title="For a computer that only controls your edit computer. Comes back if Resolve is installed there."
-            onclick={() => send({ type: "set_resolve_here", resolveHere: false })}
-          >
-            Resolve won't be on {machine ?? "this computer"}
-          </button>
-        {/if}
-      </div>
     {/if}
   </div>
 </div>

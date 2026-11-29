@@ -1,11 +1,12 @@
 import type { FigmaLink, FigmaStatus, GimpStatus, ResolveStatus } from "#shared/protocol.ts";
 
+/** The sections of Settings; one with a role shows only on a computer for it. */
 export const SETTINGS_SECTIONS = [
   { id: "general", label: "General" },
   { id: "skills", label: "Skills" },
-  { id: "resolve", label: "Resolve" },
-  { id: "figma", label: "Figma" },
-  { id: "transcription", label: "Transcription" },
+  { id: "resolve", label: "Resolve", role: "video" },
+  { id: "figma", label: "Figma", role: "graphics" },
+  { id: "transcription", label: "Transcription", role: "video" },
   { id: "remote", label: "Remote access" },
   { id: "storage", label: "Computers and storage" },
   { id: "account", label: "Accounts" },

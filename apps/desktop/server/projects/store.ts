@@ -102,6 +102,16 @@ export interface ProjectStore {
 
 /** The committed file that says which Resolve project a folder belongs to. */
 export const PROJECT_FILE = "linker-edit.json";
+
+/** The kind of project a folder holds, by its linker-edit.json, before it's adopted; a video when that can't be read. */
+export function projectKindIn(dir: string): ProjectKind {
+  try {
+    return parseProjectKind(readJson<{ kind?: unknown; setup?: unknown }>(path.join(dir, PROJECT_FILE)) ?? {});
+  } catch {
+    return "video";
+  }
+}
+
 export const STATE_DIR = ".linker-edit";
 
 // Bump when a file changes shape; a file with another version is ignored rather than misread.

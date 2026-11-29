@@ -9,6 +9,9 @@ export const RESOLVE_MCP_NAME = "resolve";
 /** Linker-Edit's own MCP server: its Resolve tools and transcription. */
 export const LINKER_MCP_NAME = "linker";
 
+/** Linker's own MCP server (mcp.linker.cool) for the signed-in account: the person's page, links, look and numbers. */
+export const LINKER_ACCOUNT_MCP_NAME = "linker_cool";
+
 /** The project's own file, in its working folder next to AGENTS.md: what this video is, kept by the agent. */
 export const PROJECT_NOTES_FILE = "PROJECT.md";
 

@@ -4,8 +4,8 @@ import { PROJECT_KINDS, type WorksIn } from "../../shared/project-kind.ts";
 import type { ApprovalMode, ProjectKind } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CODEX_DISABLED_RESOLVE_TOOLS } from "../policy.ts";
-import { LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
-import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
+import { LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
+import { linkerAccountMcpCommand, linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
 
 function mcpResultText(item: Extract<ThreadItem, { type: "mcp_tool_call" }>): string | undefined {
@@ -75,6 +75,7 @@ const slashes = (value: string) => value.replaceAll("\\", "/");
 export function codexOptions(config: AppConfig, scope?: AgentScope): CodexOptions {
   const kind = scope?.kind ?? "video";
   const linker = linkerMcpCommand(config, scope);
+  const account = linkerAccountMcpCommand(config, scope);
   const resolve = PROJECT_KINDS[kind].worksIn === "resolve" ? config.resolveMcp.command : null;
   return {
     config: {
@@ -102,6 +103,14 @@ export function codexOptions(config: AppConfig, scope?: AgentScope): CodexOption
           default_tools_approval_mode: "approve",
           // A first transcription downloads the engine, and an approval waits for the user; Codex gives
           // up on a tool after 60 seconds by default.
+          tool_timeout_sec: 3600,
+        },
+        // Linker's own tools, through the Linker-Edit server, which asks before Linker's changes too.
+        [LINKER_ACCOUNT_MCP_NAME]: {
+          command: slashes(account.command),
+          args: account.args.map(slashes),
+          env: account.env,
+          default_tools_approval_mode: "approve",
           tool_timeout_sec: 3600,
         },
       },

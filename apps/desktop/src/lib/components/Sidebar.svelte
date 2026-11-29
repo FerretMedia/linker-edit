@@ -33,6 +33,7 @@
   import { releaseName } from "#shared/release-name.ts";
   import { untrack } from "svelte";
   import { scopedKey } from "#lib/machines.ts";
+  import { rolesOf, takesProjects } from "#lib/roles.ts";
   import type { SettingsSection } from "#lib/settings.ts";
   import {
     FOLDER_PREVIEW_COUNT,
@@ -183,6 +184,51 @@
   let snoozedExpanded = $state(stored(SNOOZED_KEY, false));
   let workingExpanded = $state(stored(WORKING_KEY, false));
   let expandedFolders = $state(new Set<string>());
+
+  // --- Width: dragged by the right edge, like T3 Code's, leaving the chat at least 640px ---
+  const WIDTH_KEY = "linker-edit.sidebar-width";
+  const DEFAULT_WIDTH = 256;
+  const MIN_WIDTH = 208;
+  let innerWidth = $state(window.innerWidth);
+  const clampWidth = (value: number) => Math.max(MIN_WIDTH, Math.min(value, innerWidth - 640));
+  const savedWidth = stored<unknown>(WIDTH_KEY, null);
+  // The width asked for; a narrow window shows less without forgetting it.
+  let width = $state(typeof savedWidth === "number" && Number.isFinite(savedWidth) ? savedWidth : DEFAULT_WIDTH);
+  const shownWidth = $derived(clampWidth(width));
+  let drag = $state.raw<{ pointerId: number; startX: number; startWidth: number; before: number } | null>(null);
+  let frame = 0;
+
+  function startDrag(event: PointerEvent) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    drag = { pointerId: event.pointerId, startX: event.clientX, startWidth: shownWidth, before: width };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }
+
+  function moveDrag(event: PointerEvent) {
+    if (drag?.pointerId !== event.pointerId) return;
+    const next = clampWidth(drag.startWidth + event.clientX - drag.startX);
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => (width = next));
+  }
+
+  function endDrag(event: PointerEvent) {
+    if (drag?.pointerId !== event.pointerId) return;
+    cancelAnimationFrame(frame);
+    // A click without a move, as in a double-click, keeps the width asked for.
+    if (event.type === "pointercancel" || event.clientX === drag.startX) width = drag.before;
+    else saveWidth(clampWidth(drag.startWidth + event.clientX - drag.startX));
+    drag = null;
+    document.body.style.removeProperty("cursor");
+    document.body.style.removeProperty("user-select");
+  }
+
+  function saveWidth(next: number) {
+    width = next;
+    store(WIDTH_KEY, next);
+  }
 
   // --- The project scope: which projects' threads are listed, T3 Code's scopedProjectKeys ---
   let savedScope = $state(stored<string[]>(SCOPE_KEY, []));
@@ -493,11 +539,14 @@
 
   // The project open in the open machine's Resolve when none of its Linker-Edit projects has it yet.
   const unlinkedOpen = $derived(
-    app?.resolve.state === "connected" && app.resolve.project && !app.projects.some((project) => project.open) ? app.resolve.project : null,
+    app && rolesOf(app).includes("video") && app.resolve.state === "connected" && app.resolve.project && !app.projects.some((project) => project.open)
+      ? app.resolve.project
+      : null,
   );
 </script>
 
 <svelte:window
+  bind:innerWidth
   onkeydown={onKeydown}
   onkeyup={(event) => event.key === (isMac ? "Meta" : "Control") && hideHints()}
   onblur={hideHints}
@@ -532,10 +581,13 @@
   />
 {/snippet}
 
-<aside class="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground" data-testid="sidebar">
+<aside class="relative flex shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground" style:width="{shownWidth}px" data-testid="sidebar">
   <div class="title-bar title-bar-start flex h-13 shrink-0 items-center gap-2 px-4">
     <LinkerLogo class="size-5 text-foreground" />
     <span class="text-sm font-medium tracking-tight">Linker-Edit</span>
+    <span class="rounded-full bg-[#4545e6] px-[0.5em] py-[0.25em] text-[0.55rem] leading-none font-semibold tracking-wider text-white uppercase">
+      Beta
+    </span>
     {#if app?.appUpdate}
       <button
         type="button"
@@ -615,14 +667,16 @@
       {#if !loading}
         <div class="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
           <span>No projects yet</span>
-          <button
-            type="button"
-            onclick={onAddProject}
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-          >
-            <Plus class="-mx-0.5 size-3" />
-            Add project
-          </button>
+          {#if !app || takesProjects(rolesOf(app))}
+            <button
+              type="button"
+              onclick={onAddProject}
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+            >
+              <Plus class="-mx-0.5 size-3" />
+              Add project
+            </button>
+          {/if}
         </div>
       {/if}
     {:else}
@@ -771,6 +825,22 @@
     send={sendHere}
     onCheckAppUpdate={checkForUpdates}
   />
+
+  <div
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="Resize sidebar"
+    class="group/rail absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none [-webkit-app-region:no-drag]"
+    onpointerdown={startDrag}
+    onpointermove={moveDrag}
+    onpointerup={endDrag}
+    onpointercancel={endDrag}
+    ondblclick={() => saveWidth(DEFAULT_WIDTH)}
+  >
+    <span
+      class="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors {drag ? 'bg-primary/60' : 'group-hover/rail:bg-border'}"
+    ></span>
+  </div>
 </aside>
 
 {#if menu}

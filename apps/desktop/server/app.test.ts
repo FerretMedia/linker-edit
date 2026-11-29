@@ -17,6 +17,7 @@ import type { Gimp } from "./gimp/gimp.ts";
 import type { GraphicProject } from "./gimp/tools.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { linkerWithOrgs } from "./collections/testing.ts";
+import { createLinkerRelay } from "./linkerTools.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
@@ -94,7 +95,7 @@ const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
     AppOptions,
-    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "figma" | "driveSync" | "skills" | "collections" | "templates" | "linker"
+    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "figma" | "driveSync" | "skills" | "collections" | "templates" | "linker" | "linkerTools"
   >
 > & {
   store?: S;
@@ -158,6 +159,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     collections: options.collections,
     templates: options.templates,
     linker: options.linker,
+    linkerTools: options.linkerTools,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -403,46 +405,6 @@ describe("app approvals", () => {
     expect(first.client.state.defaultProvider).toBe("codex");
     first.disconnect();
     expect(setupWith({ settings }).client.state.defaultProvider).toBe("codex");
-  });
-
-  it("downloads the speech engine by itself, but not on a computer said to have no Resolve", async () => {
-    const saved: Settings = {};
-    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
-    const prepared: string[] = [];
-    let resolve: ResolveStatus = { state: "setup_needed", hint: "Install Resolve Studio." };
-    const transcriberWith = () =>
-      createTranscriber({
-        dir: "/tmp/transcripts",
-        ready: () => false,
-        prepare: (_onProgress, signal) =>
-          new Promise((_resolve, reject) => {
-            prepared.push("started");
-            signal.addEventListener("abort", () => reject(new Error("aborted")));
-          }),
-      });
-
-    // A computer that drives an edit rig: the user says so, and the download in progress stops.
-    const rig = setupWith({ settings, transcriber: transcriberWith(), checkResolve: async () => resolve });
-    rig.app.prepareTranscription();
-    expect(prepared).toEqual(["started"]);
-    expect(rig.client.state.resolveHere).toBe(true);
-    rig.send({ type: "set_resolve_here", resolveHere: false });
-    expect(saved).toEqual({ resolveHere: false });
-    expect(rig.client.state.resolveHere).toBe(false);
-    await rig.client.until((state) => state.transcription.state === "idle");
-    rig.disconnect();
-
-    // After a restart nothing downloads, until Resolve turns up on this computer after all.
-    const remote = setupWith({ settings, transcriber: transcriberWith(), checkResolve: async () => resolve });
-    remote.app.prepareTranscription();
-    await remote.app.refreshResolve();
-    expect(prepared).toEqual(["started"]);
-    expect(remote.client.state.resolveHere).toBe(false);
-    resolve = { state: "not_running" };
-    await remote.app.refreshResolve();
-    expect(saved).toEqual({ resolveHere: true });
-    expect(remote.client.state.resolveHere).toBe(true);
-    expect(prepared).toEqual(["started", "started"]);
   });
 
   it("backs the project up once per turn, before its first Resolve change, and changes nothing when it can't", async () => {
@@ -1714,6 +1676,82 @@ describe("graphic projects", () => {
     return { gimp, runs, inputs, opened, projects };
   }
 
+  it("downloads the speech engine and looks for Resolve on a computer for video, and for GIMP on one for graphics", async () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const work: string[] = [];
+    const transcriber = () =>
+      createTranscriber({
+        dir: "/tmp/transcripts",
+        ready: () => false,
+        prepare: (_onProgress, signal) =>
+          new Promise((_resolve, reject) => {
+            work.push("speech engine");
+            signal.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      });
+    const { gimp } = fakeGimp();
+    const check = gimp.check;
+    gimp.check = () => (work.push("GIMP"), check());
+    const checkResolve = async (): Promise<ResolveStatus> => (work.push("Resolve"), { state: "not_running" });
+
+    // An edit computer, as before roles: each starts by itself.
+    const rig = setupWith({ settings, transcriber: transcriber(), gimp, checkResolve });
+    rig.app.prepareTranscription();
+    await rig.app.refreshResolve();
+    expect(rig.client.state.roles).toEqual(["graphics", "video"]);
+    expect(work).toEqual(["GIMP", "speech engine", "Resolve"]);
+
+    // A laptop that drives the rig: the download stops, and nothing of video's or graphics' runs, after a restart too.
+    rig.send({ type: "set_roles", roles: ["manager"] });
+    expect(saved).toEqual({ roles: ["manager"] });
+    await rig.client.until((state) => state.transcription.state === "idle");
+    expect(rig.client.state.gimp).toBeUndefined();
+    rig.disconnect();
+    const laptop = setupWith({ settings, transcriber: transcriber(), gimp, checkResolve });
+    laptop.app.prepareTranscription();
+    await laptop.app.refreshResolve();
+    laptop.send({ type: "refresh_resolve" });
+    laptop.send({ type: "refresh_gimp" });
+    laptop.send({ type: "transcription_setup" });
+    expect(work).toEqual(["GIMP", "speech engine", "Resolve"]);
+
+    // Only the user turns them back on.
+    laptop.send({ type: "set_roles", roles: ["graphics", "video"] });
+    expect(saved).toEqual({ roles: ["graphics", "video"] });
+    expect(work).toEqual(["GIMP", "speech engine", "Resolve", "speech engine", "Resolve", "GIMP"]);
+  });
+
+  it("leaves a kind of project out while its role is off, refuses work in it, and keeps one role on", async () => {
+    const { send, client } = setupWith({ store: memoryProjectStore([{ project: workspaceProject }, { project: graphic }]), gimp: fakeGimp().gimp });
+    send({ type: "new_thread", projectId: "thumb" });
+    const cover = client.state.threadId!;
+    const shown = () => client.state.projects.map((project) => `${project.id}: ${project.threads.length}`);
+    expect(shown()).toEqual(["workspace: 1", "thumb: 1"]);
+
+    // Graphics off: its project drops out and the window on it moves on; nothing new is made in it, and nothing is deleted.
+    send({ type: "set_roles", roles: ["video"] });
+    expect(shown()).toEqual(["workspace: 1"]);
+    expect(client.state.projectId).toBe("workspace");
+    send({ type: "new_thread", projectId: "thumb" });
+    send({ type: "add_project", source: { kind: "graphic", name: "Logo", from: { preset: "square" } } });
+    send({ type: "select_thread", threadId: cover });
+    expect(client.state.projectId).toBe("workspace");
+    expect(client.toasts).toHaveLength(2);
+
+    // The last role stays on.
+    send({ type: "set_roles", roles: [] });
+    expect(client.state.roles).toEqual(["video"]);
+    expect(client.toasts).toHaveLength(3);
+
+    // A manager only shows none of its projects; graphics back on brings its project back as it was.
+    send({ type: "set_roles", roles: ["manager"] });
+    expect([shown(), client.state.threadId]).toEqual([[], null]);
+    send({ type: "set_roles", roles: ["graphics"] });
+    expect(shown()).toEqual(["thumb: 1"]);
+    expect(client.state.threadId).toBe(cover);
+  });
+
   it("runs a graphic turn while a video turn has Resolve, with GIMP's tools and not Resolve's", async () => {
     const { open, opened } = gate();
     const started = gate();
@@ -1810,6 +1848,41 @@ describe("graphic projects", () => {
     ]);
     expect(runs).toEqual([`graphic_layers in ${graphic.dir}`, `set_text in ${graphic.dir}`]);
   });
+  it("asks before Linker's changes in supervised mode, and not before a read or outside a turn's thread", async () => {
+    const calls: string[] = [];
+    const linkerTools = createLinkerRelay({
+      accessToken: async () => "token",
+      mcpUrl: "https://mcp.example/mcp",
+      fetch: (async (_url: string, init: RequestInit) => {
+        const message = JSON.parse(String(init.body)) as { id: number; method: string; params?: { name: string } };
+        if (message.method === "tools/call") calls.push(message.params!.name);
+        const tools = [{ name: "get_page", annotations: { readOnlyHint: true } }, { name: "update_theme", annotations: { readOnlyHint: false } }];
+        return Response.json({ jsonrpc: "2.0", id: message.id, result: message.method === "tools/list" ? { tools } : { content: [{ type: "text", text: "{}" }] } });
+      }) as typeof fetch,
+    });
+    const call = (id: number, name: string) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { accent: "#ff0000" } } });
+    const replies: unknown[] = [];
+    const harness = setupWith({ linkerTools }, async () => {
+      const thread = harness.client.state.threadId;
+      replies.push(await harness.app.linkerMcp(call(1, "get_page"), thread));
+      replies.push(await harness.app.linkerMcp(call(2, "update_theme"), thread));
+      replies.push(await harness.app.linkerMcp(call(3, "get_page"), "another-thread"));
+    });
+    const { client, send, turnDone } = harness;
+    send({ type: "set_approval_mode", mode: "ask" });
+    send({ type: "send", text: "make my page red" });
+    await client.until((state) => state.approvals.length > 0);
+    expect(client.state.approvals).toMatchObject([{ tool: "mcp__linker_cool__update_theme", input: { accent: "#ff0000" } }]);
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: false });
+    await turnDone();
+    expect(replies).toMatchObject([
+      { id: 1, result: { content: [{ text: "{}" }] } },
+      { id: 2, result: { content: [{ text: "The user declined this action." }], isError: true } },
+      { id: 3, result: { content: [{ text: "No Linker-Edit turn is running for this thread, so Linker's tools are refused." }], isError: true } },
+    ]);
+    expect(calls).toEqual(["get_page"]);
+  });
+
   it("adds a graphic from the user's GIMP file, leaves the file as it was, and shows each render in its panel", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-app-"));
     const source = path.join(home, "Channel template.xcf");

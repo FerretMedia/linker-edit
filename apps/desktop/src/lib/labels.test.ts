@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIGMA_TOOLS } from "../../server/figma/tools.ts";
 import { GRAPHIC_TOOLS } from "../../server/gimp/tools.ts";
-import { briefRequest, GRAPHIC_TOOLS as GRAPHIC_TOOL_NAMES, isGraphicTool, isResolveTool, lineDiff, toolLabel } from "./labels.ts";
+import { LINKER_ACCOUNT_MCP_NAME } from "../../server/rules.ts";
+import { briefRequest, GRAPHIC_TOOLS as GRAPHIC_TOOL_NAMES, isGraphicTool, isResolveTool, lineDiff, toolLabel, toolSummary } from "./labels.ts";
 
 describe("a change to the brief", () => {
   it("shows new rules against the old, line by line and in order", () => {
@@ -34,5 +35,8 @@ describe("a change to the brief", () => {
     expect([isResolveTool("mcp__linker__figma_run"), isGraphicTool("mcp__linker__figma_run")]).toEqual([false, true]);
     expect([...GRAPHIC_TOOL_NAMES].sort()).toEqual([...new Set([...GRAPHIC_TOOLS, ...FIGMA_TOOLS].map((tool) => tool.name))].sort());
     expect(toolLabel("mcp__linker__study_media", {})).toBe("study_media");
+    // Linker's own tools keep their short name too, and show what they change.
+    const addLink = `mcp__${LINKER_ACCOUNT_MCP_NAME}__add_link`;
+    expect([toolLabel(addLink, {}), toolSummary(addLink, { title: "New video" }), isResolveTool(addLink)]).toEqual(["add_link", '{"title":"New video"}', false]);
   });
 });
