@@ -61,12 +61,12 @@ const byId = (a: DriveFile, b: DriveFile) => (a.id < b.id ? -1 : 1);
 /** Who edits the project instead of this computer, and what this computer can do about it, for the chat's banner. */
 export function elsewhereText(standing: Extract<Standing, { state: "elsewhere" }>): string {
   const { holder, seenAt } = standing.lock;
-  const where = holder.kind === "ipad" ? `${holder.name}, in Resolve for iPad` : holder.name;
+  const app = holder.kind === "ipad" ? " in Resolve for iPad" : "";
   if (standing.stale) {
-    return `${where} has this project and hasn't been online since ${seenAt.slice(0, 10)}. Take it over to edit it here: you get the version it last put on Google Drive.`;
+    return `${holder.name} has this project${app} and hasn't been online since ${seenAt.slice(0, 10)}. Take it over to edit it here: you get the version it last put on Google Drive.`;
   }
   if (standing.asked) return `Asked ${holder.name} to hand this project over. Once ${holder.name} has put it on Google Drive, you can open it here.`;
-  return `${where} is editing this project. Ask it to hand the project over to edit it here.`;
+  return `${holder.name} is editing this project${app}. Ask it to hand the project over to edit it here.`;
 }
 
 export type ResolveHandoff = ReturnType<typeof createResolveHandoff>;

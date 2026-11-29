@@ -78,7 +78,7 @@ describe("Resolve hand-off through Google Drive", () => {
     expect(lockOnDrive()).toMatchObject({ holder: ipad, wanted: null, drpMd5: md5(exported) });
     expect(onDrive("clip.mov")).toBeTruthy();
     expect(desk.handoff.standing(desk.project)).toMatchObject({ state: "elsewhere", stale: false, asked: false });
-    await expect(desk.handoff.claim(desk.project)).rejects.toThrow("Jane's iPad, in Resolve for iPad is editing this project");
+    await expect(desk.handoff.claim(desk.project)).rejects.toThrow("Jane's iPad is editing this project in Resolve for iPad");
   });
 
   it("does nothing on a hand-off nobody asked for", async () => {

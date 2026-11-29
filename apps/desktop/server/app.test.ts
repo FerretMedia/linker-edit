@@ -1577,7 +1577,7 @@ describe("app projects", () => {
       await client.until((state) => client.toasts.includes('Handed "Doc" over to Jane\'s iPad.') && state.blocked?.handoff === "ask");
       expect(fileOnDrive("Doc.drp")!.content!.toString()).toBe("the rig's version");
       expect(lockOnDrive()).toMatchObject({ holder: ipad, wanted: null, drpMd5: createHash("md5").update("the rig's version").digest("hex") });
-      expect(client.state.blocked).toMatchObject({ message: expect.stringContaining("Jane's iPad, in Resolve for iPad is editing this project"), canOpen: false, handoff: "ask" });
+      expect(client.state.blocked).toMatchObject({ message: expect.stringContaining("Jane's iPad is editing this project in Resolve for iPad"), canOpen: false, handoff: "ask" });
 
       // Nothing here changes it meanwhile, whatever the UI offers.
       send({ type: "send", text: "trim the intro" });
