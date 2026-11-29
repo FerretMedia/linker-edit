@@ -29,13 +29,14 @@ test("a project goes in a series inside a sub-brand of a brand, and gets the bra
   await page.getByRole("button", { name: "Save rules" }).click();
   await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
 
-  // A skill of its own, which adds to the one every project gets.
+  // A skill of its own, which adds to the one every video project gets, and is listed only there too.
   await page.getByRole("button", { name: "Add skill" }).click();
   await page.getByRole("combobox", { name: "Skill name" }).fill("color-grading");
-  await expect(page.getByText("Adds to the color-grading skill every project gets")).toBeVisible();
+  await expect(page.getByText("Adds to the color-grading skill every video project gets")).toBeVisible();
   await page.getByRole("textbox", { name: "Skill text" }).fill("Warm highlights.");
   await page.getByRole("button", { name: "Save skill" }).click();
   await expect(page.getByRole("textbox", { name: "Skill text" })).toHaveCount(0);
+  await expect(page.getByTitle("Listed only in video projects")).toHaveText("video projects");
   expect(fs.readFileSync(path.join(dir, "collections", "ferret-media", "skills", "color-grading", "SKILL.md"), "utf8")).toContain("Warm highlights.");
   await page.getByRole("button", { name: "Add skill" }).click();
   await page.getByRole("combobox", { name: "Skill name" }).fill("podcast");
