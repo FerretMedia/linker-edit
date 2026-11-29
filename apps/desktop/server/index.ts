@@ -7,6 +7,7 @@ import { createAppUpdates } from "./appUpdate.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { APP_ROOT, loadConfigOrExit } from "./config.ts";
 import { createGoogleAuth } from "./drive/auth.ts";
+import { createDriveBrands } from "./drive/brands.ts";
 import { createDriveClient } from "./drive/client.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
 import { createGimp } from "./gimp/gimp.ts";
@@ -78,8 +79,8 @@ const linker = createLinker({ ...config.linker, redirectUri: `http://127.0.0.1:$
 // Google Drive, where the Drive sync keeps projects; only in a build with Linker-Edit's Google client.
 const google = config.google.client ? createGoogleAuth({ ...config.google, client: config.google.client }) : undefined;
 // Projects this computer mirrors sync with Drive through Linker-Edit's own engine, not Google Drive for desktop.
-const driveSync =
-  google && createDriveSync({ drive: createDriveClient({ token: google.token, url: config.google.url }), accountId: google.accountId, computer: os.hostname() });
+const drive = google && createDriveClient({ token: google.token, url: config.google.url });
+const driveSync = google && drive && createDriveSync({ drive, accountId: google.accountId, computer: os.hostname() });
 google?.onStatus(() => driveSync?.wake());
 // Linker Connect: up to 3 of your edit computers at their own addresses at Linker, through Cloudflare Tunnels.
 const connectSessions = createSessions({ file: config.connect.sessionsFile });
@@ -160,6 +161,7 @@ const app = createApp({
   linker,
   google,
   driveSync,
+  driveBrands: google && drive && ((host) => createDriveBrands({ drive, accountId: google.accountId, host })),
   connect,
   settings: fileSettings(config.settingsFile),
   setup: {

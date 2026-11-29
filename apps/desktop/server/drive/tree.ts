@@ -44,7 +44,7 @@ export interface DriveTree {
 }
 
 /** Up to limit of the calls at a time, answers in order. */
-async function inParallel<T>(calls: (() => Promise<T>)[], limit: number): Promise<T[]> {
+export async function inParallel<T>(calls: (() => Promise<T>)[], limit: number): Promise<T[]> {
   const answers: T[] = new Array(calls.length);
   let next = 0;
   const worker = async () => {

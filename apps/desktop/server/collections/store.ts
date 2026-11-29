@@ -27,6 +27,11 @@ export interface SavedCollection {
   lessons: Lesson[];
   /** Approved edits of its projects, newest first. */
   edits: ApprovedEdit[];
+  /**
+   * When someone last changed it, ISO 8601; missing for a brand nobody changed since it was made from its org. Of
+   * this computer's copy and Google Drive's, the newer one wins.
+   */
+  updatedAt?: string;
 }
 
 /** What a new collection starts with besides what create() is given. */
@@ -35,8 +40,8 @@ export const NEW_COLLECTION = { library: [], musicOnlyFromHere: false, autonomou
 export interface CollectionStore {
   /** Every collection that could be read, in the order they were made. */
   load(): SavedCollection[];
-  /** A brand passes its org's id, so it has the same id on every computer; others get a new one. */
-  create(fields: Pick<SavedCollection, "kind" | "name" | "parentId" | "orgId" | "icon" | "rules"> & { id?: string }): SavedCollection;
+  /** A brand passes its org's id, so it has the same id on every computer, and one from Drive its own; others get a new one. */
+  create(fields: Pick<SavedCollection, "kind" | "name" | "parentId" | "orgId" | "icon" | "rules"> & Partial<SavedCollection>): SavedCollection;
   save(collection: SavedCollection): void;
   /** Gives a collection another id, keeping its folder and everything in it. */
   rekey(from: string, to: string): void;
@@ -106,6 +111,47 @@ interface CollectionFile {
   autonomous?: boolean;
   lessons?: Lesson[];
   edits?: ApprovedEdit[];
+  updatedAt?: string;
+}
+
+function fromFile(saved: CollectionFile, rules: string): SavedCollection {
+  return {
+    id: saved.id,
+    kind: saved.kind === "workspace" ? "subbrand" : saved.kind,
+    name: saved.name,
+    parentId: saved.parentId ?? null,
+    orgId: typeof saved.orgId === "string" ? saved.orgId : null,
+    icon: saved.icon,
+    rules,
+    library: Array.isArray(saved.library) ? saved.library : [],
+    musicOnlyFromHere: saved.musicOnlyFromHere === true,
+    autonomous: saved.autonomous === true,
+    lessons: Array.isArray(saved.lessons) ? saved.lessons : [],
+    edits: Array.isArray(saved.edits) ? saved.edits : [],
+    ...(typeof saved.updatedAt === "string" ? { updatedAt: saved.updatedAt } : {}),
+  };
+}
+
+/** A collection.json and its SKILL.md, as on Google Drive; null when they aren't ones this version reads. */
+export function parseCollection(json: string, skill: string): SavedCollection | null {
+  try {
+    const saved = JSON.parse(json) as CollectionFile | null;
+    const kinds: unknown[] = ["brand", "subbrand", "series", "workspace"];
+    if (saved?.version !== VERSION || typeof saved.id !== "string" || typeof saved.name !== "string" || !kinds.includes(saved.kind)) return null;
+    return fromFile(saved, skillBody(skill));
+  } catch {
+    return null;
+  }
+}
+
+/** A collection's collection.json and SKILL.md as Google Drive keeps them. */
+export function collectionTexts(collection: SavedCollection): { json: string; skill: string } {
+  const { rules, ...fields } = collection;
+  const file: CollectionFile = { version: VERSION, ...fields };
+  return {
+    json: `${JSON.stringify(file, null, 2)}\n`,
+    skill: rules.trim() ? `---\n${frontMatter(collectionSlug(collection.name), collection)}\n---\n\n${rules}` : "",
+  };
 }
 
 /** "Ferret Media" → "ferret-media", safe as a folder name everywhere. */
@@ -224,21 +270,7 @@ export function fileCollectionStore(options: { root: string; onError?: (error: u
       }
       const skill = readText(path.join(dirOf(folder), RULES_FILE));
       // All of a RULES.md is rules, whatever it starts with.
-      const rules = skill === null ? (readText(path.join(dirOf(folder), OLD_RULES_FILE)) ?? "") : skillBody(skill);
-      return {
-        id,
-        kind: saved.kind === "workspace" ? "subbrand" : saved.kind,
-        name: saved.name,
-        parentId: saved.parentId ?? null,
-        orgId: typeof saved.orgId === "string" ? saved.orgId : null,
-        icon: saved.icon,
-        rules,
-        library: Array.isArray(saved.library) ? saved.library : [],
-        musicOnlyFromHere: saved.musicOnlyFromHere === true,
-        autonomous: saved.autonomous === true,
-        lessons: Array.isArray(saved.lessons) ? saved.lessons : [],
-        edits: Array.isArray(saved.edits) ? saved.edits : [],
-      };
+      return fromFile(saved, skill === null ? (readText(path.join(dirOf(folder), OLD_RULES_FILE)) ?? "") : skillBody(skill));
     } catch (error) {
       unreadable.add(id);
       onError(error);

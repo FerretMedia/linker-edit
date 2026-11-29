@@ -17,7 +17,7 @@ import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import { writeBrief } from "./projects/brief.ts";
-import { fileProjectStore, NEW_THREAD_SIDEBAR, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { fileProjectStore, NEW_THREAD_SIDEBAR, type DriveLink, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import type { PreviewEvent, PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession, TurnSink } from "./providers/types.ts";
@@ -89,7 +89,7 @@ const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
     AppOptions,
-    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker"
+    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "driveBrands" | "skills" | "collections" | "templates" | "linker"
   >
 > & {
   store?: S;
@@ -148,6 +148,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     transcriber: options.transcriber,
     gimp: options.gimp,
     driveSync: options.driveSync,
+    driveBrands: options.driveBrands,
     skills: options.skills,
     collections: options.collections,
     templates: options.templates,
@@ -1494,7 +1495,7 @@ describe("app projects", () => {
     expect([...store.projects.keys()]).toEqual(["workspace"]);
   });
 
-  it("syncs the projects this computer mirrors on Google Drive, and shows how each stands", () => {
+  it("syncs the projects this computer mirrors on Google Drive, and shows how each stands", async () => {
     const drive = { folderId: "f1", accountId: "a1" };
     const calls: string[] = [];
     const statuses = new Map<string, DriveSync>();
@@ -1506,18 +1507,35 @@ describe("app projects", () => {
       onStatus: (listener) => void (listeners.status = listener),
       onChanged: (listener) => void (listeners.changed = listener),
     };
-    const store = memoryProjectStore([{ project: linked("Doc", "doc-id", { drive, mirrored: true }) }, { project: { ...workspaceProject, drive } }]);
-    const { app, client, send } = setupWith({ store, driveSync });
+    let moved: Promise<DriveLink> | undefined;
+    const driveBrands: NonNullable<AppOptions["driveBrands"]> = () => ({
+      status: () => undefined,
+      onChange: () => {},
+      refresh: async () => {},
+      changedHere: () => {},
+      moveToDrive: (_project, save) => (moved = Promise.resolve(save(drive)).then(() => drive)),
+      place: async (link, project) => void calls.push(`place ${link.folderId} ${project.name} in ${project.in}`),
+      mirror: async () => "",
+    });
+    const store = memoryProjectStore([{ project: linked("Doc", "doc-id", { drive, mirrored: true }) }, { project: { ...workspaceProject } }]);
+    const { client, send } = setupWith({ store, driveSync, driveBrands });
     const doc = () => client.state.projects.find((project) => project.id === "doc")!;
     expect(calls).toEqual(["start doc /projects/Doc f1"]);
 
-    app.mirrorOnDrive("workspace", drive);
+    // Move to Drive: the link is saved before the sync starts.
+    send({ type: "move_to_drive", projectId: "workspace" });
+    await moved;
     expect(calls).toEqual(["start doc /projects/Doc f1", "start workspace /work f1"]);
     expect(store.projects.get("workspace")).toMatchObject({ drive, mirrored: true });
+    expect(client.state.projects.find((project) => project.id === "workspace")?.drive).toEqual({ folderId: "f1" });
 
     statuses.set("doc", { state: "syncing", done: 50, total: 200 });
     listeners.status();
     expect(doc().sync).toEqual({ state: "syncing", done: 50, total: 200 });
+
+    // Its folder on Drive follows a rename, as it follows a move to another brand.
+    send({ type: "update_project", projectId: "doc", name: "Doc final" });
+    expect(calls.at(-1)).toBe("place f1 Doc final in null");
 
     // Another computer renamed it, and its linker-edit.json came down.
     store.projects.set("doc", { ...store.projects.get("doc")!, name: "Doc v2" });
