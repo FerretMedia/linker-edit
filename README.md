@@ -165,6 +165,8 @@ Claude also gets Resolve's own MCP server:
 
 These refusals run in a hook that Claude's `bypassPermissions` doesn't skip. Codex gets only the read-only docs tools, because it has no hook to check a script or back the project up first. No agent gets Resolve's `run_script_unsafe` tool, its `launch_resolve` tool (`start_resolve` replaces it), or its tools for deleting LUTs.
 
+Signed in with Linker, Claude and Codex also get Linker's own tools, from `mcp.linker.cool`, in a `linker_cool` MCP server. They work on your Linker page, links, look, clients and numbers. Linker-Edit passes each call on with your sign-in. Tools Linker marks as read-only run straight away. Changes run straight away with full access and show Allow/Deny in Supervised mode. Your Linker plan and Linker's AI connector switch decide what answers. Signed out, the agents get no Linker tools.
+
 ## Projects and threads
 
 A **project** is one Resolve project with its own folder: its edit history, `PROJECT.md` (what this video is, kept by the agent), exports, and its **threads**. A project can also be a graphic made in GIMP; see [Graphics in GIMP](#graphics-in-gimp). A thread is one chat with an agent. Start a new one with the pen icon at the top of the sidebar; rename, archive or delete one with a right-click.

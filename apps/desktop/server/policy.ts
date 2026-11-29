@@ -2,7 +2,7 @@ import type { ApprovalMode } from "../shared/protocol.ts";
 import { GRAPHIC_TOOLS } from "./gimp/tools.ts";
 import { LIBRARY_IMPORT } from "./library/tools.ts";
 import { findResolveTool } from "./resolve/tools.ts";
-import { LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "./rules.ts";
+import { LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "./rules.ts";
 
 const READ_ONLY_TOOLS = new Set([
   "Read",
@@ -18,6 +18,7 @@ const READ_ONLY_TOOLS = new Set([
 ]);
 
 const LINKER_PREFIX = `mcp__${LINKER_MCP_NAME}__`;
+const LINKER_ACCOUNT_PREFIX = `mcp__${LINKER_ACCOUNT_MCP_NAME}__`;
 const RESOLVE_PREFIX = `mcp__${RESOLVE_MCP_NAME}__`;
 
 /** Resolve's own MCP tools that only read: its scripting API and docs, and the LUTs and DCTLs it has. */
@@ -95,8 +96,8 @@ export function isGraphicWrite(toolName: string): boolean {
 /** In "ask" mode: does this tool call need the user's OK before it runs? */
 export function needsApproval(toolName: string, input: Record<string, unknown>): boolean {
   if (READ_ONLY_TOOLS.has(toolName)) return false;
-  // The Linker-Edit server asks for its own tools' writes itself, for every agent alike.
-  if (toolName.startsWith(LINKER_PREFIX)) return false;
+  // The Linker-Edit server asks for its own tools' writes and Linker's itself, for every agent alike.
+  if (toolName.startsWith(LINKER_PREFIX) || toolName.startsWith(LINKER_ACCOUNT_PREFIX)) return false;
   if (toolName.startsWith(RESOLVE_PREFIX)) return !RESOLVE_READS.has(toolName.slice(RESOLVE_PREFIX.length));
   // Claude Code on Windows runs shell commands through PowerShell instead of Bash.
   const shell = toolName === "Bash" || toolName === "PowerShell";

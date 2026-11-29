@@ -12,6 +12,7 @@ import type { Gimp } from "./gimp/gimp.ts";
 import type { GraphicProject } from "./gimp/tools.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { linkerWithOrgs } from "./collections/testing.ts";
+import { createLinkerRelay } from "./linkerTools.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
@@ -89,7 +90,7 @@ const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
     AppOptions,
-    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker"
+    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker" | "linkerTools"
   >
 > & {
   store?: S;
@@ -152,6 +153,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     collections: options.collections,
     templates: options.templates,
     linker: options.linker,
+    linkerTools: options.linkerTools,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -1840,6 +1842,41 @@ describe("graphic projects", () => {
     ]);
     expect(runs).toEqual([`graphic_layers in ${graphic.dir}`, `set_text in ${graphic.dir}`]);
   });
+  it("asks before Linker's changes in supervised mode, and not before a read or outside a turn's thread", async () => {
+    const calls: string[] = [];
+    const linkerTools = createLinkerRelay({
+      accessToken: async () => "token",
+      mcpUrl: "https://mcp.example/mcp",
+      fetch: (async (_url: string, init: RequestInit) => {
+        const message = JSON.parse(String(init.body)) as { id: number; method: string; params?: { name: string } };
+        if (message.method === "tools/call") calls.push(message.params!.name);
+        const tools = [{ name: "get_page", annotations: { readOnlyHint: true } }, { name: "update_theme", annotations: { readOnlyHint: false } }];
+        return Response.json({ jsonrpc: "2.0", id: message.id, result: message.method === "tools/list" ? { tools } : { content: [{ type: "text", text: "{}" }] } });
+      }) as typeof fetch,
+    });
+    const call = (id: number, name: string) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { accent: "#ff0000" } } });
+    const replies: unknown[] = [];
+    const harness = setupWith({ linkerTools }, async () => {
+      const thread = harness.client.state.threadId;
+      replies.push(await harness.app.linkerMcp(call(1, "get_page"), thread));
+      replies.push(await harness.app.linkerMcp(call(2, "update_theme"), thread));
+      replies.push(await harness.app.linkerMcp(call(3, "get_page"), "another-thread"));
+    });
+    const { client, send, turnDone } = harness;
+    send({ type: "set_approval_mode", mode: "ask" });
+    send({ type: "send", text: "make my page red" });
+    await client.until((state) => state.approvals.length > 0);
+    expect(client.state.approvals).toMatchObject([{ tool: "mcp__linker_cool__update_theme", input: { accent: "#ff0000" } }]);
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: false });
+    await turnDone();
+    expect(replies).toMatchObject([
+      { id: 1, result: { content: [{ text: "{}" }] } },
+      { id: 2, result: { content: [{ text: "The user declined this action." }], isError: true } },
+      { id: 3, result: { content: [{ text: "No Linker-Edit turn is running for this thread, so Linker's tools are refused." }], isError: true } },
+    ]);
+    expect(calls).toEqual(["get_page"]);
+  });
+
   it("adds a graphic from the user's GIMP file, leaves the file as it was, and shows each render in its panel", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-app-"));
     const source = path.join(home, "Channel template.xcf");
