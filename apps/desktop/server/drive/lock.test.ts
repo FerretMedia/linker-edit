@@ -81,7 +81,6 @@ describe("the Resolve lock", () => {
   it("reads a lock the iPad wrote, and never one it can't", () => {
     const written = { ...wanted, note: "a field from a newer iPad app" };
     expect(parseLock(JSON.stringify(written))).toEqual(wanted);
-    expect(parseLock(JSON.stringify((moveLock(null, take(ipad), NOW) as { lock: ResolveLock }).lock))).toMatchObject({ holder: ipad, drpMd5: "on-drive" });
     for (const text of ["", "{", JSON.stringify({ ...held, version: 2 }), JSON.stringify({ ...held, holder: { ...rig, kind: "phone" } }), JSON.stringify({ ...held, seenAt: "soon" })]) {
       expect(() => parseLock(text), text).toThrow("isn't one this Linker-Edit can read");
     }

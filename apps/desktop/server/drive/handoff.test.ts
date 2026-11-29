@@ -130,15 +130,16 @@ describe("Resolve hand-off through Google Drive", () => {
 
     // The laptop's sync hasn't run since: claim brings the .drp down itself.
     expect(fs.existsSync(path.join(laptopSide.dir, "resolve", "Launch reel.drp"))).toBe(false);
-    expect(await laptopSide.pass()).toMatchObject({ state: "here", update: true });
     const { drp } = await laptopSide.handoff.claim(laptopSide.project);
     expect(drp).toEqual({ file: path.join(laptopSide.dir, "resolve", "Launch reel.drp"), md5: md5("handed over") });
+    expect(laptopSide.handoff.standing(laptopSide.project)).toMatchObject({ state: "here", update: true });
     laptopSide.handoff.imported(laptopSide.project, drp!.md5);
     expect(laptopSide.handoff.standing(laptopSide.project)).toMatchObject({ state: "here", update: false });
 
-    // The rig exported it, so its copy is that version too: taking it back later imports only what changed since.
-    await desk.handoff.ask(desk.project);
-    expect(desk.handoff.standing(desk.project)).toMatchObject({ state: "elsewhere", asked: true });
+    // The laptop lets it go unchanged. The rig exported that version, so taking it back imports nothing.
+    await laptopSide.handoff.release(laptopSide.project);
+    expect(await desk.handoff.claim(desk.project)).toEqual({ took: true, drp: null });
+    expect(lockOnDrive()).toMatchObject({ holder: rig, drpMd5: md5("handed over") });
   });
 
   it("gives up on a lock another device wrote over before the read-back", async () => {
