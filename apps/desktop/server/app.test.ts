@@ -1654,7 +1654,7 @@ describe("graphic projects", () => {
       status: () => (installed ? { state: "found", console: "gimp-console-3.exe", app: "gimp-3.exe", version: "3.2.8" } : { state: "not_installed", download: GIMP_DOWNLOAD_URL }),
       check: async () => gimp.status(),
       onStatus: () => {},
-      run: async (tool, input, dir) => {
+      run: async (tool, input, { projectDir: dir }) => {
         runs.push(`${tool} in ${dir}`);
         if (tool === "render") {
           fs.mkdirSync(path.join(dir, "renders"), { recursive: true });

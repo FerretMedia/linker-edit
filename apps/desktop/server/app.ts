@@ -67,7 +67,8 @@ import type { UsageService } from "./usage/summary.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
-import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile } from "./gimp/tools.ts";
+import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
+import { listTemplates } from "./templates/templates.ts";
 
 export interface AppOptions {
   version: string;
@@ -884,6 +885,12 @@ export function createApp(options: AppOptions) {
     for (const target of client ? [client] : viewers) send(target, message);
   }
 
+  /** A graphic project as its tools see it, with the templates of its brand, sub-brand and series. */
+  const graphicProject = (saved: SavedProject): GraphicProject => ({
+    projectDir: saved.dir,
+    templates: listTemplates(collections.templateRoots(saved.collection?.id ?? null)),
+  });
+
   function openInGimp(client: Client, projectId: string, name: unknown) {
     const project = projects.get(projectId);
     if (!project || !options.gimp || typeof name !== "string") return;
@@ -1109,7 +1116,7 @@ export function createApp(options: AppOptions) {
       }
     } else {
       toast(client, `Making "${name}" in GIMP…`, "info");
-      const made = await gimp.run("graphic_new", { name: folderName(name), preset }, saved.dir);
+      const made = await gimp.run("graphic_new", { name: folderName(name), preset }, { projectDir: saved.dir, templates: [] });
       if (made.isError) problem = made.text;
     }
     const state = addProject(saved);
@@ -1570,7 +1577,7 @@ export function createApp(options: AppOptions) {
     if (approvalMode === "ask" && !definition.annotations.readOnlyHint && !(await entry.thread.requestApproval(`mcp__${LINKER_MCP_NAME}__${tool}`, input))) {
       return { text: "The user declined this action.", isError: true };
     }
-    const result = await options.gimp.run(tool, input, project.saved.dir);
+    const result = await options.gimp.run(tool, input, graphicProject(project.saved));
     if (!result.isError && !definition.annotations.readOnlyHint) {
       const opened = typeof input.name === "string" ? inGimp.get(gimpKey(project.saved.id, input.name.replace(/\.xcf$/i, "").trim())) : undefined;
       if (opened && tool !== "render" && tool !== "export") opened.outdated = true;

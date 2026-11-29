@@ -107,7 +107,7 @@ describe.skipIf(!realGimp)(`a template's preview in ${gimpLabel}`, { timeout: 12
     const { gimp, render } = worker(realGimp!);
     const projectDir = tempDir();
     const tool = async (name: string, input: Record<string, unknown>) => {
-      const reply = await runGraphicTool(name, input, { projectDir, gimp });
+      const reply = await runGraphicTool(name, input, { projectDir, templates: [], gimp });
       expect(reply.isError, reply.text).toBe(false);
     };
     await tool("graphic_new", { name: "made", preset: "youtube_thumbnail", background: "#1a3d7c" });
