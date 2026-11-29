@@ -657,6 +657,26 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(calls().filter((call) => call[0] === "SmartReframe")).toEqual([["SmartReframe", "v1"]]);
     });
 
+    // add_captions renders its overlays into the project's captions folder, at the timeline's size.
+    it("leaves caption overlays out, and says to make again those made for another frame", async () => {
+      const project = path.join(os.tmpdir(), "Talk");
+      const overlay = (id: string, resolution: string) => ({ id, name: `${id}.mov`, path: path.join(project, "captions", `${id}.mov`), props: { Resolution: resolution } });
+      const captions = (id: string, track: number) => [{ id, name: `${id}.mov`, start: 90000 + 10 * track, end: 90050, media: id }];
+      const { tool, calls } = setup({
+        ...short(),
+        project: {
+          ...STATE.project,
+          timelines: [{ ...short().project.timelines[0]!, video: [[shot("v1", 90000)], captions("tall", 1), captions("wide", 2)] }],
+        },
+        media: { name: "Master", clips: [...short().media.clips, overlay("tall", "1080x1920"), overlay("wide", "1920x1080")] },
+      });
+      const result = await tool<Result & { captions?: string[] }>("reframe", { timeline: "AI - Short" }, { dir: project });
+      expect(result.json.clips.map((clip) => clip.id)).toEqual(["v1"]);
+      expect(changes(calls()).filter((call) => call[1] !== "v1")).toEqual([]);
+      expect(result.json.captions).toEqual(["wide.mov (video track 3 at frame 90020), id wide"]);
+      expect(result.json.note).toContain("Captions made for another frame size: take them off with remove_clips and call add_captions again on this timeline.");
+    });
+
     it("refuses points outside the picture and shapes it doesn't make", async () => {
       const { tool, calls } = setup(short());
       expect(await refusal(tool("reframe", { timeline: "AI - Short", clips: [{ id: "v1", x: 1.5 }] }))).toMatch(/fractions of the picture/);

@@ -535,7 +535,7 @@ const HANDLERS: Record<string, Handler> = {
     const shape = text(input.shape) ?? "vertical";
     if (!Object.hasOwn(SHAPES, shape)) throw new Error('shape is "vertical" or "square".');
     const subjects = subjectsOf(input.clips);
-    type Clip = { id: string; source_id: string; name: string; track: number; start: number; end: number; resolution: unknown };
+    type Clip = { id: string; source_id: string; name: string; track: number; start: number; end: number; resolution: unknown; file: unknown };
     const target = await connection.runScript<{
       id: string;
       name: string;
@@ -548,15 +548,23 @@ const HANDLERS: Record<string, Handler> = {
     }>("reframe_prepare", { timeline: input.timeline, name: text(input.name), shape, ...SHAPES[shape as Shape], by_hand: subjects.size > 0 }, 60);
     const frame = { width: Number(target.width), height: Number(target.height) };
     const sizing = inputSizing(target.sizing);
+    const where = (clip: Clip) => `${clip.name} (video track ${clip.track} at frame ${clip.start})`;
+    // add_captions renders its overlays at the timeline's size: they are made again for another frame, never reframed.
+    const isCaptions = (clip: Clip) => typeof clip.file === "string" && clip.file !== "" && path.relative(path.join(context.dir, "captions"), path.dirname(clip.file)) === "";
+    const fits = (clip: Clip) => {
+      const size = parseResolution(clip.resolution);
+      return size?.width === frame.width && size.height === frame.height;
+    };
+    const remake = target.clips.filter((clip) => isCaptions(clip) && !fits(clip)).map((clip) => `${where(clip)}, id ${clip.id}`);
     // Reframing a vertical timeline again changes only the clips named, so the others keep what Smart Reframe did.
-    const named = target.in_place && subjects.size > 0 ? target.clips.filter((clip) => subjects.has(clip.source_id)) : target.clips;
+    const named = (target.in_place && subjects.size > 0 ? target.clips.filter((clip) => subjects.has(clip.source_id)) : target.clips).filter((clip) => !isCaptions(clip));
     const unknown = [...subjects.keys()].filter((id) => !target.clips.some((clip) => clip.source_id === id));
     const framed = named.flatMap((clip) => {
       const source = parseResolution(clip.resolution);
       const subject = subjects.get(clip.source_id);
       return source ? [{ clip, source, subject, properties: frameClip(source, frame, sizing, subject ?? MIDDLE) }] : [];
     });
-    const keptAsIs = named.filter((clip) => !parseResolution(clip.resolution)).map((clip) => `${clip.name} (video track ${clip.track} at frame ${clip.start})`);
+    const keptAsIs = named.filter((clip) => !parseResolution(clip.resolution)).map(where);
     const refused = framed.length
       ? (await connection.runScript<{ refused: string[] }>("reframe_apply", { timeline: target.id, clips: framed.map(({ clip, properties }) => ({ id: clip.id, properties })) }, 60)).refused
       : [];
@@ -584,6 +592,7 @@ const HANDLERS: Record<string, Handler> = {
       clips.length > MAX_FRAMES ? `The images show the middle frame of the first ${MAX_FRAMES} clips; view_frames shows the rest.` : "The images show each clip's middle frame, in order.",
       ...(soft.length ? [`Enlarged past their own size, so soft: ${soft.join(", ")}.`] : []),
       ...(input.smart_reframe !== false && !smart ? ["This Resolve has no Smart Reframe: clips without a subject are centred."] : []),
+      ...(remake.length ? ["Captions made for another frame size: take them off with remove_clips and call add_captions again on this timeline."] : []),
     ];
     return {
       result: {
@@ -596,6 +605,7 @@ const HANDLERS: Record<string, Handler> = {
         clips,
         frames: stills?.frames.map(({ frame, ok }) => ({ frame, ok })) ?? [],
         ...(keptAsIs.length ? { kept_as_is: keptAsIs } : {}),
+        ...(remake.length ? { captions: remake } : {}),
         ...(unknown.length ? { unknown_clips: unknown } : {}),
         ...(refused.length ? { refused } : {}),
         note: notes.join(" "),

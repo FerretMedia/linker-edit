@@ -188,7 +188,7 @@ const tools: ResolveTool[] = [
     name: "reframe",
     kind: "write",
     description:
-      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are.',
+      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are, and so do captions from add_captions: the result lists those to make again for the new frame.',
     inputSchema: {
       type: "object",
       properties: {
