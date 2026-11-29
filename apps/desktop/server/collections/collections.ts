@@ -14,10 +14,11 @@ import {
 } from "../../shared/protocol.ts";
 import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
 import { graphicNames } from "../gimp/tools.ts";
+import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
-import { agentRules, AUTONOMOUS_RULES, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
+import { agentRules, AUTONOMOUS_RULES, designRules, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
 import { formatBytes, SKILL_IMPORT_LIMITS } from "../../shared/skillImport.ts";
 import { parseGitLink } from "../../shared/gitSource.ts";
 import { GitError, skillsFromGit, updatesFromGit } from "../skills/git.ts";
@@ -547,7 +548,7 @@ export function createCollections(host: CollectionsHost) {
      * The agent's rules for this project: the editing rules, then those of its brand, sub-brand, series and its
      * own, each with the lessons learned there, and the skills for its kind. A setup thread gets the setup assistant's
      * rules instead, without skills: it writes a brief and changes nothing, and skills say how to do the work. A graphic
-     * gets the graphic rules with only its collections' and its skills.
+     * or a graphic design gets the rules of the program it's made in, with only its collections' and its skills.
      */
     rulesFor(project: SavedProject): string {
       const chain = collectionChain(collections, project);
@@ -560,7 +561,9 @@ export function createCollections(host: CollectionsHost) {
       // Like a repository inside folders with instructions of their own: each heading names the file it is from.
       const sources: RuleSource[] = chain.map((part) => ({ heading: `${label(part)} (${store.rulesFile(part.id) ?? RULES_FILE})`, text: briefText(part) }));
       const skills = skillsSection(listSkills(skillRoots(project), project.kind));
-      if (project.kind === "graphic") {
+      const { worksIn } = PROJECT_KINDS[project.kind];
+      if (worksIn === "figma") return designRules(sources, skills, project.figma ?? null);
+      if (worksIn === "gimp") {
         const { template } = project;
         if (!template) return graphicRules(sources, skills, graphicNames({ projectDir: project.dir }));
         const from = templateRoots(project.collection?.id ?? null).find((root) => path.resolve(root.dir) === path.resolve(path.dirname(template)));

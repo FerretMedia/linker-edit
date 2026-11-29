@@ -9,6 +9,7 @@ import * as zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "./app.ts";
+import { createFigmaBridge } from "./figma/bridge.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import { memoryLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";
@@ -106,7 +107,10 @@ describe("staticFile", () => {
   });
 });
 
+const FIGMA_TOKEN = "f".repeat(48);
+
 describe("server", () => {
+  const figma = createFigmaBridge({ token: FIGMA_TOKEN });
   let server: http.Server;
   let port: number;
   let gate: RemoteGate | null = null;
@@ -127,13 +131,14 @@ describe("server", () => {
         return "Jane <Doe>";
       },
     };
-    server = createServer(app, dist, "secret", { gate: () => gate, computers: async () => [] }, linker);
+    server = createServer(app, dist, "secret", { gate: () => gate, computers: async () => [] }, linker, undefined, undefined, figma);
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     port = (server.address() as AddressInfo).port;
   });
 
   afterAll(() => {
+    figma.close();
     server.closeAllConnections();
     server.close();
   });
@@ -175,6 +180,13 @@ describe("server", () => {
       status: 200,
       body: '{"text":"There is no Resolve tool called list_timelines.","isError":true}',
     });
+    const linker = { message: { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "get_page" } }, thread: "t" };
+    expect((await post("/api/linker-mcp", linker)).status).toBe(403);
+    expect(JSON.parse((await post("/api/linker-mcp", linker, "secret")).body)).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      result: { content: [{ type: "text", text: "No Linker-Edit turn is running for this thread, so Linker's tools are refused." }], isError: true },
+    });
   });
 
   it("serves a graphic project's renders, and nothing else in its folder or another project's", async () => {
@@ -195,7 +207,7 @@ describe("server", () => {
     }
     expect(await post("/api/graphic-tool", { tool: "render", input: { name: "thumb" }, thread: "t" }, "secret")).toEqual({
       status: 200,
-      body: '{"text":"There is no graphic tool called render.","isError":true}',
+      body: '{"text":"No turn is running in a graphic project for this thread, so graphic tools are refused.","isError":true}',
     });
   });
 
@@ -274,6 +286,23 @@ describe("server", () => {
       expect((await get("/", { ...owner, "tailscale-user-login": "bob@example.com" })).status).toBe(403);
       expect(await connects(owner, "https://studio.tail1234.ts.net:8443")).toBe(true);
       expect(await connects(owner, "https://evil.example")).toBe(false);
+    } finally {
+      gate = null;
+    }
+  });
+
+  it("opens /figma only for the Figma plugin on this computer", async () => {
+    const opens = async (origin: string, headers: Record<string, string> = {}) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/figma?token=${FIGMA_TOKEN}`, { origin, headers });
+      const [event] = await Promise.race([once(socket, "open").then(() => ["open"]), once(socket, "unexpected-response").then(() => ["refused"])]);
+      socket.terminate();
+      return event === "open";
+    };
+    expect(await opens("null")).toBe(true);
+    expect(await opens("https://evil.example")).toBe(false);
+    gate = { host: "studio.tail1234.ts.net:8443", owner: "jane@example.com" };
+    try {
+      expect(await opens("null", { host: "studio.tail1234.ts.net:8443", "x-forwarded-for": "100.64.0.2", "tailscale-user-login": "jane@example.com" })).toBe(false);
     } finally {
       gate = null;
     }

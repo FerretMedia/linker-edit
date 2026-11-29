@@ -6,9 +6,12 @@ import type { Readable } from "node:stream";
 import type {
   AppMeta,
   ApprovalMode,
+  ComputerRole,
   ComputerSetup,
   ChatItem,
   ClientMessage,
+  FigmaLink,
+  FigmaStatus,
   GraphicView,
   LibraryClientMessage,
   LibraryFolder,
@@ -18,6 +21,7 @@ import type {
   LinkerConnect,
   LocalLink,
   PreviewState,
+  ProjectKind,
   ProjectSidebarChanges,
   ProjectSource,
   ProjectSummary,
@@ -46,13 +50,14 @@ import { libraryFile } from "./library/serve.ts";
 import { sortFolder } from "./library/sort.ts";
 import { describeFile, LIBRARY_IMPORT, LIBRARY_SEARCH, libraryImport, queryFromInput } from "./library/tools.ts";
 import type { LinkerService } from "./linker.ts";
+import { answerLocally, SIGNED_OUT, type LinkerRelay } from "./linkerTools.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
-import { PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
+import { PROGRAM_NAME, PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import { AGENTS, createAgents, isProvider, type AgentProbe } from "./providers/agents.ts";
 import type { ProviderSession } from "./providers/types.ts";
@@ -60,7 +65,7 @@ import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenOptions, ResolveProjects } from "./resolveProjects.ts";
-import { isAutoSettleDays, type SettingsStore } from "./settings.ts";
+import { isAutoSettleDays, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
@@ -70,6 +75,8 @@ import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
 import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
 import type { AgentScope } from "./agents/commands.ts";
+import { RUN_PLUGIN, type FigmaBridge, type FigmaFile } from "./figma/bridge.ts";
+import { FIGMA_TOOLS, latestRender, runFigmaTool } from "./figma/tools.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
@@ -132,6 +139,8 @@ export interface AppOptions {
   remote?: RemoteAccessService;
   /** The optional Linker account. */
   linker?: LinkerService;
+  /** Linker's own tools for the agents, with that account; see linkerTools.ts. */
+  linkerTools?: LinkerRelay;
   /** The Google account for Drive; none in a build without Linker-Edit's Google client. */
   google?: GoogleAuth;
   /** Syncs the projects this computer mirrors from Google Drive. */
@@ -152,6 +161,8 @@ export interface AppOptions {
   usage?: UsageService;
   /** GIMP, which graphic projects are made in. */
   gimp?: Gimp;
+  /** Linker-Edit's plugin in Figma on this computer, which graphic design projects are made in, and the folder it's imported from. */
+  figma?: { bridge: FigmaBridge; folder: string };
   /** Disks and project sizes on this computer and the user's others, for Settings > Computers and storage. */
   storage?: StorageService;
 }
@@ -214,6 +225,8 @@ const NO_CONNECT: LinkerConnect = {
   devices: [],
 };
 const isLibraryMessage = (message: ClientMessage): message is LibraryClientMessage => message.type.startsWith("library_");
+/** The kind of project these messages make or open, besides any project they name. */
+const MAKES: Partial<Record<ClientMessage["type"], ProjectKind>> = { setup_collection: "setup", edit_template: "graphic", make_thumbnail: "graphic" };
 
 /** All app state lives here; clients get a snapshot of the thread they look at, and patches after. */
 export function createApp(options: AppOptions) {
@@ -222,7 +235,10 @@ export function createApp(options: AppOptions) {
   // A switch to supervised is kept, so a restart never quietly turns it back into full access.
   let approvalMode: ApprovalMode = options.settings?.load().approvalMode ?? "auto";
   let resolve: ResolveStatus = { state: "checking" };
-  let resolveHere = options.settings?.load().resolveHere ?? true;
+  // An edit computer, for video and graphics, until the user says otherwise.
+  let roles: ComputerRole[] = options.settings?.load().roles ?? ["graphics", "video"];
+  /** This computer's projects of a kind whose role is off are left out of the list and take no work. */
+  const shows = (kind: ProjectKind) => roles.includes(PROJECT_KINDS[kind].role);
   // T3 Code's auto-settle: on by default, after a week without activity.
   const savedAutoSettle = options.settings?.load().autoSettleAfterDays;
   let autoSettleAfterDays: number | null = savedAutoSettle === undefined ? AUTO_SETTLE_DAYS.default : savedAutoSettle;
@@ -676,22 +692,25 @@ export function createApp(options: AppOptions) {
 
   function summaries(): ProjectSummary[] {
     const open = openProject(resolve);
-    return [...projects.values()].map(({ saved }) => ({
-      id: saved.id,
-      name: projectName(saved),
-      kind: saved.kind,
-      dir: saved.dir,
-      link: saved.link,
-      local: saved.local,
-      open: !!(open && saved.link && isLinkedProject(saved.link, saved.local, open)),
-      icon: saved.icon,
-      pinned: saved.pinned,
-      archived: saved.archived,
-      threads: projectThreads(saved.id).map((thread) => thread.summary()),
-      setup: saved.kind === "setup",
-      autonomous: collections.autonomous(saved),
-      sync: options.driveSync?.status(saved.id),
-    }));
+    return [...projects.values()]
+      .filter(({ saved }) => shows(saved.kind))
+      .map(({ saved }) => ({
+        id: saved.id,
+        name: projectName(saved),
+        kind: saved.kind,
+        dir: saved.dir,
+        link: saved.link,
+        local: saved.local,
+        open: !!(open && saved.link && isLinkedProject(saved.link, saved.local, open)),
+        icon: saved.icon,
+        pinned: saved.pinned,
+        archived: saved.archived,
+        threads: projectThreads(saved.id).map((thread) => thread.summary()),
+        setup: saved.kind === "setup",
+        autonomous: collections.autonomous(saved),
+        sync: options.driveSync?.status(saved.id),
+        ...(PROJECT_KINDS[saved.kind].worksIn === "figma" ? { figma: saved.figma ?? null } : {}),
+      }));
   }
 
   function blockedFor(thread: Thread, projectId: string): AppMeta["blocked"] {
@@ -736,12 +755,14 @@ export function createApp(options: AppOptions) {
       computer: os.hostname(),
       linker: options.linker?.status() ?? { state: "signed_out", problem: null },
       googleDrive: options.google?.status() ?? { state: "not_set_up" },
-      collections: collections.summaries(),
+      // Templates are for graphics.
+      collections: roles.includes("graphics") ? collections.summaries() : collections.summaries().map(({ templates: _templates, ...rest }) => rest),
       skills: collections.sharedSkills(),
       ownSkills: collections.ownSkills(),
       ownSkillsSync: collections.ownSkillsSync(),
-      gimp: options.gimp?.status(),
-      templates: ownTemplates(),
+      gimp: roles.includes("graphics") ? options.gimp?.status() : undefined,
+      figma: roles.includes("graphics") ? figmaStatus() : undefined,
+      templates: roles.includes("graphics") ? ownTemplates() : undefined,
       agents: agents.statuses(),
     } satisfies Partial<AppMeta>;
   }
@@ -761,7 +782,7 @@ export function createApp(options: AppOptions) {
       busy: entry?.thread.busy ?? false,
       approvals: entry?.thread.approvals() ?? [],
       resolve,
-      resolveHere,
+      roles,
       version: options.version,
       update,
       appUpdate: shared.appUpdate,
@@ -786,6 +807,7 @@ export function createApp(options: AppOptions) {
       ownSkills: shared.ownSkills,
       ownSkillsSync: shared.ownSkillsSync,
       gimp: shared.gimp,
+      figma: shared.figma,
       templates: shared.templates,
     };
   }
@@ -858,6 +880,42 @@ export function createApp(options: AppOptions) {
   options.connect?.onStatus(sendMeta);
   options.appUpdates?.onStatus(sendMeta);
   options.gimp?.onStatus(sendMeta);
+  if (roles.includes("graphics")) void options.gimp?.check();
+
+  function figmaStatus(): FigmaStatus | undefined {
+    if (!options.figma) return undefined;
+    const { bridge, folder } = options.figma;
+    const files = bridge.files().map(({ file, name }) => ({ file, name }));
+    return files.length ? { state: "connected", folder, files } : { state: "no_plugin", folder };
+  }
+
+  /** A link to a file the plugin runs in, keeping the key Figma gave before when it gives none now. */
+  const figmaLink = ({ file, name, key }: FigmaFile, before?: FigmaLink): FigmaLink => ({ file, name, key: key ?? (before?.file === file ? before.key : null) });
+
+  /** Links a graphic design project to a Figma file, or with none to the next file the plugin runs in. */
+  function setFigmaFile(project: ProjectState, figma: FigmaLink | undefined) {
+    project.saved = { ...project.saved, figma };
+    store.saveProject(project.saved);
+    // Its rules name the file.
+    prepareFolder(project.saved);
+    sendMeta();
+  }
+
+  // A graphic design project without a file takes the next one the plugin runs in, and a linked file's new name follows.
+  let figmaFiles = new Set<string>();
+  options.figma?.bridge.onChange(() => {
+    const files = options.figma!.bridge.files();
+    const next = files.find((file) => !figmaFiles.has(file.file));
+    figmaFiles = new Set(files.map((file) => file.file));
+    for (const project of projects.values()) {
+      if (PROJECT_KINDS[project.saved.kind].worksIn !== "figma") continue;
+      const linked = project.saved.figma;
+      const file = linked ? files.find((candidate) => candidate.file === linked.file) : next;
+      const link = file && figmaLink(file, linked);
+      if (link && JSON.stringify(link) !== JSON.stringify(linked)) setFigmaFile(project, link);
+    }
+    sendMeta();
+  });
 
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
@@ -882,9 +940,9 @@ export function createApp(options: AppOptions) {
   function defaultThread(preferProject?: string): string | null {
     const open = openProject(resolve);
     const owner = open ? ownerOf(open) : undefined;
-    const projectId = (preferProject && projects.has(preferProject) ? preferProject : undefined) ?? owner?.saved.id ?? projects.keys().next().value;
-    if (!projectId) return null;
-    return projectThreads(projectId).find((thread) => !thread.archived)?.id ?? newThread(projectId).id;
+    const project = [preferProject ? projects.get(preferProject) : undefined, owner, ...projects.values()].find((entry) => entry && shows(entry.saved.kind));
+    if (!project) return null;
+    return projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id;
   }
 
   function select(client: Client, threadId: string | null) {
@@ -937,7 +995,7 @@ export function createApp(options: AppOptions) {
 
   function graphicView(project: ProjectState): GraphicView | null {
     const { id, dir, template } = project.saved;
-    const latest = latestGraphic({ projectDir: dir, template });
+    const latest = graphicPrograms[PROJECT_KINDS[project.saved.kind].worksIn]?.latest(project.saved);
     if (!latest) return null;
     return {
       name: latest.name,
@@ -971,6 +1029,39 @@ export function createApp(options: AppOptions) {
     template: saved.template,
     templates: listTemplates(collections.templateRoots(saved.collection?.id ?? null)),
   });
+
+  type GraphicReply = { text: string; isError: boolean; images?: string[] };
+
+  /**
+   * What differs between the programs graphics are made in: the agent's tools there, how a turn's call runs (null
+   * when this Linker-Edit has no such program), and the graphic its panel shows. A Figma file's graphics live in Figma,
+   * so a graphic design's panel shows its newest render.
+   */
+  const graphicPrograms: Partial<
+    Record<
+      WorksIn,
+      {
+        tools: readonly { name: string; annotations: { readOnlyHint: boolean } }[];
+        run: (tool: string, input: Record<string, unknown>, saved: SavedProject) => Promise<GraphicReply> | null;
+        latest: (saved: SavedProject) => { name: string; renderedMs: number | null } | null;
+      }
+    >
+  > = {
+    gimp: {
+      tools: GRAPHIC_TOOLS,
+      run: (tool, input, saved) => options.gimp?.run(tool, input, graphicProject(saved)) ?? null,
+      latest: ({ dir, template }) => latestGraphic({ projectDir: dir, template }),
+    },
+    figma: {
+      tools: FIGMA_TOOLS,
+      run(tool, input, { dir, figma }) {
+        if (!options.figma) return null;
+        if (!figma) return Promise.resolve({ text: `This project has no Figma file yet. Ask the user to open the file for it in Figma desktop and ${RUN_PLUGIN}.`, isError: true });
+        return runFigmaTool(tool, input, { projectDir: dir, file: figma.file, bridge: options.figma.bridge });
+      },
+      latest: ({ dir }) => latestRender(dir),
+    },
+  };
 
   function openInGimp(client: Client, projectId: string, name: unknown) {
     const project = projects.get(projectId);
@@ -1094,22 +1185,36 @@ export function createApp(options: AppOptions) {
 
   /**
    * Downloads the speech engine in the background, so nobody has to ask for it and an agent's first
-   * transcription doesn't wait on it. Not on a computer without Resolve: agents don't work there.
+   * transcription doesn't wait on it. Only on a computer for video: agents transcribe in Resolve.
    */
   function prepareTranscription() {
     const status = options.transcriber?.status();
-    if (!resolveHere || status?.state !== "idle" || status.ready !== false) return;
+    if (!roles.includes("video") || status?.state !== "idle" || status.ready !== false) return;
     options.transcriber?.setup().catch((error: unknown) => console.error(`Couldn't set up transcription: ${errorText(error)}`));
   }
 
-  function setResolveHere(value: boolean) {
-    if (value === resolveHere) return;
-    resolveHere = value;
-    options.settings?.save({ resolveHere });
-    if (resolveHere) prepareTranscription();
-    else options.transcriber?.cancelSetup();
+  function setRoles(next: ComputerRole[]) {
+    const was = roles;
+    roles = next;
+    options.settings?.save({ roles });
+    const turnedOn = (role: ComputerRole) => roles.includes(role) && !was.includes(role);
+    if (turnedOn("video")) {
+      prepareTranscription();
+      void refreshResolve();
+    } else if (!roles.includes("video")) options.transcriber?.cancelSetup();
+    if (turnedOn("graphics")) void options.gimp?.check();
+    // Those looking at a thread whose project is now left out, or at none, go to one that shows.
+    for (const [client, view] of clients) {
+      const entry = view.threadId ? threads.get(view.threadId) : undefined;
+      if (entry && shows(projects.get(entry.projectId)!.saved.kind)) continue;
+      clients.set(client, { threadId: defaultThread() });
+      sendSnapshot(client);
+    }
     sendMeta();
   }
+
+  /** Resolve is looked at by the clock and on focus only on a computer for video; a turn that needs it looks itself. */
+  const pollResolve = () => (roles.includes("video") ? refreshResolve() : Promise.resolve());
 
   let resolveCheck: Promise<void> | null = null;
   function refreshResolve(): Promise<void> {
@@ -1121,8 +1226,6 @@ export function createApp(options: AppOptions) {
         const seen = openProject(status);
         watch.see(seen ? { project: seen.name, projectId: seen.id, activity } : null);
         if (previous && seen && isLinkedProject(previous.link, previous.local, seen)) previous = null;
-        // Resolve turned up on a computer that was said to have none, so it's an edit computer after all.
-        if (!resolveHere && status.state !== "setup_needed") setResolveHere(true);
         // Learns the project's id once it is seen open, and follows renames made in Resolve.
         const open = openProject(status);
         const owner = open ? ownerOf(open) : undefined;
@@ -1150,7 +1253,7 @@ export function createApp(options: AppOptions) {
     return !dbA || !dbB || (dbA.name === dbB.name && (dbA.host ?? "") === (dbB.host ?? ""));
   }
 
-  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" }>): { link: ResolveLink; local: LocalLink } {
+  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" | "design" }>): { link: ResolveLink; local: LocalLink } {
     if (source.kind === "cloud") {
       return {
         link: { kind: "cloud", name: source.name.trim(), projectId: null },
@@ -1230,6 +1333,18 @@ export function createApp(options: AppOptions) {
     }
     const state = addProject(saved);
     if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
+    if (clients.has(client)) select(client, defaultThread(state.saved.id));
+    publishGraphic(state.saved.id);
+  }
+
+  /** A graphic design project, linked to one of the Figma files the plugin runs in, or to the next one. */
+  function addDesign(client: Client, source: Extract<ProjectSource, { kind: "design" }>, collection: ProjectCollection | null) {
+    const name = typeof source.name === "string" ? source.name.trim() : "";
+    if (!name) return toast(client, "Give the graphic design a name.");
+    if (!options.figma) return toast(client, "This Linker-Edit makes no graphic designs.");
+    const file = source.file ? options.figma.bridge.files().find((candidate) => candidate.file === source.file) : undefined;
+    if (source.file && !file) return toast(client, "That Figma file stopped Linker-Edit's plugin. Run the plugin in it again, or pick another.");
+    const state = addProject(store.create({ name, kind: "design", link: null, local: {}, collection, ...(file ? { figma: figmaLink(file) } : {}) }));
     if (clients.has(client)) select(client, defaultThread(state.saved.id));
     publishGraphic(state.saved.id);
   }
@@ -1327,8 +1442,11 @@ export function createApp(options: AppOptions) {
     const collection = placed && { id: placed.collection.id, name: placed.collection.name };
     if (source.kind === "new") return void createInResolve(client, source.name, collection);
     if (source.kind === "graphic") return void addGraphic(client, source, collection);
+    if (source.kind === "design") return addDesign(client, source, collection);
     let state: ProjectState;
     if (source.kind === "folder") {
+      const kind = projectKindIn(expandHome(source.dir));
+      if (!shows(kind)) return toast(client, offHere(kind));
       try {
         const adopted = store.adopt(expandHome(source.dir));
         state = addProject(adopted.project, adopted.threads);
@@ -1758,22 +1876,25 @@ export function createApp(options: AppOptions) {
   }
 
   /**
-   * The agents' graphic tools, in the graphic project of the calling thread's turn. GIMP's one worker takes every
-   * graphic turn's calls in order, beside the turn in Resolve. In supervised mode changes wait for the user.
+   * The agents' graphic tools, in the graphic or graphic design project of the calling thread's turn, run in the program
+   * it's made in. GIMP's one worker takes every graphic turn's calls in order, and each Figma file's plugin its own, beside
+   * the turn in Resolve. In supervised mode changes wait for the user.
    */
-  async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
-    const definition = GRAPHIC_TOOLS.find((candidate) => candidate.name === tool);
-    if (!definition || !options.gimp) return { text: `There is no graphic tool called ${tool}.`, isError: true };
+  async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<GraphicReply> {
     const entry = typeof caller === "string" ? threads.get(caller) : undefined;
     const project = entry && projects.get(entry.projectId);
-    if (!entry?.thread.busy || !project || PROJECT_KINDS[project.saved.kind].worksIn !== "gimp") {
+    const program = project && graphicPrograms[PROJECT_KINDS[project.saved.kind].worksIn];
+    if (!entry?.thread.busy || !project || !program) {
       return { text: "No turn is running in a graphic project for this thread, so graphic tools are refused.", isError: true };
     }
+    const definition = program.tools.find((candidate) => candidate.name === tool);
+    if (!definition) return { text: `There is no graphic tool called ${tool}.`, isError: true };
     if (entry.thread.signal?.aborted) return { text: "The user stopped this turn.", isError: true };
     if (approvalMode === "ask" && !definition.annotations.readOnlyHint && !(await entry.thread.requestApproval(`mcp__${LINKER_MCP_NAME}__${tool}`, input))) {
       return { text: "The user declined this action.", isError: true };
     }
-    const result = await options.gimp.run(tool, input, graphicProject(project.saved));
+    const result = await program.run(tool, input, project.saved);
+    if (!result) return { text: `There is no graphic tool called ${tool}.`, isError: true };
     if (!result.isError && !definition.annotations.readOnlyHint) {
       const name = typeof input.name === "string" ? input.name.replace(/\.xcf$/i, "").trim() : null;
       const opened = name === null ? undefined : inGimp.get(gimpKey(project.saved.id, name));
@@ -1782,6 +1903,15 @@ export function createApp(options: AppOptions) {
       publishGraphic(project.saved.id);
     }
     return result;
+  }
+
+  /** A message from the calling thread's "linker_cool" MCP server, for Linker's own tools. In supervised mode Linker's changes wait for the user. */
+  async function linkerMcp(message: unknown, caller: unknown) {
+    const entry = typeof caller === "string" ? threads.get(caller) : undefined;
+    if (!entry?.thread.busy) return answerLocally(message, "No Linker-Edit turn is running for this thread, so Linker's tools are refused.");
+    if (!options.linkerTools) return answerLocally(message, SIGNED_OUT);
+    const { thread } = entry;
+    return options.linkerTools(message, approvalMode === "ask" ? (tool, input) => thread.requestApproval(tool, input) : undefined);
   }
 
   /**
@@ -1841,8 +1971,23 @@ export function createApp(options: AppOptions) {
     if (refusal) toast(client, refusal);
   }
 
+  /** The kinds of project a message makes, opens or works on, as named by the project or thread it's about. */
+  function kindsIn(message: ClientMessage): ProjectKind[] {
+    const projectId = "projectId" in message ? message.projectId : "threadId" in message ? threads.get(message.threadId)?.projectId : undefined;
+    const named = typeof projectId === "string" ? projects.get(projectId)?.saved.kind : undefined;
+    // A folder's kind is in its linker-edit.json, read when it's added.
+    const added = message.type === "add_project" && message.source.kind !== "folder" ? (message.source.kind === "graphic" ? "graphic" : "video") : undefined;
+    return [named, added ?? MAKES[message.type]].filter((kind) => kind !== undefined);
+  }
+
+  const offHere = (kind: ProjectKind) =>
+    `Projects in ${PROGRAM_NAME[PROJECT_KINDS[kind].worksIn]} are off on ${os.hostname()}. Turn them on under This computer in Settings, General.`;
+
   function handleMessage(client: Client, message: ClientMessage) {
     if (isLibraryMessage(message)) return libraryMessage(client, message);
+    // Projects of a kind whose role is off aren't listed, and take nothing; a window still on one just doesn't move.
+    const off = kindsIn(message).find((kind) => !shows(kind));
+    if (off) return message.type === "select_thread" ? undefined : toast(client, offHere(off));
     const view = clients.get(client);
     const current = view?.threadId ? threads.get(view.threadId) : undefined;
     switch (message.type) {
@@ -1898,7 +2043,7 @@ export function createApp(options: AppOptions) {
         for (const { thread } of threads.values()) if (thread.approve(message.id, message.allow)) break;
         break;
       case "refresh_resolve":
-        void refreshResolve();
+        void pollResolve();
         break;
       case "load_history":
         if (current) void publishHistory(current.projectId, client);
@@ -1969,8 +2114,16 @@ export function createApp(options: AppOptions) {
         void restoreVersion(client, message.projectId, message.commit);
         break;
       case "refresh_gimp":
-        void options.gimp?.check();
+        if (roles.includes("graphics")) void options.gimp?.check();
         break;
+      case "link_figma_file": {
+        const project = projects.get(message.projectId);
+        if (!project || PROJECT_KINDS[project.saved.kind].worksIn !== "figma") break;
+        const file = message.file === null ? undefined : options.figma?.bridge.files().find((candidate) => candidate.file === message.file);
+        if (message.file !== null && !file) toast(client, "That Figma file stopped Linker-Edit's plugin. Run the plugin in it again, then pick it.");
+        else setFigmaFile(project, file && figmaLink(file, project.saved.figma));
+        break;
+      }
       case "edit_template":
         if (typeof message.name === "string") editTemplate(client, message.collectionId ?? null, message.name);
         break;
@@ -2043,10 +2196,14 @@ export function createApp(options: AppOptions) {
       case "google_sign_out":
         void options.google?.signOut();
         break;
-      case "set_resolve_here":
-        if (typeof message.resolveHere === "boolean") setResolveHere(message.resolveHere);
+      case "set_roles": {
+        const next = parseRoles(message.roles);
+        if (next) setRoles(next);
+        else toast(client, "A computer is for something: keep at least one of Manager, Graphics editor and Video editor on.");
         break;
+      }
       case "transcription_setup":
+        if (!roles.includes("video")) break;
         options.transcriber?.setup().then(
           () => toast(client, "Transcription is set up.", "info"),
           (error: unknown) => toast(client, `Couldn't set up transcription: ${errorText(error)}`),
@@ -2146,7 +2303,7 @@ export function createApp(options: AppOptions) {
       };
     },
     handleMessage,
-    refreshResolve,
+    refreshResolve: pollResolve,
     prepareTranscription,
     /** Puts a project in a folder on Google Drive and keeps this computer's copy in sync with it, both ways. */
     mirrorOnDrive(projectId: string, drive: DriveLink) {
@@ -2269,6 +2426,7 @@ export function createApp(options: AppOptions) {
     briefTool,
     skillTool,
     graphicTool,
+    linkerMcp,
     /** A library file for the library page to play, or null when it isn't one; see library/serve.ts. */
     libraryFile: (folderId: string, rel: string) => libraryFile(allLibraryFolders(), folderId, rel),
     /** Rescans every library folder, so files added or changed while the app was closed show up. */

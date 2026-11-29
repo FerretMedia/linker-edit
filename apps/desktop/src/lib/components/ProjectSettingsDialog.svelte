@@ -3,6 +3,7 @@
   import Cloud from "@lucide/svelte/icons/cloud";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
   import Server from "@lucide/svelte/icons/server";
+  import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { CollectionSummary, ProjectIcon as Icon, ProjectSummary } from "#shared/protocol.ts";
   import { placeOptions } from "#lib/brands.ts";
   import { COLLECTION_PICKER_LABEL, LIBRARY_LABEL, NO_COLLECTION } from "#lib/labels.ts";
@@ -15,9 +16,11 @@
     project,
     collections,
     relinkTo,
+    figmaFiles,
     onSave,
     onMove,
     onRelink,
+    onLinkFigma,
     onRemove,
     onClose,
   }: {
@@ -26,10 +29,14 @@
     collections: CollectionSummary[];
     /** The project open in Resolve when no Linker-Edit project has it, to link this one to. */
     relinkTo: string | null;
+    /** The Figma files Linker-Edit's plugin runs in now, for a graphic design project to work in. */
+    figmaFiles: { file: string; name: string }[];
     onSave: (changes: { name?: string; icon?: Icon | null; autonomous?: boolean }) => void;
     /** Puts the project in a brand, sub-brand or series, or in none. */
     onMove: (collectionId: string | null) => void;
     onRelink: () => void;
+    /** Links a graphic design project to one of figmaFiles, or with null to the next file the plugin runs in. */
+    onLinkFigma: (file: string | null) => void;
     onRemove: () => void;
     onClose: () => void;
   } = $props();
@@ -45,6 +52,8 @@
   const KIND_ICON = { local: HardDrive, network: Server, cloud: Cloud };
   const initialCollection = untrack(() => collections.find((collection) => collection.projectIds.includes(initial.id))?.id ?? "");
   let collectionId = $state(initialCollection);
+  const initialFigma = initial.figma?.file ?? "";
+  let figmaFile = $state(initialFigma);
 
   // Each brand followed by what is in it, then those from before brands.
   const collectionOptions = $derived(placeOptions(collections));
@@ -57,6 +66,7 @@
       ...(autonomous === initial.autonomous ? {} : { autonomous }),
     });
     if (collectionId !== initialCollection) onMove(collectionId || null);
+    if (figmaFile !== initialFigma) onLinkFigma(figmaFile || null);
     onClose();
   }
 
@@ -118,31 +128,47 @@
     </div>
   {/if}
 
-  <div class="flex flex-col gap-1 text-xs">
-    <span class="text-muted-foreground">Resolve project</span>
-    {#if project.link}
-      {@const KindIcon = KIND_ICON[project.link.kind]}
-      <p class="flex items-center gap-1.5 text-sm">
-        <KindIcon class="size-3.5 shrink-0 text-muted-foreground" />
-        {project.link.name}
-        <span class="text-muted-foreground">· {LIBRARY_LABEL[project.link.kind]}{project.local.database ? ` "${project.local.database.name}"` : ""}</span>
-      </p>
-    {:else}
-      <p class="text-sm text-muted-foreground">Not linked yet. The first message you send links it to the project open in Resolve.</p>
-    {/if}
-    {#if relinkTo}
-      <button
-        type="button"
-        class="mt-1 h-7 self-start rounded-md border px-2.5 text-xs transition-colors hover:bg-accent"
-        onclick={() => {
-          onRelink();
-          onClose();
-        }}
-      >
-        Link to "{relinkTo}", open in Resolve now
-      </button>
-    {/if}
-  </div>
+  {#if PROJECT_KINDS[project.kind].worksIn === "figma"}
+    <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+      Figma file
+      <select class={field} bind:value={figmaFile}>
+        {#if initial.figma && !figmaFiles.some((file) => file.file === initial.figma?.file)}
+          <option value={initial.figma.file}>{initial.figma.name} (plugin not running)</option>
+        {/if}
+        {#each figmaFiles as file (file.file)}
+          <option value={file.file}>{file.name}</option>
+        {/each}
+        <option value="">The next file I run the plugin in</option>
+      </select>
+      <span>Files show here while Linker-Edit's plugin runs in them, in Figma desktop.</span>
+    </label>
+  {:else}
+    <div class="flex flex-col gap-1 text-xs">
+      <span class="text-muted-foreground">Resolve project</span>
+      {#if project.link}
+        {@const KindIcon = KIND_ICON[project.link.kind]}
+        <p class="flex items-center gap-1.5 text-sm">
+          <KindIcon class="size-3.5 shrink-0 text-muted-foreground" />
+          {project.link.name}
+          <span class="text-muted-foreground">· {LIBRARY_LABEL[project.link.kind]}{project.local.database ? ` "${project.local.database.name}"` : ""}</span>
+        </p>
+      {:else}
+        <p class="text-sm text-muted-foreground">Not linked yet. The first message you send links it to the project open in Resolve.</p>
+      {/if}
+      {#if relinkTo}
+        <button
+          type="button"
+          class="mt-1 h-7 self-start rounded-md border px-2.5 text-xs transition-colors hover:bg-accent"
+          onclick={() => {
+            onRelink();
+            onClose();
+          }}
+        >
+          Link to "{relinkTo}", open in Resolve now
+        </button>
+      {/if}
+    </div>
+  {/if}
 
 
   <div class="flex flex-col gap-1 text-xs">

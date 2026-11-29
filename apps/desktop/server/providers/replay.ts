@@ -2,6 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createInterface } from "node:readline";
+import { FIGMA_TOOLS } from "../figma/tools.ts";
 import { isGraphicTool } from "../gimp/tools.ts";
 import { LINKER_MCP_NAME } from "../rules.ts";
 import type { RunQuery } from "./claude.ts";
@@ -10,6 +11,8 @@ import type { RunQuery } from "./claude.ts";
 const STEP_MS = 150;
 
 const LINKER_PREFIX = `mcp__${LINKER_MCP_NAME}__`;
+
+const runsLive = (tool: string) => isGraphicTool(tool) || FIGMA_TOOLS.some((candidate) => candidate.name === tool);
 
 export function readFixture(file: string): SDKMessage[] {
   return fs
@@ -23,7 +26,7 @@ export function readFixture(file: string): SDKMessage[] {
  * Stands in for the Agent SDK's query(): replays a recorded Claude turn (one SDK message per JSONL
  * line) and asks canUseTool for each tool call, like the real SDK. A denied call replays as an error.
  * Graphic tool calls run for real, through the session's "linker" MCP server, so a replayed graphic turn
- * renders in GIMP (or its stand-in). Nothing else does: a replay never reaches Resolve.
+ * renders in GIMP or Figma (or their stand-ins). Nothing else does: a replay never reaches Resolve.
  */
 export function replayQuery(fixtureFile: string, stepMs = STEP_MS): RunQuery {
   let run = 0;
@@ -84,7 +87,7 @@ async function* replay(messages: SDKMessage[], options: Options, stepMs: number,
           const input = block.input as Record<string, unknown>;
           const decision = await abortable(options.canUseTool(block.name, input, { signal, toolUseID: block.id, requestId: block.id }), signal);
           if (decision?.behavior === "deny") denied.set(block.id, decision.message);
-          else if (linker && block.name.startsWith(LINKER_PREFIX) && isGraphicTool(block.name.slice(LINKER_PREFIX.length))) {
+          else if (linker && block.name.startsWith(LINKER_PREFIX) && runsLive(block.name.slice(LINKER_PREFIX.length))) {
             live.set(block.id, await abortable(linker.call(block.name.slice(LINKER_PREFIX.length), input), signal));
           }
         }
