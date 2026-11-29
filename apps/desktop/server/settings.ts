@@ -2,13 +2,13 @@
 // linker-edit.config.json, which the user writes by hand and Linker-Edit only reads.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { AUTO_SETTLE_DAYS, type ApprovalMode, type Provider } from "../shared/protocol.ts";
+import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, type ApprovalMode, type ComputerRole, type Provider } from "../shared/protocol.ts";
 import { isProvider } from "./providers/agents.ts";
 
 export interface Settings {
   approvalMode?: ApprovalMode;
-  /** False on a computer the user said has no Resolve, such as a laptop that only drives an edit rig. */
-  resolveHere?: boolean;
+  /** What this computer is for. Missing is an edit computer, for video and graphics. */
+  roles?: ComputerRole[];
   /** The agent new threads start with: the one picked last. */
   defaultProvider?: Provider;
   /** Quiet threads settle by themselves after this many days; null never. Missing is AUTO_SETTLE_DAYS.default. */
@@ -19,6 +19,12 @@ export interface Settings {
 
 export const isAutoSettleDays = (days: unknown): days is number =>
   typeof days === "number" && Number.isInteger(days) && days >= AUTO_SETTLE_DAYS.min && days <= AUTO_SETTLE_DAYS.max;
+
+/** Each known role once, in COMPUTER_ROLES order; null for anything else, an empty list included. */
+export function parseRoles(value: unknown): ComputerRole[] | null {
+  if (!Array.isArray(value) || value.length === 0 || !value.every((role) => (COMPUTER_ROLES as readonly unknown[]).includes(role))) return null;
+  return COMPUTER_ROLES.filter((role) => value.includes(role));
+}
 
 export interface SettingsStore {
   load(): Settings;
@@ -40,7 +46,9 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     const values = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
     const settings: Settings = {};
     if (APPROVAL_MODES.has(values.approvalMode)) settings.approvalMode = values.approvalMode as ApprovalMode;
-    if (typeof values.resolveHere === "boolean") settings.resolveHere = values.resolveHere;
+    // Before roles, "resolveHere": false said Resolve won't be on this computer: one that drives others, with GIMP.
+    const roles = parseRoles(values.roles) ?? (values.resolveHere === false ? (["manager", "graphics"] as ComputerRole[]) : null);
+    if (roles) settings.roles = roles;
     if (isProvider(values.defaultProvider)) settings.defaultProvider = values.defaultProvider;
     if (values.autoSettleAfterDays === null || isAutoSettleDays(values.autoSettleAfterDays)) settings.autoSettleAfterDays = values.autoSettleAfterDays;
     const agents: Settings["agents"] = {};

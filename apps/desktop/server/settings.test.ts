@@ -14,17 +14,25 @@ describe("settings", () => {
     expect(fileSettings(file).load()).toEqual({ approvalMode: "ask" });
   });
 
-  it("keeps whether this computer has Resolve and which agents are on, next to the approval mode", () => {
+  it("keeps what this computer is for and which agents are on, next to the approval mode, and reads the old Resolve switch as roles", () => {
     const file = tempFile();
     fileSettings(file).save({ approvalMode: "ask" });
-    fileSettings(file).save({ resolveHere: false });
+    fileSettings(file).save({ roles: ["manager"] });
     fileSettings(file).save({ defaultProvider: "antigravity", agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: true } } });
     expect(fileSettings(file).load()).toEqual({
       approvalMode: "ask",
-      resolveHere: false,
+      roles: ["manager"],
       defaultProvider: "antigravity",
       agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: true } },
     });
+
+    // "Resolve won't be on this computer" was a computer that drives others and still makes graphics; with Resolve, the default.
+    fs.writeFileSync(file, JSON.stringify({ approvalMode: "ask", resolveHere: false }));
+    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", roles: ["manager", "graphics"] });
+    fileSettings(file).save({ approvalMode: "auto" });
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ approvalMode: "auto", roles: ["manager", "graphics"] });
+    fs.writeFileSync(file, JSON.stringify({ resolveHere: true }));
+    expect(fileSettings(file).load()).toEqual({});
   });
 
   it("ignores a broken file and values it doesn't know", () => {
@@ -35,9 +43,13 @@ describe("settings", () => {
     expect(errors).toHaveLength(1);
     fs.writeFileSync(
       file,
-      JSON.stringify({ approvalMode: "yes", resolveHere: "no", autoSettleAfterDays: 0.5, defaultProvider: "gemini", agents: { codex: { enabled: "no" }, gemini: { enabled: false } } }),
+      JSON.stringify({ approvalMode: "yes", roles: ["video", "colorist"], autoSettleAfterDays: 0.5, defaultProvider: "gemini", agents: { codex: { enabled: "no" }, gemini: { enabled: false } } }),
     );
     expect(fileSettings(file).load()).toEqual({});
+    fs.writeFileSync(file, JSON.stringify({ roles: [] }));
+    expect(fileSettings(file).load()).toEqual({});
+    fs.writeFileSync(file, JSON.stringify({ roles: ["video", "manager", "video"] }));
+    expect(fileSettings(file).load()).toEqual({ roles: ["manager", "video"] });
     fs.writeFileSync(file, JSON.stringify({ agents: { codex: { enabled: false }, claude: null } }));
     expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false } } });
     fs.writeFileSync(file, JSON.stringify({ autoSettleAfterDays: null }));

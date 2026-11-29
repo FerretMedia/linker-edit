@@ -13,16 +13,18 @@
   import LogIn from "@lucide/svelte/icons/log-in";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Monitor from "@lucide/svelte/icons/monitor";
+  import PenTool from "@lucide/svelte/icons/pen-tool";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, isAgentInstalling, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, isAgentInstalling, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
+  import { ROLES, rolesOf } from "#lib/roles.ts";
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { sidebarPrefs } from "#lib/sidebarPrefs.svelte.ts";
   import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
@@ -70,8 +72,23 @@
     onClose: () => void;
   } = $props();
 
-  const ICONS = { general: Settings2, agents: Sparkles, skills: BookOpen, resolve: Clapperboard, transcription: AudioLines, remote: Globe, storage: HardDrive, account: UserRound, about: Info };
-  const title = $derived(SETTINGS_SECTIONS.find((entry) => entry.id === section)?.label ?? "Settings");
+  const ICONS = {
+    general: Settings2,
+    agents: Sparkles,
+    skills: BookOpen,
+    resolve: Clapperboard,
+    figma: PenTool,
+    transcription: AudioLines,
+    remote: Globe,
+    storage: HardDrive,
+    account: UserRound,
+    about: Info,
+  };
+  const roles = $derived(rolesOf(app));
+  const sections = $derived(SETTINGS_SECTIONS.filter((entry) => !("role" in entry) || roles.includes(entry.role)));
+  // A section of a role that's off, as from an old link, opens General.
+  const current = $derived(sections.some((entry) => entry.id === section) ? section : "general");
+  const title = $derived(SETTINGS_SECTIONS.find((entry) => entry.id === current)?.label ?? "Settings");
 
   // Its remote access and Linker account settings below talk to it too.
   provideHost(() => host);
@@ -150,13 +167,6 @@
         };
       case "idle":
         if (state.ready) return { text: "Installed. Transcripts are made on this computer; nothing is uploaded.", action: "ready" };
-        if (!app.resolveHere) {
-          return {
-            text: "Not downloaded here, because Resolve won't be on this computer.",
-            action: "setup",
-            actionLabel: "Download anyway",
-          };
-        }
         if (state.ready === false) {
           return {
             text: "Not downloaded yet. It downloads by itself when Linker-Edit starts: up to 1.6 GB, only once.",
@@ -239,15 +249,15 @@
       </ul>
     {/if}
     <ul class="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-      {#each SETTINGS_SECTIONS as entry (entry.id)}
+      {#each sections as entry (entry.id)}
         {@const Icon = ICONS[entry.id]}
         <li class="shrink-0">
           <button
             type="button"
-            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm whitespace-nowrap transition-colors {entry.id === section
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm whitespace-nowrap transition-colors {entry.id === current
               ? 'bg-sidebar-row-active font-medium text-foreground shadow-[0_0_0_1px_var(--border)]'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
-            aria-current={entry.id === section ? "page" : undefined}
+            aria-current={entry.id === current ? "page" : undefined}
             onclick={() => onSection(entry.id)}
           >
             <Icon class="size-4 shrink-0" />
@@ -293,7 +303,39 @@
 
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8">
-        {#if section === "general"}
+        {#if current === "general"}
+          <SettingsGroup
+            title="This computer"
+            description="What {app.computer} is for. Each role turns its part of Linker-Edit on here, and one always stays on."
+          >
+            {#if app.roles}
+              {@const on = app.roles}
+              <div class="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                {#each COMPUTER_ROLES as role (role)}
+                  {@const { label, description, Icon } = ROLES[role]}
+                  {@const checked = on.includes(role)}
+                  <label class="flex cursor-pointer flex-col gap-3 p-4 has-disabled:cursor-default">
+                    <span class="flex items-center justify-between gap-3">
+                      <Icon class="size-4 {checked ? 'text-primary' : 'text-muted-foreground'}" />
+                      <Switch
+                        {label}
+                        {checked}
+                        disabled={checked && on.length === 1}
+                        onChange={(next) => send({ type: "set_roles", roles: next ? [...on, role] : on.filter((entry) => entry !== role) })}
+                      />
+                    </span>
+                    <span>
+                      <span class="block text-sm">{label}</span>
+                      <span class="mt-0.5 block text-xs text-muted-foreground">{description}</span>
+                    </span>
+                  </label>
+                {/each}
+              </div>
+            {:else}
+              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't say what the computer is for yet." />
+            {/if}
+          </SettingsGroup>
+
           <SettingsGroup title="Appearance">
             <SettingsRow label="Theme" description="Kept per window, so each of your computers can have its own.">
               <Segmented
@@ -347,7 +389,7 @@
               {/if}
             {/if}
           </SettingsGroup>
-        {:else if section === "agents"}
+        {:else if current === "agents"}
           {#if app.agents}
             <AgentsSettings agents={app.agents} computer={onThisComputer ? null : app.computer} {send} />
           {:else}
@@ -382,7 +424,7 @@
               />
             </SettingsRow>
           </SettingsGroup>
-        {:else if section === "skills"}
+        {:else if current === "skills"}
           <SettingsGroup title="Your own skills" description="For every project, with or without a brand. A brand, sub-brand or series has skills of its own on the Brands page.">
             {#if app.ownSkills}
               <SkillsList
@@ -397,7 +439,7 @@
               <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't import skills yet." />
             {/if}
           </SettingsGroup>
-        {:else if section === "resolve"}
+        {:else if current === "resolve"}
           <SettingsGroup title="Status">
             <SettingsRow label={status.title}>
               {#snippet detail()}
@@ -415,14 +457,10 @@
 
           <SettingsGroup title={app.computer} description="DaVinci Resolve Studio 21.1.2 or newer, with External scripting set to Local.">
             <SettingsRow
-              label="Resolve is on this computer"
-              description="Turn off on a computer that only controls your edit computer. Resolve's setup and the speech engine are then left out there. Turn it back on to set Resolve up there; it also turns on by itself when Resolve is installed."
+              label="{app.computer} is a video editor"
+              description="So Resolve is set up here, and the speech engine too. What the computer is for is in General."
             >
-              <Switch
-                label="Resolve is on this computer"
-                checked={app.resolveHere}
-                onChange={(resolveHere) => send({ type: "set_resolve_here", resolveHere })}
-              />
+              <button type="button" class={button} onclick={() => onSection("general")}>Change</button>
             </SettingsRow>
             {#if app.setup}
               <SettingsRow
@@ -437,7 +475,52 @@
               </SettingsRow>
             {/if}
           </SettingsGroup>
-        {:else if section === "transcription"}
+        {:else if current === "figma"}
+          {#if app.figma}
+            <SettingsGroup title="Status">
+              <SettingsRow
+                label={app.figma.state === "connected" ? `Running in ${app.figma.files.length === 1 ? "1 file" : `${app.figma.files.length} files`}` : "Plugin not running"}
+                description={app.figma.state === "connected"
+                  ? "Graphic design projects work in these files now."
+                  : `Open a design file in Figma desktop on ${app.computer}, then run Plugins › Development › Linker-Edit in it.`}
+              >
+                {#snippet detail()}
+                  {#if app.figma?.state === "connected"}
+                    <ul class="mt-2 flex flex-col gap-1">
+                      {#each app.figma.files as file (file.file)}
+                        <li class="flex items-center gap-2 text-xs">
+                          <span class="size-2 shrink-0 rounded-full bg-success"></span>
+                          <span class="min-w-0 truncate">{file.name}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                {/snippet}
+              </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup
+              title="Linker-Edit's Figma plugin"
+              description="Graphic design projects change a Figma file through this plugin, in your own Figma: no MCP quota, and the whole file. Import it once in Figma desktop on {app.computer}."
+            >
+              <SettingsRow label="1. Import it" description="In Figma desktop, open any design file, then Plugins › Development › Import plugin from manifest…, and pick manifest.json in this folder.">
+                {#snippet detail()}{@render path(app.figma!.folder)}{/snippet}
+              </SettingsRow>
+              <SettingsRow
+                label="2. Run it in the project's file"
+                description="Plugins › Development › Linker-Edit. It stays on in that file while it's open, and connects again when Linker-Edit restarts."
+              />
+              <SettingsRow
+                label="3. Work"
+                description="A graphic design project works in the first file you run the plugin in, or the one you pick in its settings. Linker-Edit writes this folder again when it starts, so a new release needs no new import."
+              />
+            </SettingsGroup>
+          {:else}
+            <SettingsGroup title="Figma">
+              <SettingsRow label="Not in this version" description="Update Linker-Edit on {app.computer} to make graphic designs in Figma." />
+            </SettingsGroup>
+          {/if}
+        {:else if current === "transcription"}
           <SettingsGroup
             title="Speech engine"
             description="whisper.cpp with the large-v3-turbo model: most languages, with a time for every word, on this computer's GPU when it has one."
@@ -457,7 +540,7 @@
                 {/if}
               {/snippet}
               {#if transcription.action === "setup"}
-                <button type="button" class={app.resolveHere ? primaryButton : button} onclick={() => send({ type: "transcription_setup" })}>
+                <button type="button" class={primaryButton} onclick={() => send({ type: "transcription_setup" })}>
                   {transcription.actionLabel}
                 </button>
               {:else if transcription.action === "cancel"}
@@ -477,7 +560,7 @@
               </SettingsRow>
             </SettingsGroup>
           {/if}
-        {:else if section === "remote"}
+        {:else if current === "remote"}
           <LinkerConnectSettings
             connect={app.connect}
             computer={app.computer}
@@ -503,9 +586,9 @@
               />
             </div>
           </section>
-        {:else if section === "storage"}
+        {:else if current === "storage"}
           <ComputersStorageSettings />
-        {:else if section === "account"}
+        {:else if current === "account"}
           <SettingsGroup title="Linker" description="Optional. Brings your Linker account, and later its projects, to Linker-Edit. Nothing else needs it.">
             {#if app.linker.state === "signed_in"}
               {@const linker = app.linker}
@@ -598,7 +681,7 @@
               {/if}
             </SettingsGroup>
           {/if}
-        {:else if section === "about"}
+        {:else if current === "about"}
           <SettingsGroup title="Linker-Edit">
             <SettingsRow label="Version {releaseName(app.version)}">
               {#snippet detail()}

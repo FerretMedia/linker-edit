@@ -4,9 +4,9 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ApprovalMode } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
-import { EDITING_RULES, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
+import { EDITING_RULES, LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
-import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
+import { linkerAccountMcpCommand, linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import { shortenToolOutput } from "./shorten.ts";
 import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
 
@@ -179,6 +179,8 @@ export function createClaudeSession(
           ...(config.resolveMcp.command && inResolve ? { [RESOLVE_MCP_NAME]: { type: "stdio" as const, command: config.resolveMcp.command, args: [] } } : {}),
           // Loaded up front, so a chat doesn't start with a tool search before it can touch Resolve.
           [LINKER_MCP_NAME]: { type: "stdio", ...linkerMcpCommand(config, scope), alwaysLoad: true },
+          // Linker's own tools, which wait behind tool search; without a Linker sign-in it lists none.
+          [LINKER_ACCOUNT_MCP_NAME]: { type: "stdio", ...linkerAccountMcpCommand(config, scope) },
         },
         strictMcpConfig: true,
         // Not settingSources: [], which would also drop settings that can hold the user's sign-in.

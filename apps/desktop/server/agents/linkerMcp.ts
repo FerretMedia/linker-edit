@@ -1,5 +1,5 @@
-// The "linker" MCP server agents get: Linker-Edit's own Resolve tools, transcription and the library, or in a graphic
-// project its GIMP tools; both get skills. It runs as the agent's child process and hands each call to the Linker-Edit server, which
+// The "linker" MCP server agents get: Linker-Edit's own Resolve tools, transcription and the library, in a graphic
+// project its GIMP tools, or in a graphic design project its Figma tools; all get skills. It runs as the agent's child process and hands each call to the Linker-Edit server, which
 // owns the one connection to Resolve and the one GIMP, asks the user before changes, and owns the GPU queue and the
 // transcript cache.
 import * as fs from "node:fs";
@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { parseProjectKind, PROJECT_KINDS, type WorksIn } from "../../shared/project-kind.ts";
 import { BRIEF_TOOLS, isBriefTool } from "../collections/tools.ts";
+import { FIGMA_TOOLS } from "../figma/tools.ts";
 import { GRAPHIC_TOOLS, isGraphicTool } from "../gimp/tools.ts";
 import { isLibraryTool, LIBRARY_TOOLS } from "../library/tools.ts";
 import { isStudyTool, STUDY_TOOLS } from "../study/study.ts";
@@ -50,6 +51,7 @@ const TOOLS_IN: Record<WorksIn, { name: string }[]> = {
     READ_SKILL_TOOL,
   ],
   gimp: [...GRAPHIC_TOOLS.map(({ run, ...tool }) => tool), READ_SKILL_TOOL],
+  figma: [...FIGMA_TOOLS.map(({ run, ...tool }) => tool), READ_SKILL_TOOL],
 };
 
 const TOOLS = TOOLS_IN[PROJECT_KINDS[parseProjectKind({ kind: process.env.LINKER_EDIT_PROJECT_KIND })].worksIn];
@@ -86,7 +88,8 @@ async function post(route: string, body: object): Promise<Reply> {
 
 async function callTool(name: unknown, args: Record<string, unknown>): Promise<Reply> {
   if (!TOOLS.some((tool) => tool.name === name)) return { text: `Unknown tool ${String(name)}.`, isError: true };
-  if (typeof name === "string" && isGraphicTool(name)) return post("/api/graphic-tool", { tool: name, input: args });
+  // The server runs them in the program the turn's project is made in.
+  if (typeof name === "string" && (isGraphicTool(name) || FIGMA_TOOLS.some((tool) => tool.name === name))) return post("/api/graphic-tool", { tool: name, input: args });
   if (name === TRANSCRIBE.name) {
     const files = Array.isArray(args.files) ? args.files.filter((file): file is string => typeof file === "string") : [];
     if (files.length === 0) return { text: "Pass at least one file path in files.", isError: true };
