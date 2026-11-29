@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ApprovalMode } from "../../shared/protocol.ts";
-import { linkerMcpCommand } from "../agents/commands.ts";
+import { linkerAccountMcpCommand, linkerMcpCommand } from "../agents/commands.ts";
 import { CONTEXT_OVERFLOW_NOTICE, createClaudeSession, type RunQuery } from "./claude.ts";
 import { readFixture, replayQuery } from "./replay.ts";
 import { collectingSink, FIXTURES, testConfig } from "./testing.ts";
@@ -147,6 +147,7 @@ describe("Claude session", () => {
     expect(seen[0]!.mcpServers).toEqual({
       resolve: { type: "stdio", command: testConfig.resolveMcp.command, args: [] },
       linker: { type: "stdio", ...linkerMcpCommand(testConfig), alwaysLoad: true },
+      linker_cool: { type: "stdio", ...linkerAccountMcpCommand(testConfig) },
     });
   });
 
@@ -212,15 +213,19 @@ describe("Claude session", () => {
   it("leaves Resolve's own MCP server out when this computer has none", async () => {
     const { calls, runQuery } = scripted([]);
     await createClaudeSession({ ...testConfig, resolveMcp: { command: null } }, () => "ask", { runQuery }).send("go", collectingSink().sink, signal());
-    expect(Object.keys(calls[0]!.options.mcpServers!)).toEqual(["linker"]);
+    expect(Object.keys(calls[0]!.options.mcpServers!)).toEqual(["linker", "linker_cool"]);
   });
 
-  it("gives a graphic project only the linker server, with its thread and kind", async () => {
+  it("gives a graphic project the linker server with its thread and kind, and Linker's own tools, but not Resolve's", async () => {
     const { calls, runQuery } = scripted([]);
     const scope = { thread: "thread-7", kind: "graphic" } as const;
     await createClaudeSession(testConfig, () => "ask", { runQuery, scope }).send("go", collectingSink().sink, signal());
-    expect(calls[0]!.options.mcpServers).toEqual({ linker: { type: "stdio", ...linkerMcpCommand(testConfig, scope), alwaysLoad: true } });
+    expect(calls[0]!.options.mcpServers).toEqual({
+      linker: { type: "stdio", ...linkerMcpCommand(testConfig, scope), alwaysLoad: true },
+      linker_cool: { type: "stdio", ...linkerAccountMcpCommand(testConfig, scope) },
+    });
     expect(linkerMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
+    expect(linkerAccountMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_TOKEN: "test-token" });
   });
 
   it("reports a Resolve MCP that failed to start and a turn that ended badly", async () => {
