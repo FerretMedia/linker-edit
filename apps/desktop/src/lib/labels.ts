@@ -23,7 +23,7 @@ export const GRAPHIC_TOOLS = new Set([
   "figma_run",
 ]);
 
-export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
+export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 
 export const isGraphicTool = (name: string) => name.startsWith(LINKER_PREFIX) && GRAPHIC_TOOLS.has(name.slice(LINKER_PREFIX.length));
 

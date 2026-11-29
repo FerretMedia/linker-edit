@@ -151,12 +151,18 @@ describe("Claude session", () => {
     });
   });
 
-  it("continues a conversation from before a restart", async () => {
-    const { calls, runQuery } = scripted([]);
-    const claude = session(runQuery, "ask", "earlier");
+  it("continues a conversation from before a restart, on the model and effort picked when each turn starts", async () => {
+    const { calls, runQuery } = scripted([], []);
+    let choice: { model?: string; effort?: string } = {};
+    const claude = createClaudeSession(testConfig, () => "ask", { runQuery, resumeId: "earlier", choice: () => choice });
     expect(claude.resumeId()).toBe("earlier");
     await claude.send("go on", collectingSink().sink, signal());
-    expect(calls[0]!.options.resume).toBe("earlier");
+    choice = { model: "claude-fable-5-2", effort: "max" };
+    await claude.send("think harder", collectingSink().sink, signal());
+    expect(calls.map(({ options }) => [options.resume, options.model, options.effort])).toEqual([
+      ["earlier", undefined, undefined],
+      ["earlier", "claude-fable-5-2", "max"],
+    ]);
   });
 
   it("reports how full the context is, with the model's window and when the cache expires", async () => {

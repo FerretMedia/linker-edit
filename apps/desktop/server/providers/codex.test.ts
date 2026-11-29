@@ -5,19 +5,26 @@ import { describe, expect, it, vi } from "vitest";
 import { codexOptions, createCodexSession } from "./codex.ts";
 import { collectingSink, FIXTURES, testConfig } from "./testing.ts";
 
-const fake = vi.hoisted(() => ({ options: [] as unknown[], turns: [] as ThreadEvent[][], resumed: [] as string[], sandboxes: [] as string[] }));
+const fake = vi.hoisted(() => ({
+  options: [] as unknown[],
+  turns: [] as ThreadEvent[][],
+  resumed: [] as string[],
+  sandboxes: [] as string[],
+  models: [] as [string | undefined, string | undefined][],
+}));
 
 vi.mock("@openai/codex-sdk", () => ({
   Codex: class {
     constructor(options: unknown) {
       fake.options.push(options);
     }
-    resumeThread(id: string, options?: { sandboxMode: string }) {
+    resumeThread(id: string, options?: { sandboxMode: string; model?: string; modelReasoningEffort?: string }) {
       fake.resumed.push(id);
       return { ...this.startThread(options), id };
     }
-    startThread(options?: { sandboxMode: string }) {
+    startThread(options?: { sandboxMode: string; model?: string; modelReasoningEffort?: string }) {
       if (options) fake.sandboxes.push(options.sandboxMode);
+      if (options) fake.models.push([options.model, options.modelReasoningEffort]);
       return {
         id: "thread-new",
         runStreamed: async () => ({
@@ -88,18 +95,28 @@ describe("Codex session", () => {
     expect(fake.resumed).toEqual(["thread-1"]);
   });
 
-  it("runs without a sandbox with full access and sandboxed when supervised, like T3 Code", async () => {
-    fake.turns = [[], [], []];
+  it("runs without a sandbox with full access and sandboxed when supervised, like T3 Code, on the model and effort picked", async () => {
+    fake.turns = [[], [], [], []];
     fake.sandboxes = [];
     fake.resumed = [];
+    fake.models = [];
     let mode: "ask" | "auto" = "auto";
-    const codex = createCodexSession(testConfig, () => mode);
+    let choice: { model?: string; effort?: string } = { model: "gpt-6-luna" };
+    const codex = createCodexSession(testConfig, () => mode, undefined, undefined, () => choice);
     await codex.send("one", collectingSink().sink, new AbortController().signal);
     mode = "ask";
     await codex.send("two", collectingSink().sink, new AbortController().signal);
     await codex.send("three", collectingSink().sink, new AbortController().signal);
-    expect(fake.sandboxes).toEqual(["danger-full-access", "workspace-write"]);
-    expect(fake.resumed).toEqual(["thread-new"]);
+    // Another model or effort picks the same thread up again, keeping the conversation.
+    choice = { model: "gpt-5.6-terra", effort: "ultra" };
+    await codex.send("four", collectingSink().sink, new AbortController().signal);
+    expect(fake.sandboxes).toEqual(["danger-full-access", "workspace-write", "workspace-write"]);
+    expect(fake.models).toEqual([
+      ["gpt-6-luna", undefined],
+      ["gpt-6-luna", undefined],
+      ["gpt-5.6-terra", "ultra"],
+    ]);
+    expect(fake.resumed).toEqual(["thread-new", "thread-new"]);
   });
 
   it("shows failed turns and stream errors", async () => {

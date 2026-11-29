@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { PROGRAM_NAME } from "../../shared/project-kind.ts";
 import type { HistoryEntry, PlayableTimeline, Provider } from "../../shared/protocol.ts";
 import { isGraphicWrite, isResolveWrite } from "../policy.ts";
+import { AGENTS, PROVIDERS } from "../providers/agents.ts";
 import { PROJECT_FILE } from "../projects/store.ts";
 import { PROJECT_NOTES_FILE, SCRIPT_FILE } from "../rules.ts";
 import type { ResolveConnection } from "../resolve/connection.ts";
@@ -117,8 +118,6 @@ export async function gitOk(cwd: string, args: string[], input?: string): Promis
   return result.stdout;
 }
 
-const AGENT_NAMES: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
-
 /** `create_timeline {"name":"Cut"}` for a call that changes Resolve or a graphic; null for reads and other tools. */
 export function writeAction(tool: string | undefined, input: unknown): string | null {
   if (!tool || !(isResolveWrite(tool) || isGraphicWrite(tool))) return null;
@@ -177,7 +176,7 @@ function section(body: string, title: string): string[] {
 }
 
 function parseEntry([commit = "", date = "", author = "", email = "", body = ""]: string[]): HistoryEntry {
-  const agent = (Object.keys(AGENT_NAMES) as Provider[]).find((provider) => email === `${provider}@linker-edit.local`) ?? null;
+  const agent = PROVIDERS.find((provider) => email === `${provider}@linker-edit.local`) ?? null;
   const prompt = new RegExp(`^Prompt: ([\\s\\S]*?)\\n\\n${ACTIONS}:`, "m").exec(body)?.[1] ?? null;
   const thread = /\n\nThread: (\S+)\s*$/.exec(body)?.[1] ?? null;
   return {
@@ -253,7 +252,7 @@ export function projectRepo(dir: string) {
    */
   async function commit(paths: string[], message: string, provider?: Provider, config: string[] = []): Promise<string> {
     const fallbackIdentity = await prepare();
-    const author = provider ? [`--author=${AGENT_NAMES[provider]} <${provider}@linker-edit.local>`] : [];
+    const author = provider ? [`--author=${AGENTS[provider].label} <${provider}@linker-edit.local>`] : [];
     await gitOk(dir, [...fallbackIdentity, ...config, "--literal-pathspecs", "commit", "-q", "--no-verify", ...author, "-F", "-", "--", ...paths], message);
     return (await gitOk(dir, ["rev-parse", "--short", "HEAD"])).trim();
   }

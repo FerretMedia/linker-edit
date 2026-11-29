@@ -2,7 +2,86 @@
 // The mobile apps read them too, through their Kotlin core (packages/mobile-core): after a change, run
 // RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts and push, so its CI decodes the new messages.
 
-export type Provider = "claude" | "codex";
+export type Provider = "claude" | "codex" | "antigravity";
+
+/** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, not installed, or not working. */
+export type AgentState = "checking" | "ready" | "signed_out" | "not_installed" | "error" | "disabled";
+
+export type AgentInstallPhase = "idle" | "downloading" | "extracting" | "verifying" | "error";
+
+/** Managed on-demand installation state for a non-bundled agent, in Settings → Agents. */
+export interface AgentInstall {
+  phase: AgentInstallPhase;
+  /** 0..100 while downloading when totalBytes is known; null otherwise. */
+  percent: number | null;
+  downloadedBytes?: number;
+  totalBytes?: number | null;
+  /** Version of Linker-Edit's managed copy in toolsDir, if installed. */
+  installedVersion: string | null;
+  /** Newest release available to install or update to, when known. */
+  availableVersion: string | null;
+  /** True when this computer's OS/arch can install or update automatically. */
+  canInstall: boolean;
+  /** True when Linker-Edit has a managed copy on disk that Remove can delete. */
+  canRemove: boolean;
+  /** Error or status detail for the user. */
+  message?: string;
+}
+
+/** True while an agent's managed installer is downloading, extracting, or verifying a release. */
+export function isAgentInstalling(install?: AgentInstall): boolean {
+  return install?.phase === "downloading" || install?.phase === "extracting" || install?.phase === "verifying";
+}
+
+/** A model an agent's CLI offers, as its check reads it. */
+export interface AgentModel {
+  id: string;
+  name: string;
+  /** The efforts it takes, as its CLI names them: Claude's effort, Codex's reasoning effort, Antigravity's thought level. Empty when it has none. */
+  efforts: string[];
+  /** The effort it runs at when none is picked; missing when the CLI doesn't say, as Claude's doesn't. */
+  defaultEffort?: string;
+  /** The model the CLI runs when none is picked. */
+  isDefault?: boolean;
+}
+
+/** A thread's model and effort; a missing one is the agent's default. */
+export interface ModelChoice {
+  model?: string;
+  effort?: string;
+}
+
+export interface ModelSelection extends ModelChoice {
+  provider: Provider;
+}
+
+/** An agent on this computer, for Settings → Agents and the composer's picker. */
+export interface AgentStatus {
+  provider: Provider;
+  state: AgentState;
+  /** True when the agent ships with Linker-Edit (Claude, Codex); false when installed separately (Antigravity). Missing from older servers. */
+  bundled?: boolean;
+  /** Its CLI's version, once a check read it. */
+  version: string | null;
+  /** Who it's signed in as; null when signed out or not known. */
+  account: { email?: string; plan?: string } | null;
+  /** What to do next, or what went wrong. */
+  message?: string;
+  /** The command that signs its CLI in, run in a terminal. */
+  signIn: string;
+  /** signIn by the full path of the CLI Linker-Edit runs, for a computer without it on PATH. */
+  signInFullPath?: string;
+  /** When the last check finished, as an ISO date. */
+  checkedAt: string | null;
+  /** Managed on-demand installer state for non-bundled agents. Missing for bundled agents and older servers. */
+  install?: AgentInstall;
+  /** The models its last good check listed; empty until one has. Missing from older servers. */
+  models?: AgentModel[];
+  /** What its new threads start with, from Settings → Agents. Missing from older servers. */
+  newThreads?: ModelChoice;
+  /** Model ids left out of the composer's menu; it still shows the new-thread model and the open thread's. Missing from older servers. */
+  hiddenModels?: string[];
+}
 
 /**
  * Like T3 Code's runtime modes. "auto" (the default) is full access: everything allowed runs without asking.
@@ -385,7 +464,7 @@ export type PreviewState =
     }
   | { state: "error"; message: string };
 
-/** How full the agent's context was after its latest request. Claude only: Codex reports no window. */
+/** How full the agent's context was after its latest request. Claude only: Codex and Antigravity report no window. */
 export interface ContextUsage {
   usedTokens: number;
   /** Null until the turn's result reports the model's window. */
@@ -642,8 +721,13 @@ export interface AppMeta {
   threadId: string | null;
   projectId: string | null;
   provider: Provider;
+  /** The open thread's model and effort; null is the agent's default. Missing from older servers. */
+  model?: string | null;
+  effort?: string | null;
   /** The agent new threads start with. */
   defaultProvider: Provider;
+  /** Each agent's status, in the order they're listed. Missing from older servers. */
+  agents?: AgentStatus[];
   approvalMode: ApprovalMode;
   /** This computer's threads settle by themselves after this many days without activity; null never. */
   autoSettleAfterDays: number | null;
@@ -721,9 +805,25 @@ export type ClientMessage =
   /** Summarizes the chat so far to free context. Claude only. */
   | { type: "compact" }
   | { type: "stop" }
-  | { type: "set_provider"; provider: Provider }
+  /**
+   * The open thread's agent, model and effort, from its next message. Without a model or effort, a switch to
+   * another agent starts with that agent's choice for new threads, and the same agent keeps what it has.
+   */
+  | ({ type: "set_provider" } & ModelSelection)
   /** The agent new threads start with, without changing the open thread's. */
   | { type: "set_default_provider"; provider: Provider }
+  /** The model and effort an agent's new threads start with. */
+  | ({ type: "set_agent_defaults" } & ModelSelection)
+  /** Shows or hides a model in the composer's menu; the model new threads start with can't be hidden. */
+  | { type: "set_model_hidden"; provider: Provider; model: string; hidden: boolean }
+  /** Checks again whether each agent that's on works and is signed in. */
+  | { type: "check_agents" }
+  /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */
+  | { type: "set_agent_enabled"; provider: Provider; enabled: boolean }
+  /** Downloads, updates, or reinstalls a non-bundled agent into toolsDir, cancels an active install, or removes the managed copy. */
+  | { type: "install_agent"; provider: Provider }
+  | { type: "cancel_agent_install"; provider: Provider }
+  | { type: "remove_agent_install"; provider: Provider }
   | { type: "set_approval_mode"; mode: ApprovalMode }
   /** Days between AUTO_SETTLE_DAYS.min and max, or null to never settle threads by themselves. */
   | { type: "set_auto_settle"; days: number | null }

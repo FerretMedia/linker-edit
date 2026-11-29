@@ -142,6 +142,8 @@ test.describe("a video's Thumbnail button", () => {
         LINKER_EDIT_FAKE_GIMP: path.join(home, "fake-gimp.jsonl"),
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
+        // The shared server's agents, signed in.
+        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });
