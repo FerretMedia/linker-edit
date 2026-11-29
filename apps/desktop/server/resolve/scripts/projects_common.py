@@ -1,4 +1,4 @@
-# Shared by list_projects.py, open_project.py and create_project.py; Node puts it after common.py.
+# Shared by list_projects.py, open_project.py, create_project.py and export_project.py; Node puts it after common.py.
 if not resolve:
     raise Refused("Resolve isn't reachable.")
 pm = resolve.GetProjectManager()
@@ -45,6 +45,31 @@ def untouched(p):
     if local_library():
         return not saved_somewhere(p.GetName())
     return p.GetName() not in (pm.GetProjectListInCurrentFolder() or [])
+
+
+def find_folder(name, hint):
+    """The Project Manager folders down to the project: the hint first, then a search of every folder. None when the
+    database Resolve has open doesn't have it."""
+    pm.GotoRootFolder()
+    if hint and all(pm.OpenFolder(f) for f in hint) and name in (pm.GetProjectListInCurrentFolder() or []):
+        pm.GotoRootFolder()
+        return list(hint)
+    pm.GotoRootFolder()
+    found = []
+
+    def visit(n, p):
+        if n == name:
+            found.append(p)
+        return bool(found)
+
+    walk([], visit)
+    pm.GotoRootFolder()
+    return found[0] if found else None
+
+
+def open_folder(folder):
+    pm.GotoRootFolder()
+    return all(pm.OpenFolder(f) for f in folder)
 
 
 def saved_somewhere(name):

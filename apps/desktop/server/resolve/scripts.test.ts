@@ -6,7 +6,8 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { readResolveSnapshot } from "../history/history.ts";
 import { ResolveError } from "./connection.ts";
-import { hasPython, pythonConnection } from "./testing.ts";
+import { createResolveProjects } from "../resolveProjects.ts";
+import { hasPython, pythonConnection, RESOLVE_IS_UP } from "./testing.ts";
 import { NODE_TOOLS } from "./run.ts";
 import { APP_TOOLS, RESOLVE_TOOLS } from "./tools.ts";
 
@@ -100,6 +101,25 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(timeline.video[0]!.items).toEqual([{ id: "i2", name: "m2.mov", start: 90050, end: 90100, source_start: 100, source_end: 150, media: "m2" }]);
     expect(timeline.audio).toEqual([]);
     expect(timeline.media).toEqual({ m2: { name: "m2.mov", path: "D:/Footage/Interviews/m2.mov", fps: 25 } });
+  });
+
+  it("relinks only the clips whose files aren't on this computer to the project's folder, and names those still offline", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-relink-"));
+    fs.writeFileSync(path.join(dir, "m1.mov"), "");
+    const here = path.join(dir, "here.mov");
+    fs.writeFileSync(here, "");
+    const gone = (name: string) => path.join(dir, "computer-1", name);
+    const media = {
+      name: "Master",
+      clips: [
+        { id: "m1", name: "m1.mov", path: gone("m1.mov") },
+        { id: "m3", name: "here.mov", path: here },
+      ],
+      folders: [{ name: "Interviews", clips: [{ id: "m2", name: "m2.mov", path: gone("m2.mov") }] }],
+    };
+    const { connection, calls } = resolve({ ...STATE, media });
+    expect(await createResolveProjects(connection, 1, RESOLVE_IS_UP).relinkMedia(dir)).toEqual({ relinked: 1, offline: ["m2.mov"] });
+    expect(calls()).toEqual([["RelinkClips", ["m1", "m2"], dir], ["SaveProject"]]);
   });
 
   it("lists media with bins, filtered by bin", async () => {

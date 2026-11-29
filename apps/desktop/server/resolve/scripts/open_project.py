@@ -1,5 +1,6 @@
-# Saves the open project, then opens another. ARGS: {kind, name, projectId, database, folder, onlyIfIdle}.
-# A cloud project is never opened here, only recognised when you've opened it in Resolve yourself.
+# Saves the open project, then opens another. ARGS: {kind, name, projectId, database, folder, onlyIfIdle, replace}.
+# A cloud project is never opened here, only recognised when you've opened it in Resolve yourself. replace,
+# {drp, backup, projectId}, first imports a .drp another device handed over in place of this computer's older copy.
 #
 # The open project is saved first, as Resolve's own Project Manager would offer; see check_leaving.
 
@@ -38,6 +39,33 @@ def load_by_name(name, hint):
     return None, None
 
 
+def is_copy(p, name, project_id):
+    return p.GetUniqueId() == project_id if project_id else p.GetName() == name
+
+
+def replace_copy(name, hint, replace):
+    # Resolve 21.1.2 refuses to import over a project of the same name, so the older copy goes, backed up as a .drp.
+    # What it imports gets a new project id.
+    folder = find_folder(name, hint)
+    if folder is not None:
+        open_folder(folder)
+        current = pm.GetCurrentProject()
+        if not pm.ExportProject(name, replace["backup"], True):
+            pm.GotoRootFolder()
+            raise Refused(f"Resolve couldn't back up this computer's copy of \"{name}\", so it wasn't replaced.")
+        if current and is_copy(current, name, replace.get("projectId")):
+            pm.CloseProject(current)
+        if not pm.DeleteProject(name):
+            pm.GotoRootFolder()
+            raise Refused(f"Resolve couldn't replace this computer's copy of \"{name}\". It's backed up at {replace['backup']}.")
+    elif not (hint and open_folder(hint)):
+        pm.GotoRootFolder()
+    imported = pm.ImportProject(replace["drp"], name)
+    pm.GotoRootFolder()
+    if not imported:
+        raise Refused(f"Resolve couldn't import \"{name}\" from {replace['drp']}.")
+
+
 def open_project(req):
     current = pm.GetCurrentProject()
     if current and req.get("projectId") and current.GetUniqueId() == req["projectId"]:
@@ -52,7 +80,10 @@ def open_project(req):
             "Linker-Edit doesn't open cloud projects for you: Blackmagic Cloud's terms don't allow scripts to use it."
         )
     idle = not current or untouched(current)
-    if not idle and req.get("onlyIfIdle"):
+    replace = req.get("replace")
+    # The copy a handed-over .drp replaces is the project itself, not another one.
+    ours = bool(current and replace and is_copy(current, req["name"], replace.get("projectId")))
+    if not idle and not ours and req.get("onlyIfIdle"):
         raise Refused(
             f"Resolve has \"{current.GetName()}\" open, and only the user switches projects. Ask them to open "
             f"\"{req['name']}\" with Open in Resolve in Linker-Edit."
@@ -68,6 +99,8 @@ def open_project(req):
     switched = bool(db and previous_db != db)
     if switched and not pm.SetCurrentDatabase(db_info(db)):
         raise Refused(f"Resolve couldn't switch to the database \"{db['name']}\".")
+    if replace:
+        replace_copy(req["name"], req.get("folder") or [], replace)
     loaded, folder = load_by_name(req["name"], req.get("folder") or [])
     # Switching databases closed the user's project: rather than leave nothing open, go back to it.
     if not loaded and switched and previous_db and pm.SetCurrentDatabase(db_info(previous_db)) and previous_name:

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
 import { releaseName } from "#shared/release-name.ts";
@@ -10,6 +11,7 @@ import { APP_ROOT, loadConfigOrExit } from "./config.ts";
 import { createGoogleAuth } from "./drive/auth.ts";
 import { createDriveBrands } from "./drive/brands.ts";
 import { createDriveClient } from "./drive/client.ts";
+import { createResolveHandoff } from "./drive/handoff.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
 import { createFigmaBridge, type FigmaBridge } from "./figma/bridge.ts";
 import { writeFigmaPlugin } from "./figma/plugin.ts";
@@ -110,6 +112,22 @@ const google = config.google.client ? createGoogleAuth({ ...config.google, clien
 const drive = google && createDriveClient({ token: google.token, url: config.google.url });
 const driveSync = google && drive && createDriveSync({ drive, accountId: google.accountId, computer: os.hostname() });
 google?.onStatus(() => driveSync?.wake());
+const settings = fileSettings(config.settingsFile);
+// One device edits a project on Drive at a time: this computer, another one, or the iPad.
+const handoff =
+  drive &&
+  driveSync &&
+  createResolveHandoff({
+    drive,
+    syncNow: driveSync.syncNow,
+    me: { computerId: settings.load().computerId ?? newComputerId(), name: os.hostname(), kind: "desktop" },
+  });
+
+function newComputerId(): string {
+  const computerId = randomUUID();
+  settings.save({ computerId });
+  return computerId;
+}
 // Linker Connect: up to 3 of your edit computers at their own addresses at Linker, through Cloudflare Tunnels.
 const connectSessions = createSessions({ file: config.connect.sessionsFile });
 const connect = createConnect({
@@ -202,9 +220,10 @@ const app = createApp({
   linkerTools: createLinkerRelay({ accessToken: linker.accessToken, mcpUrl: config.linker.mcpUrl }),
   google,
   driveSync,
+  handoff,
   driveBrands: google && drive && ((host) => createDriveBrands({ drive, accountId: google.accountId, host })),
   connect,
-  settings: fileSettings(config.settingsFile),
+  settings,
   setup: {
     configFile: config.configFile,
     folders: { projects: config.projectsDir, previews: config.previewDir, transcripts: config.transcriptsDir, tools: config.toolsDir },

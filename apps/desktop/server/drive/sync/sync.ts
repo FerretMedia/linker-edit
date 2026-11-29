@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DriveError, FOLDER_TYPE, type DriveChange, type DriveClient, type DriveFile } from "../client.ts";
-import { applyChanges, excluded, planSync, remotePaths, type Action, type BaseFile, type LocalFile, type RemoteTree } from "./plan.ts";
+import { applyChanges, excluded, planSync, remotePaths, type Action, type BaseFile, type LocalFile, type RemoteTree, type RemoteView } from "./plan.ts";
 
 /**
  * One pass of the Drive sync for one project folder: look at both sides, plan, and carry the plan out one step at a
@@ -57,6 +57,8 @@ export interface SyncResult {
   failures: { path: string; message: string }[];
   /** A file changed while the pass worked on it, so it was left for the next one. */
   skipped: string[];
+  /** What Drive has in the project's folder after the pass, files that never sync included. */
+  remote: RemoteView;
 }
 
 /** Why a pass can't start, worded for the user. */
@@ -69,7 +71,7 @@ const dirOf = (file: string) => {
 const quote = (name: string) => name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-async function md5File(file: string): Promise<string> {
+export async function md5File(file: string): Promise<string> {
   const hash = createHash("md5");
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk as Buffer);
   return hash.digest("hex");
@@ -96,7 +98,7 @@ function writeAtomically(file: string, value: unknown) {
 export async function syncProject({ drive, dir, folderId, computer, onProgress, log = () => {} }: SyncOptions): Promise<SyncResult> {
   const manifestFile = path.join(dir, MANIFEST_FILE);
   const abs = (file: string) => path.join(dir, ...file.split("/"));
-  const result: SyncResult = { changed: [], failures: [], skipped: [] };
+  const result: SyncResult = { changed: [], failures: [], skipped: [], remote: { files: {}, folders: {} } };
 
   const root = await drive.get(folderId).catch((error: unknown) => {
     if (error instanceof DriveError && error.status === 404) throw new SyncStopped("The project's folder on Google Drive is gone, or this account can't see it.");
@@ -130,6 +132,7 @@ export async function syncProject({ drive, dir, folderId, computer, onProgress, 
 
   const local = await scan(manifest.files);
   const view = remotePaths(manifest.remote, folderId);
+  result.remote = view;
   const actions = planSync({ base: manifest.files, local, remote: view.files, computer });
 
   const uploading = new Set(actions.flatMap((action) => (action.kind === "upload" ? [action.path] : [])));
@@ -165,6 +168,7 @@ export async function syncProject({ drive, dir, folderId, computer, onProgress, 
     onProgress?.(done, total);
   }
   log(`${actions.length} ${actions.length === 1 ? "change" : "changes"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  result.remote = remotePaths(manifest.remote, folderId);
   return result;
 
   /** Every file in the project folder, with its md5: worked out again only when its size or time changed. */

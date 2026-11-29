@@ -15,6 +15,8 @@ export interface Settings {
   autoSettleAfterDays?: number | null;
   /** An agent missing here is on; its new threads start with its model and effort, or its default ones. hiddenModels are left out of the composer's menu. */
   agents?: Partial<Record<Provider, { enabled?: boolean; hiddenModels?: string[] } & ModelChoice>>;
+  /** This computer in the Resolve locks of projects on Google Drive; made the first time it's needed. */
+  computerId?: string;
 }
 
 export const isAutoSettleDays = (days: unknown): days is number =>
@@ -66,6 +68,7 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
       if (Object.keys(agent).length > 0) agents[provider] = agent;
     }
     if (Object.keys(agents).length > 0) settings.agents = agents;
+    if (typeof values.computerId === "string" && values.computerId) settings.computerId = values.computerId;
     return settings;
   }
   return {

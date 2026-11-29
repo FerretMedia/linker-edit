@@ -87,7 +87,7 @@ describe("Drive sync", () => {
     a.write(".linker-edit/threads/t1.json", "{}");
     a.write(".linker-edit/local.json", "{}");
 
-    expect(await a.sync()).toEqual({ changed: [], failures: [], skipped: [] });
+    expect(await a.sync()).toMatchObject({ changed: [], failures: [], skipped: [] });
     expect(onDrive()).toEqual(["linker-edit.json", "media/clip.mov", "notes.txt"]);
     await b.sync();
     expect(files(b.dir)).toEqual(files(a.dir));

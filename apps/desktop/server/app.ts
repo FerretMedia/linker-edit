@@ -55,6 +55,8 @@ import type { LinkerService } from "./linker.ts";
 import { answerLocally, SIGNED_OUT, type LinkerRelay } from "./linkerTools.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
 import type { DriveBrands, DriveBrandsHost } from "./drive/brands.ts";
+import { elsewhereText, type HandoffProject, type ResolveHandoff } from "./drive/handoff.ts";
+import type { RemoteView } from "./drive/sync/plan.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
@@ -68,11 +70,11 @@ import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
-import type { OpenOptions, ResolveProjects } from "./resolveProjects.ts";
+import type { OpenedProject, OpenOptions, ResolveProjects } from "./resolveProjects.ts";
 import { isAutoSettleDays, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
-import { readOrigins, type Applied } from "./resolve/versions.ts";
+import { readOrigins, replacedCopyBackup, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
 import type { StorageService } from "./storage/storage.ts";
 import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
@@ -151,7 +153,9 @@ export interface AppOptions {
   /** The Google account for Drive; none in a build without Linker-Edit's Google client. */
   google?: GoogleAuth;
   /** Syncs the projects this computer mirrors from Google Drive. */
-  driveSync?: Pick<DriveSyncService, "start" | "stop" | "status" | "onStatus" | "onChanged">;
+  driveSync?: Pick<DriveSyncService, "start" | "stop" | "status" | "onStatus" | "onChanged" | "onPass">;
+  /** Hands the Resolve projects of projects on Google Drive between this computer and the user's other devices. */
+  handoff?: ResolveHandoff;
   /** Keeps brands and projects in their tree on Google Drive, with what the app's brands are. */
   driveBrands?: (host: DriveBrandsHost) => Pick<DriveBrands, "status" | "onChange" | "refresh" | "changedHere" | "moveToDrive" | "place" | "mirror">;
   /** Linker Connect: this computer at its own address at Linker, for your other computers. */
@@ -267,6 +271,9 @@ export function createApp(options: AppOptions) {
   let applying: string | null = null;
   // The video project whose thumbnail's stills Resolve is taking.
   let stilling: string | null = null;
+  // The project Resolve is exporting for another device, and why the last hand-off of each project failed.
+  let handingOff: string | null = null;
+  const handoffProblems = new Map<string, string>();
   // Agents' Resolve tool calls still running. A stopped turn ends before a render it started has wound
   // down, and Resolve stays taken until it has.
   let toolCalls = 0;
@@ -350,7 +357,15 @@ export function createApp(options: AppOptions) {
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
   const resolveBusy = () =>
-    turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || stilling !== null || toolCalls > 0;
+    turnOwner !== null ||
+    previewJob !== null ||
+    opening !== null ||
+    reopening !== null ||
+    creating !== null ||
+    applying !== null ||
+    stilling !== null ||
+    handingOff !== null ||
+    toolCalls > 0;
 
   /** Writes the project's rules where agents read them; again before each turn, so they are never stale. */
   function prepareFolder(saved: SavedProject) {
@@ -493,13 +508,27 @@ export function createApp(options: AppOptions) {
     return [...projects.values()].find((project) => project.saved.link && isLinkedProject(project.saved.link, project.saved.local, open));
   }
 
+  /** The project's side of a hand-off: a video project on Google Drive, in Resolve's local database. */
+  function handoffOf(saved: SavedProject): HandoffProject | null {
+    if (!options.handoff || !saved.drive || !saved.mirrored || saved.link?.kind !== "local" || !PROJECT_KINDS[saved.kind].ownsResolveProject) return null;
+    return { id: saved.id, dir: saved.dir, drive: saved.drive, name: saved.link.name };
+  }
+  const standingOf = (saved: SavedProject) => {
+    const handoff = handoffOf(saved);
+    return handoff ? options.handoff!.standing(handoff) : undefined;
+  };
+  const NEWER_ELSEWHERE =
+    "Another device changed this project since Resolve here last had it. Open it in Resolve to get that version: this computer's copy is backed up first.";
+
   /** Why a thread of this project can't run against Resolve now; null when it can. */
   function projectRefusal(project: ProjectState): string | null {
+    const standing = standingOf(project.saved);
+    if (standing?.state === "elsewhere") return elsewhereText(standing);
     const open = openProject(resolve);
     if (!open || !PROJECT_KINDS[project.saved.kind].ownsResolveProject) return null;
     const { link } = project.saved;
     if (link) {
-      if (isLinkedProject(link, project.saved.local, open)) return null;
+      if (isLinkedProject(link, project.saved.local, open)) return standing?.state === "here" && standing.update ? NEWER_ELSEWHERE : null;
       return `Resolve has "${open.name}" open, not this project's "${link.name}". Open "${link.name}" in Resolve to continue.`;
     }
     const owner = ownerOf(open);
@@ -559,6 +588,7 @@ export function createApp(options: AppOptions) {
     await refreshResolve();
     const refusal = projectRefusal(project);
     const { link } = project.saved;
+    if (standingOf(project.saved)?.state === "elsewhere") return { refusal: refusal! };
     if (refusal && link && ask && canOpen(project)) {
       const left = await switchTo(project, link, ask);
       return { notice: left ? `Saved "${left.name}" and opened "${link.name}" in Resolve.` : null };
@@ -771,6 +801,7 @@ export function createApp(options: AppOptions) {
     if (reopening) return { message: `Opening "${reopening}" in Resolve…`, canOpen: false };
     if (applying) return { message: "Making the AI timeline the main one…", canOpen: false };
     if (stilling) return { message: "Taking stills for a thumbnail in Resolve…", canOpen: false };
+    if (handingOff) return { message: `Handing "${projectName(projects.get(handingOff)!.saved)}" over to another device…`, canOpen: false };
     if (previewJob) return { message: "Resolve is rendering a preview. Send when it's done, or stop it in the preview panel.", canOpen: false };
     const owner = turnOwner ? threads.get(turnOwner) : undefined;
     if (owner) {
@@ -781,11 +812,21 @@ export function createApp(options: AppOptions) {
       };
     }
     if (toolCalls > 0) return { message: "Waiting for Resolve to finish the stopped turn's last step…", canOpen: false };
+    const standing = standingOf(project.saved);
+    if (standing?.state === "elsewhere") {
+      return { message: elsewhereText(standing), canOpen: false, ...(standing.asked ? {} : { handoff: standing.stale ? "take_over" : "ask" }) };
+    }
+    const wanted = standing?.state === "here" ? standing.lock.wanted : null;
+    if (wanted) {
+      const problem = handoffProblems.get(projectId);
+      return { message: `${wanted.name} asked for this project. ${problem ? `It couldn't go over: ${problem}` : "It goes over once Resolve is free."}`, canOpen: false, canSend: true };
+    }
     const refusal = projectRefusal(project);
     if (!refusal) return null;
     const open = openProject(resolve);
     // A message opens the thread's project itself.
     if (canOpen(project)) {
+      if (refusal === NEWER_ELSEWHERE) return { message: refusal, canOpen: true, canSend: true };
       return { message: `Resolve has "${open?.name}" open. Sending a message saves it and opens "${project.saved.link?.name}"; if you may be working in it, you're asked first.`, canOpen: true, canSend: true };
     }
     return { message: refusal, canOpen: !!project.saved.link && !!options.resolveProjects };
@@ -926,6 +967,8 @@ export function createApp(options: AppOptions) {
   driveBrands?.onChange(sendMeta);
   void driveBrands?.refresh();
   options.driveSync?.onStatus(sendMeta);
+  options.driveSync?.onPass((projectId, remote) => void handoffPassed(projectId, remote));
+  options.handoff?.onChange(sendMeta);
   options.driveSync?.onChanged((projectId, files) => {
     const project = projects.get(projectId);
     // Another computer's name, icon or brand for the project came down with its linker-edit.json.
@@ -1638,13 +1681,89 @@ export function createApp(options: AppOptions) {
   }
 
   async function openLinked(project: ProjectState, link: ResolveLink, openOptions?: OpenOptions) {
-    const opened = await options.resolveProjects!.open(link, project.saved.local, openOptions);
+    // A project on Google Drive opens only on the device that holds it, as the newest version any device handed over.
+    const handoff = handoffOf(project.saved);
+    const claim = handoff ? await options.handoff!.claim(handoff) : null;
+    const drp = claim?.drp ?? null;
+    const replace = drp && { drp: drp.file, backup: replacedCopyBackup(project.saved.dir, link.name), projectId: link.projectId };
+    // Resolve gives what it imports a new id.
+    const target = replace ? { ...link, projectId: null } : link;
+    let opened: OpenedProject;
+    try {
+      opened = await options.resolveProjects!.open(target, project.saved.local, { ...openOptions, ...(replace ? { replace } : {}) });
+    } catch (error) {
+      // A lock taken for an open that failed would keep the project from every other device.
+      if (claim?.took) await options.handoff!.release(handoff!).catch(() => {});
+      throw error;
+    }
     const open: OpenProject = { name: opened.project.name, id: opened.project.id, database: opened.database };
-    if (link.projectId && open.id && link.projectId !== open.id) {
+    if (target.projectId && open.id && target.projectId !== open.id) {
       throw new Error(`Resolve opened a different project named "${open.name}" than the one this project is linked to.`);
     }
-    const next = refreshedLink(link, project.saved.local, open);
+    const next = refreshedLink(target, project.saved.local, open);
     setLink(project, { ...next, local: opened.folder ? { ...next.local, folder: opened.folder } : next.local }, `Link to Resolve project "${open.name}"`);
+    if (!drp) return;
+    options.handoff!.imported(handoff!, drp.md5);
+    // Media on Drive sits in the project's folder, wherever that is on this computer.
+    try {
+      const { offline } = await options.resolveProjects!.relinkMedia(project.saved.dir);
+      if (offline.length > 0) {
+        const clips = offline.length === 1 ? "1 clip stays" : `${offline.length} clips stay`;
+        toast(null, `${clips} offline in "${open.name}": the files aren't in the project's folder, such as ${offline[0]}.`);
+      }
+    } catch (error) {
+      toast(null, `Couldn't relink the media of "${open.name}" to this computer's copy of its folder: ${errorText(error)}`);
+    }
+  }
+
+  /** After a Drive sync pass of a project on Drive: follows its lock, and hands it over when another device asked. */
+  async function handoffPassed(projectId: string, remote: RemoteView) {
+    const project = projects.get(projectId);
+    const handoff = project && handoffOf(project.saved);
+    if (!handoff) return;
+    const before = options.handoff!.standing(handoff);
+    try {
+      const standing = await options.handoff!.passed(handoff, remote);
+      if (before?.state === "elsewhere" && standing.state === "here") {
+        toast(null, `${before.lock.holder.name} handed "${projectName(project.saved)}" over. Open it in Resolve to edit it here.`, "info");
+      }
+      if (standing.state === "here" && standing.lock.wanted && !resolveBusy()) await handOff(project, handoff);
+      handoffProblems.delete(projectId);
+    } catch (error) {
+      handoffProblems.set(projectId, errorText(error));
+      console.error(`Couldn't hand "${projectName(project.saved)}" over:`, error);
+    }
+    sendMeta();
+  }
+
+  async function handOff(project: ProjectState, handoff: HandoffProject) {
+    handingOff = project.saved.id;
+    sendMeta();
+    try {
+      const to = await options.handoff!.handOff(handoff, (file) => options.resolveProjects!.exportProject(project.saved.link!, project.saved.local, file));
+      if (to) toast(null, `Handed "${projectName(project.saved)}" over to ${to.name}.`, "info");
+    } finally {
+      handingOff = null;
+      await refreshResolve().catch(() => {});
+    }
+  }
+
+  async function handoffAction(client: Client, projectId: string, action: "ask" | "take_over") {
+    const project = projects.get(projectId);
+    const handoff = project && handoffOf(project.saved);
+    if (!handoff) return;
+    try {
+      if (action === "ask") {
+        const lock = await options.handoff!.ask(handoff);
+        toast(client, `Asked ${lock.holder.name} to hand "${projectName(project.saved)}" over.`, "info");
+      } else {
+        await options.handoff!.takeOver(handoff);
+        await openInResolve(client, projectId);
+      }
+    } catch (error) {
+      toast(client, errorText(error));
+    }
+    sendMeta();
   }
 
   async function openInResolve(client: Client, projectId: string) {
@@ -2246,6 +2365,9 @@ export function createApp(options: AppOptions) {
         break;
       case "open_in_resolve":
         void openInResolve(client, message.projectId);
+        break;
+      case "resolve_handoff":
+        void handoffAction(client, message.projectId, message.action);
         break;
       case "make_thumbnail":
         void makeThumbnail(client, message.projectId);

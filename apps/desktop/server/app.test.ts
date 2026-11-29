@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -31,6 +32,12 @@ import type { Gimp } from "./gimp/gimp.ts";
 import type { GraphicProject } from "./gimp/tools.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { linkerWithOrgs } from "./collections/testing.ts";
+import { createDriveClient } from "./drive/client.ts";
+import { createResolveHandoff } from "./drive/handoff.ts";
+import { parseLock } from "./drive/lock.ts";
+import type { RemoteView } from "./drive/sync/plan.ts";
+import { syncProject } from "./drive/sync/sync.ts";
+import { fakeGoogle } from "../e2e/fake-google.ts";
 import { createLinkerRelay } from "./linkerTools.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
@@ -124,6 +131,7 @@ type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStor
     | "figma"
     | "driveSync"
     | "driveBrands"
+    | "handoff"
     | "skills"
     | "collections"
     | "templates"
@@ -194,6 +202,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     gimp: options.gimp,
     figma: options.figma,
     driveSync: options.driveSync,
+    handoff: options.handoff,
     driveBrands: options.driveBrands,
     skills: options.skills,
     collections: options.collections,
@@ -1389,6 +1398,8 @@ describe("app projects", () => {
       checkResolve: resolve.checkResolve,
       resolveProjects: {
         library: async () => ({ database: null, databases: [], projects: [] }),
+        exportProject: neverCreates,
+        relinkMedia: neverCreates,
         start: async () => false,
         open: neverCreates,
         create: async (name) => {
@@ -1448,6 +1459,8 @@ describe("app projects", () => {
           backupProject: async () => "backup.drp",
           resolveProjects: {
             library: async () => ({ database: null, databases: [], projects: [] }),
+            exportProject: neverCreates,
+            relinkMedia: neverCreates,
             create: neverCreates,
             start: async () => {
               resolve.current.status = opensAs;
@@ -1520,6 +1533,8 @@ describe("app projects", () => {
           backupProject: async () => "backup.drp",
           resolveProjects: {
             library: async () => ({ database: null, databases: [], projects: [] }),
+            exportProject: neverCreates,
+            relinkMedia: neverCreates,
             create: neverCreates,
             start: async () => false,
             open: async (link) => {
@@ -1701,6 +1716,8 @@ describe("app projects", () => {
     let fail = false;
     const resolveProjects: AppOptions["resolveProjects"] = {
       library: async () => ({ database: null, databases: [], projects: [] }),
+      exportProject: neverCreates,
+      relinkMedia: neverCreates,
       create: neverCreates,
       start: async () => false,
       open: async (link) => {
@@ -1779,6 +1796,7 @@ describe("app projects", () => {
       status: (id) => statuses.get(id),
       onStatus: (listener) => void (listeners.status = listener),
       onChanged: (listener) => void (listeners.changed = listener),
+      onPass: () => {},
     };
     let moved: Promise<DriveLink> | undefined;
     const driveBrands: NonNullable<AppOptions["driveBrands"]> = () => ({
@@ -1817,6 +1835,104 @@ describe("app projects", () => {
 
     send({ type: "remove_project", projectId: "doc" });
     expect(calls.at(-1)).toBe("stop doc");
+  });
+
+  it("hands a project on Drive to an iPad that asks, refuses it here meanwhile, and imports the iPad's version over the old copy", async () => {
+    const google = fakeGoogle();
+    await new Promise<void>((resolve) => google.server.listen(0, "127.0.0.1", resolve));
+    try {
+      const drive = createDriveClient({ token: async () => "fake-access-test", url: `http://127.0.0.1:${(google.server.address() as AddressInfo).port}`, sleep: async () => {} });
+      const folderId = google.drive.add({ name: "Doc", parent: "root" }).id;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-app-handoff-"));
+      const ipad = { computerId: "ipad", name: "Jane's iPad", kind: "ipad" } as const;
+      const sync = () => syncProject({ drive, dir, folderId, computer: "rig" });
+      const handoff = createResolveHandoff({ drive, me: { computerId: "rig", name: "Edit rig", kind: "desktop" }, syncNow: sync, settle: async () => {} });
+      let passed = (_projectId: string, _remote: RemoteView) => {};
+      const pass = async () => passed("doc", (await sync()).remote);
+      const driveSync: NonNullable<AppOptions["driveSync"]> = { start() {}, stop() {}, status: () => undefined, onStatus() {}, onChanged() {}, onPass: (listener) => void (passed = listener) };
+      const fileOnDrive = (name: string) => [...google.drive.files.values()].find((file) => file.name === name && !file.trashed);
+      const lockOnDrive = () => parseLock(fileOnDrive("lock.json")!.content!.toString());
+      /** The iPad writes a file on Drive through the API, as the iPad app does. */
+      const iPadWrites = async (name: string, text: string) => {
+        const temp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-ipad-")), name);
+        fs.writeFileSync(temp, text);
+        await drive.upload(await drive.startUpload({ fileId: fileOnDrive(name)!.id }, text.length), temp);
+      };
+
+      const resolve = resolveWith(connected("Doc", "doc-id"));
+      const opened: { projectId: string | null; replace: unknown }[] = [];
+      const relinked: string[] = [];
+      let fails = true;
+      const resolveProjects: AppOptions["resolveProjects"] = {
+        library: async () => ({ database: null, databases: [], projects: [] }),
+        create: neverCreates,
+        start: async () => false,
+        open: async (link, _local, options) => {
+          if (fails) throw new Error("Resolve couldn't find or open the project.");
+          opened.push({ projectId: link.projectId, replace: options?.replace ?? null });
+          const id = options?.replace ? "doc-imported" : "doc-id";
+          resolve.current.status = connected("Doc", id);
+          return { project: { name: "Doc", id }, database: { type: "Disk", name: "Local Database" }, folder: [] };
+        },
+        exportProject: async (_link, _local, file) => fs.writeFileSync(file, "the rig's version"),
+        relinkMedia: async (at) => {
+          relinked.push(at);
+          return { relinked: 1, offline: [] };
+        },
+      };
+      const store = memoryProjectStore([{ project: linked("Doc", "doc-id", { dir, drive: { folderId, accountId: "a1" }, mirrored: true }) }]);
+      const { app, client, send } = setupWith({ store, checkResolve: resolve.checkResolve, resolveProjects, driveSync, handoff });
+      await app.refreshResolve();
+      await sync();
+
+      // Opening it here takes the free lock, and lets go of it when Resolve can't open the project.
+      send({ type: "open_in_resolve", projectId: "doc" });
+      await client.until(() => client.toasts.length > 0);
+      expect(client.toasts).toEqual([`Couldn't open "Doc" in Resolve: Resolve couldn't find or open the project.`]);
+      expect(fileOnDrive("lock.json")).toBeUndefined();
+      fails = false;
+      send({ type: "open_in_resolve", projectId: "doc" });
+      await client.until(() => fileOnDrive("lock.json") !== undefined && client.state.opening === null);
+      expect(lockOnDrive()).toMatchObject({ holder: { computerId: "rig" }, wanted: null });
+
+      // The iPad asks; the next pass hands the project over.
+      await iPadWrites("lock.json", JSON.stringify({ ...lockOnDrive(), wanted: { ...ipad, at: new Date().toISOString() } }));
+      await pass();
+      await client.until((state) => client.toasts.includes('Handed "Doc" over to Jane\'s iPad.') && state.blocked?.handoff === "ask");
+      expect(fileOnDrive("Doc.drp")!.content!.toString()).toBe("the rig's version");
+      expect(lockOnDrive()).toMatchObject({ holder: ipad, wanted: null, drpMd5: createHash("md5").update("the rig's version").digest("hex") });
+      expect(client.state.blocked).toMatchObject({ message: expect.stringContaining("Jane's iPad is editing this project in Resolve for iPad"), canOpen: false, handoff: "ask" });
+
+      // Nothing here changes it meanwhile, whatever the UI offers.
+      send({ type: "send", text: "trim the intro" });
+      await client.until(() => client.refused.length > 0);
+      expect(client.toasts.at(-1)).toContain("is editing this project");
+      send({ type: "resolve_handoff", projectId: "doc", action: "ask" });
+      await client.until(() => client.toasts.includes('Asked Jane\'s iPad to hand "Doc" over.'));
+      expect(lockOnDrive()).toMatchObject({ holder: ipad, wanted: { computerId: "rig" } });
+      expect(client.state.blocked).toEqual({ message: expect.stringContaining("Asked Jane's iPad to hand this project over"), canOpen: false });
+
+      // The iPad hands its edit back.
+      await iPadWrites("Doc.drp", "edited on the iPad");
+      const md5 = createHash("md5").update("edited on the iPad").digest("hex");
+      const now = new Date().toISOString();
+      await iPadWrites("lock.json", JSON.stringify({ version: 1, holder: { computerId: "rig", name: "Edit rig", kind: "desktop" }, since: now, seenAt: now, wanted: null, drpMd5: md5 }));
+      await pass();
+      await client.until(() => client.toasts.includes('Jane\'s iPad handed "Doc" over. Open it in Resolve to edit it here.'));
+      expect(client.state.blocked).toMatchObject({ message: expect.stringContaining("Another device changed this project"), canOpen: true });
+
+      send({ type: "open_in_resolve", projectId: "doc" });
+      await client.until((state) => state.opening === null && state.blocked === null);
+      expect(opened.at(-1)).toEqual({
+        projectId: null,
+        replace: { drp: path.join(dir, "resolve", "Doc.drp"), backup: expect.stringMatching(/backups[\\/]Doc .* replaced\.drp$/), projectId: "doc-id" },
+      });
+      expect(fs.readFileSync(path.join(dir, "resolve", "Doc.drp"), "utf8")).toBe("edited on the iPad");
+      expect(store.projects.get("doc")!.link).toMatchObject({ projectId: "doc-imported" });
+      expect(relinked).toEqual([dir]);
+    } finally {
+      google.server.close();
+    }
   });
 });
 

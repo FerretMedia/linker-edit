@@ -755,6 +755,8 @@ export interface AppMeta {
     canOpen: boolean;
     /** A message goes anyway: it opens the thread's project in Resolve first. */
     canSend?: boolean;
+    /** Another device edits the project: ask it to hand the project over, or take over when it's been gone a day. */
+    handoff?: "ask" | "take_over";
   } | null;
   /** The Resolve project a message in this thread's project made Resolve leave, to open again; null when none. */
   reopen: string | null;
@@ -858,6 +860,8 @@ export type ClientMessage =
   | { type: "remove_project"; projectId: string }
   /** Saves the project open in Resolve, then opens this one. */
   | { type: "open_in_resolve"; projectId: string }
+  /** A project on Google Drive that another device edits: ask it for the project, or take over from one gone a day. */
+  | { type: "resolve_handoff"; projectId: string; action: "ask" | "take_over" }
   /** A graphic project for the video's YouTube thumbnail, with stills of its main timeline from Resolve, and its agent at work. */
   | { type: "make_thumbnail"; projectId: string }
   /** The open graphic project's newest graphic; while its panel is open, the server sends it again after each change. */

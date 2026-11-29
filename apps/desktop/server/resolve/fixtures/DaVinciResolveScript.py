@@ -417,6 +417,13 @@ class MediaPool:
         log("MoveClips", [c.GetUniqueId() for c in clips], folder.GetName())
         return True
 
+    def RelinkClips(self, clips, folder):
+        # Resolve looks for each clip's file in folder and its subfolders; the stand-in finds it right in folder.
+        log("RelinkClips", [c.GetUniqueId() for c in clips], folder)
+        for c in clips:
+            c.data["path"] = folder + "/" + c.data["path"].replace("\\", "/").split("/")[-1]
+        return True
+
     def ImportTimelineFromFile(self, path, options=None):
         options = dict(options or {})
         options["sourceClipsFolders"] = [f.GetName() for f in options.get("sourceClipsFolders", [])]
