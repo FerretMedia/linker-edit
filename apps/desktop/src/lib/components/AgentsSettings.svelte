@@ -6,8 +6,7 @@
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import { agentStatusLine } from "#lib/settings.ts";
   import { relativeTime } from "#lib/sidebar.ts";
-  import ClaudeIcon from "./ClaudeIcon.svelte";
-  import OpenAIIcon from "./OpenAIIcon.svelte";
+  import ProviderIcon from "./ProviderIcon.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import Switch from "./Switch.svelte";
@@ -25,11 +24,16 @@
   } = $props();
 
   let picked = $state<Provider | null>(null);
-  // Opens on the first agent that needs something, as a signed-out one.
+  // Opens on the first agent that needs attention (signed out or errored), not an uninstalled optional one.
   const selected = $derived(
     agents.find((agent) => agent.provider === picked) ?? agents.find((agent) => agent.state === "signed_out" || agent.state === "error") ?? agents[0]!,
   );
-  const onCount = $derived(agents.filter((agent) => agent.state !== "disabled").length);
+  const isLastOn = (agent: AgentStatus) => {
+    if (agent.state === "disabled") return false;
+    const others = agents.filter((each) => each.provider !== agent.provider && each.state !== "disabled");
+    if (others.length === 0) return true;
+    return agent.state !== "not_installed" && !others.some((each) => each.state !== "not_installed");
+  };
 
   let now = $state(Date.now());
   $effect(() => {
@@ -48,7 +52,7 @@
     if (state === "disabled") return `Off: ${label} can't be picked, and threads on it can't send until you turn it on.`;
     if (state === "checking") return "Checking…";
     if (state === "error") return `${message ?? `${label} couldn't start.`} ${checked(selected)}`;
-    if (state === "signed_out") return checked(selected);
+    if (state === "signed_out" || state === "not_installed") return checked(selected);
     const who = [account?.email && `Signed in as ${account.email}`, account?.plan].filter(Boolean).join(" · ");
     return `${who ? `${who}. ` : ""}${checked(selected)}`;
   });
@@ -65,7 +69,7 @@
 
 {#snippet icon(provider: Provider)}
   <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background">
-    {#if provider === "claude"}<ClaudeIcon class="size-4" />{:else}<OpenAIIcon class="size-4" />{/if}
+    <ProviderIcon {provider} class="size-4" />
   </span>
 {/snippet}
 
@@ -79,7 +83,7 @@
       {#each agents as agent (agent.provider)}
         {@const line = agentStatusLine(agent)}
         {@const label = PROVIDER_LABEL[agent.provider]}
-        {@const lastOn = onCount === 1 && agent.state !== "disabled"}
+        {@const lastOn = isLastOn(agent)}
         <li class="flex items-center gap-3 pr-4 {agent.provider === selected.provider ? 'bg-accent' : ''} {agent.state === 'disabled' ? 'text-muted-foreground' : ''}">
           <button
             type="button"
@@ -106,16 +110,34 @@
           </span>
         </li>
       {/each}
-      <li class="p-4 text-xs text-muted-foreground">Both come with Linker-Edit. Nothing to install.</li>
     </ul>
 
     <div class="min-w-0 flex-1 divide-y">
       <div class="flex items-center gap-3 p-4">
         {@render icon(selected.provider)}
-        <h3 class="flex-1 text-sm font-medium">{PROVIDER_LABEL[selected.provider]}</h3>
+        <div class="min-w-0 flex-1">
+          <h3 class="text-sm font-medium">{PROVIDER_LABEL[selected.provider]}</h3>
+          {#if selected.bundled !== undefined}
+            <p class="text-xs text-muted-foreground">
+              {selected.bundled ? "Comes with Linker-Edit." : "Installed separately."}
+            </p>
+          {/if}
+        </div>
         {@render version(selected)}
       </div>
-      {#if selected.state === "signed_out"}
+      {#if selected.state === "not_installed"}
+        <div class="flex flex-col gap-2 p-4">
+          <p class="flex items-center gap-2 text-sm">
+            <span class="size-2 shrink-0 rounded-full bg-muted-foreground"></span>
+            Not installed
+          </p>
+          <p class="text-xs text-muted-foreground">
+            {PROVIDER_LABEL[selected.provider]} isn't installed{computer ? ` on ${computer}` : " on this computer"} yet. Install the
+            <code class="font-mono text-2xs">agy</code> CLI so it's on PATH, or set
+            <code class="font-mono text-2xs">antigravity</code> in <code class="font-mono text-2xs">linker-edit.config.json</code>, then check again.
+          </p>
+        </div>
+      {:else if selected.state === "signed_out"}
         <div class="flex flex-col gap-2 p-4">
           <p class="flex items-center gap-2 text-sm">
             <span class="size-2 shrink-0 rounded-full bg-destructive"></span>

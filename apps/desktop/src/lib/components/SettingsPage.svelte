@@ -17,7 +17,7 @@
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
@@ -87,7 +87,18 @@
   }
 
   const status = $derived(resolveStatusLine(app.resolve));
-  const agentOff = (provider: Provider) => app.agents?.find((agent) => agent.provider === provider)?.state === "disabled";
+  const startWithOptions = $derived(
+    app.agents
+      ? app.agents.map((agent) => ({
+          value: agent.provider,
+          label: PROVIDER_LABEL[agent.provider],
+          disabled: agent.state === "disabled" || agent.state === "not_installed",
+        }))
+      : [
+          { value: "claude" as const, label: PROVIDER_LABEL.claude },
+          { value: "codex" as const, label: PROVIDER_LABEL.codex },
+        ],
+  );
 
   let copied = $state<string | null>(null);
   async function copy(text: string) {
@@ -349,10 +360,7 @@
             <SettingsRow label="Start with" description="You can switch agents in any thread, even mid-chat.">
               <Segmented
                 label="New threads start with"
-                options={[
-                  { value: "claude", label: PROVIDER_LABEL.claude, disabled: agentOff("claude") },
-                  { value: "codex", label: PROVIDER_LABEL.codex, disabled: agentOff("codex") },
-                ]}
+                options={startWithOptions}
                 value={app.defaultProvider}
                 onChange={(provider) => send({ type: "set_default_provider", provider })}
               />

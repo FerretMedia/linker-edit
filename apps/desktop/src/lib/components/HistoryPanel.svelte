@@ -6,10 +6,9 @@
   import X from "@lucide/svelte/icons/x";
   import { PROGRAM_NAME, type WorksIn } from "#shared/project-kind.ts";
   import type { HistoryEntry } from "#shared/protocol.ts";
-  import ClaudeIcon from "#lib/components/ClaudeIcon.svelte";
   import ClipStrip from "#lib/components/ClipStrip.svelte";
   import GimpOutdatedNote from "#lib/components/GimpOutdatedNote.svelte";
-  import OpenAIIcon from "#lib/components/OpenAIIcon.svelte";
+  import ProviderIcon from "#lib/components/ProviderIcon.svelte";
   import { useHost } from "#lib/hostContext.ts";
   import { CHANGE_STYLE, dayLabel, splitChange } from "#lib/labels.ts";
 
@@ -151,10 +150,8 @@
             <span
               class="relative flex size-[1.625rem] shrink-0 items-center justify-center rounded-full border bg-card shadow-[0_0_0_3px_var(--sidebar)]"
             >
-              {#if entry.agent === "claude"}
-                <ClaudeIcon class="size-3.5" />
-              {:else if entry.agent === "codex"}
-                <OpenAIIcon class="size-3.5" />
+              {#if entry.agent}
+                <ProviderIcon provider={entry.agent} class="size-3.5" />
               {:else}
                 <UserRound class="size-3.5 text-muted-foreground" />
               {/if}
