@@ -1,5 +1,6 @@
 ---
 name: color-grading
+kind: video
 description: Correcting, matching and grading shots, and using LUTs. Read it before you use set_color, and in every first cut, since shots that don't match look like a mistake.
 ---
 

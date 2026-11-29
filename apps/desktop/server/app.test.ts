@@ -82,7 +82,7 @@ function connected(project: string | null, projectId: string | null = null): Res
 const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
-  Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync">
+  Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills">
 > & {
   store?: S;
   /** Every video project's. */
@@ -139,6 +139,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     transcriber: options.transcriber,
     gimp: options.gimp,
     driveSync: options.driveSync,
+    skills: options.skills,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -1718,6 +1719,37 @@ describe("graphic projects", () => {
     });
     send({ type: "new_thread", projectId: "workspace" });
     expect(client.state.blocked?.message).toBe('Claude is working in "cut it". One thread works in Resolve at a time.');
+    open();
+    await allDone();
+  });
+
+  it("gives a graphic turn the graphic skills while a video turn has Resolve, and not the video ones", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-app-skills-"));
+    for (const [name, kind] of [["thumbnails", "graphic"], ["color-grading", "video"]] as const) {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, "SKILL.md"), `---\nkind: ${kind}\ndescription: For ${kind} projects.\n---\n\nHow ${name} is done.`);
+    }
+    const { open, opened } = gate();
+    const started = gate();
+    const replies: unknown[] = [];
+    const harness = setupWith(
+      { store: memoryProjectStore([{ project: workspaceProject }, { project: graphic }]), gimp: fakeGimp().gimp, skills: [{ label: "Linker-Edit", dir }] },
+      () => (started.open(), opened),
+      async () => {
+        const thread = harness.client.state.threadId;
+        for (const name of ["thumbnails", "color-grading"]) replies.push(await harness.app.skillTool("read_skill", { name }, thread));
+      },
+    );
+    const { client, send, allDone } = harness;
+    send({ type: "send", text: "cut it" });
+    await started.opened;
+    send({ type: "new_thread", projectId: "thumb" });
+    send({ type: "send", text: "make a thumbnail" });
+    await client.until((state) => state.items.length > 0 && !state.busy);
+    expect(replies).toEqual([
+      { text: expect.stringMatching(/\n\nHow thumbnails is done\.$/), isError: false },
+      { text: 'There is no skill "color-grading". There are: thumbnails.', isError: true },
+    ]);
     open();
     await allDone();
   });

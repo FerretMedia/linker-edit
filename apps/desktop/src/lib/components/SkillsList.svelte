@@ -1,7 +1,7 @@
 <script lang="ts">
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
-  import type { SavedSkill } from "#shared/protocol.ts";
+  import type { ProjectKind, SavedSkill } from "#shared/protocol.ts";
 
   // A workspace's or series' own skills: the list, and one open to read or change.
   let {
@@ -12,8 +12,8 @@
     onRemove,
   }: {
     skills: SavedSkill[];
-    /** The skills every project gets: one of the same name here adds to it. */
-    shared: { name: string; description: string }[];
+    /** The skills every project of their kind gets: one of the same name here adds to it. */
+    shared: { name: string; description: string; kind?: ProjectKind }[];
     /** "workspace" or "series". */
     of: string;
     onSave: (skill: { name: string; description: string; text: string; isNew?: boolean }) => void;
@@ -26,6 +26,8 @@
   const changed = $derived(!!draft && (!saved || saved.description !== draft.description || saved.text.trim() !== draft.text.trim()));
   const base = $derived(draft ? shared.find((skill) => skill.name === draft!.name.trim().toLowerCase()) : undefined);
   const suggestions = $derived(shared.filter((skill) => !skills.some((own) => own.name === skill.name)));
+  /** The kind of project a skill here is listed in, as the agent's list has it: its own, else the one it adds to. */
+  const kindOf = (skill: SavedSkill) => skill.kind ?? shared.find((other) => other.name === skill.name)?.kind;
 
   // Closes once the server has what was sent. A refusal keeps the draft, with the reason in a notice.
   let sent: { description: string; text: string } | null = null;
@@ -65,7 +67,7 @@
       {/if}
       {#if base}
         <p class="text-xs text-muted-foreground">
-          Adds to the {base.name} skill every project gets, so write only what is different here.
+          Adds to the {base.name} skill every {base.kind ? `${base.kind} ` : ""}project gets, so write only what is different here.
         </p>
       {/if}
       <input
@@ -138,6 +140,11 @@
               <span class="block truncate text-sm">{skill.name}</span>
               {#if skill.description}<span class="block truncate text-xs text-muted-foreground">{skill.description}</span>{/if}
             </button>
+            {#if kindOf(skill)}
+              <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground" title="Listed only in {kindOf(skill)} projects">
+                {kindOf(skill)} projects
+              </span>
+            {/if}
             <button
               type="button"
               class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"

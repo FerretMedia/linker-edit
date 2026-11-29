@@ -1565,14 +1565,15 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** The agents' skills, for the project of the running turn. */
+  /** The agents' skills, for the project of the calling thread's turn: a graphic turn runs beside the one in Resolve. */
   async function skillTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     if (tool !== READ_SKILL) return { text: `There is no skill tool called ${tool}.`, isError: true };
-    const turn = runningTurn(caller);
-    if ("refusal" in turn) return { text: "No Linker-Edit turn is running, so there is no project to read skills for.", isError: true };
+    const entry = typeof caller === "string" ? threads.get(caller) : turnOwner ? threads.get(turnOwner) : undefined;
+    const project = entry?.thread.busy ? projects.get(entry.projectId)?.saved : undefined;
+    if (!project) return { text: "No Linker-Edit turn is running, so there is no project to read skills for.", isError: true };
     try {
-      const roots = collections.skillRoots(projects.get(turn.projectId)!.saved);
-      return { text: readSkill(roots, String(input.name ?? ""), typeof input.file === "string" ? input.file : undefined), isError: false };
+      const file = typeof input.file === "string" ? input.file : undefined;
+      return { text: readSkill(collections.skillRoots(project), String(input.name ?? ""), file, project.kind), isError: false };
     } catch (error) {
       return { text: errorText(error), isError: true };
     }

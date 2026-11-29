@@ -1,5 +1,6 @@
 ---
 name: cutting-speech
+kind: video
 description: Cutting what people say, such as retakes, false starts, silences, filler words and long answers. Read it before you cut or tighten any clip with speech in it.
 ---
 

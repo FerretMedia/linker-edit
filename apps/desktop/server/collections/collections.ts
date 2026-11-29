@@ -364,8 +364,8 @@ export function createCollections(host: CollectionsHost) {
         }));
     },
 
-    /** The skills every project gets. */
-    sharedSkills: () => listSkills(host.skills).map(({ name, description }) => ({ name, description })),
+    /** The skills every project of their kind gets. */
+    sharedSkills: () => listSkills(host.skills).map(({ name, description, kind }) => ({ name, description, ...(kind ? { kind } : {}) })),
 
     get: (id: string): SavedCollection | undefined => collections.get(id),
 
@@ -396,8 +396,9 @@ export function createCollections(host: CollectionsHost) {
 
     /**
      * The agent's rules for this project: the editing rules, then those of its brand, sub-brand, series and its
-     * own, each with the lessons learned there. A setup thread gets the setup assistant's rules instead, and a graphic
-     * the graphic rules with only its collections'.
+     * own, each with the lessons learned there, and the skills for its kind. A setup thread gets the setup assistant's
+     * rules instead, without skills: it writes a brief and changes nothing, and skills say how to do the work. A graphic
+     * gets the graphic rules with only its collections' and its skills.
      */
     rulesFor(project: SavedProject): string {
       const chain = collectionChain(collections, project);
@@ -409,9 +410,9 @@ export function createCollections(host: CollectionsHost) {
       }
       // Like a repository inside folders with instructions of their own: each heading names the file it is from.
       const sources: RuleSource[] = chain.map((part) => ({ heading: `${label(part)} (${store.rulesFile(part.id) ?? RULES_FILE})`, text: briefText(part) }));
-      if (project.kind === "graphic") return graphicRules(sources, graphicNames(project.dir));
+      const skills = skillsSection(listSkills(skillRoots(project), project.kind));
+      if (project.kind === "graphic") return graphicRules(sources, skills, graphicNames(project.dir));
       sources.push({ heading: `This project (${PROJECT_NOTES_FILE} in the working folder)`, text: readProjectNotes(project.dir) });
-      const skills = skillsSection(listSkills(skillRoots(project)));
       return agentRules(sources, [PROJECT_RULES, ...(autonomous(project) ? [AUTONOMOUS_RULES] : []), ...(nearest ? [LEARNING_RULES] : []), ...(skills ? [skills] : [])]);
     },
 

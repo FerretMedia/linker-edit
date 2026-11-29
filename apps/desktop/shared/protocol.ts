@@ -631,8 +631,8 @@ export interface AppMeta {
   googleDrive?: GoogleDrive;
   /** Every brand, sub-brand and series, brands first, each in the order it was made. */
   collections: CollectionSummary[];
-  /** The skills every project gets: Linker-Edit's and your own. Missing from older servers. */
-  skills?: { name: string; description: string }[];
+  /** The skills every project of their kind gets: Linker-Edit's and your own. Missing from older servers. */
+  skills?: { name: string; description: string; kind?: ProjectKind }[];
   /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
   gimp?: GimpStatus;
 }
@@ -966,6 +966,8 @@ export interface SavedSkill {
   name: string;
   /** What work it is for, as the agent's list says it. */
   description: string;
+  /** The kind of project it is for, from its front matter; missing is every kind. */
+  kind?: ProjectKind;
   /** Its SKILL.md without the front matter. */
   text: string;
   file: string;
