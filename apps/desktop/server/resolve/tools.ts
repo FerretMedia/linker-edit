@@ -3,6 +3,7 @@
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
 import { CAPTION_STYLE_NAMES, STYLE_CHANGES_SCHEMA } from "../overlay/style.ts";
+import { ANIMATION_NAMES, TITLE_CHANGES_SCHEMA, TITLE_STYLE_NAMES } from "../overlay/titles.ts";
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -403,7 +404,7 @@ const tools: ResolveTool[] = [
     name: "add_title",
     kind: "write",
     description:
-      "Adds a Fusion title (Text+ by default) with your text to an AI timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length; the result says where it went.",
+      "Adds a Fusion title (Text+ by default) with your text to an AI timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length and no animation; the result says where it went. For a lower third or title card at a length you choose, animated, use add_animated_title.",
     inputSchema: {
       type: "object",
       properties: {
@@ -415,6 +416,29 @@ const tools: ResolveTool[] = [
         font: { type: "string" },
       },
       required: ["text"],
+    },
+  },
+  {
+    name: "add_animated_title",
+    kind: "write",
+    description:
+      'Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length. Renders it as a transparent overlay and puts it on the top video track named "Titles", or a new top track when that one is taken then. It keeps to the part of the frame a phone\'s buttons don\'t cover. Styles: lower_third (left, low in the frame, a yellow bar beside it), title (big capitals in the middle). Animations: slide (each line rises into place from behind its own edge and drops away at the end), fade, typewriter (types in letter by letter, fades out). The result gives frames to check with view_frames. To change it, take its clip off with remove_clips and add it again.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        text: { type: "string", description: "The name on a lower third, or the title's words." },
+        subtitle: { type: "string", description: "The smaller line under it: a lower third's role, or a line under a title." },
+        style: { type: "string", enum: TITLE_STYLE_NAMES, description: 'Defaults to "lower_third".' },
+        animation: { type: "string", enum: ANIMATION_NAMES, description: 'Defaults to "slide".' },
+        frame: { type: "integer", description: "The timeline frame it starts at." },
+        duration: {
+          type: "integer",
+          description: "In frames, the way in and out included. Defaults to enough to read it twice: about 2 seconds plus a third of a second per word, plus the animations.",
+        },
+        overrides: TITLE_CHANGES_SCHEMA,
+      },
+      required: ["text", "frame"],
     },
   },
   {

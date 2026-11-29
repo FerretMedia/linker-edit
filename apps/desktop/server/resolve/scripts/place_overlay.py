@@ -1,7 +1,8 @@
-# place_overlay: a rendered overlay (captions) onto a new top video track of an AI timeline, which becomes current.
-# The file is imported into a bin once and reused after. An empty top track of the same name is used again rather
-# than stacking empty tracks. Once it is there, the subtitle track it shows, if any, is turned off so the captions
-# don't show twice. ARGS: timeline, file, bin, start, track_name, subtitle_track
+# place_overlay: a rendered overlay (captions, a title) onto the top video track of an AI timeline, which becomes
+# current. The file is imported into a bin once and reused after. The top track is used again when it has the same
+# name and nothing on it from start to end, so titles added one after another share a track; otherwise a new top
+# track is added. Once it is there, the subtitle track it shows, if any, is turned off so the captions don't show
+# twice. ARGS: timeline, file, bin, start, end, track_name, subtitle_track
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 require_ai(t)
@@ -31,14 +32,18 @@ if not clip:
         raise Refused("Resolve couldn't import the overlay file. Resolve reads ProRes 4444; is the file there?")
     clip = items[0]
 
+start, end = float(ARGS["start"]), float(ARGS["end"])
 track = int(call(t, "GetTrackCount", "video") or 0)
-if not (track and call(t, "GetTrackName", "video", track) == name and not call(t, "GetItemListInTrack", "video", track)):
+free = lambda index: all(
+    call(i, "GetEnd") <= start or call(i, "GetStart") >= end for i in call(t, "GetItemListInTrack", "video", index) or []
+)
+if not (track and call(t, "GetTrackName", "video", track) == name and free(track)):
     if not t.AddTrack("video"):
         raise Refused("Resolve couldn't add a video track.")
     track = int(t.GetTrackCount("video"))
     call(t, "SetTrackName", "video", track, name)
 p.SetCurrentTimeline(t)
-added = pool.AppendToTimeline([{"mediaPoolItem": clip, "recordFrame": float(ARGS["start"]), "trackIndex": track, "mediaType": 1}]) or []
+added = pool.AppendToTimeline([{"mediaPoolItem": clip, "recordFrame": start, "trackIndex": track, "mediaType": 1}]) or []
 if not added:
     raise Refused(f"Resolve didn't put the overlay on video track {track}. Is the track locked?")
 item = added[0]

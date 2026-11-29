@@ -2,10 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { shortenText } from "../providers/shorten.ts";
-import { captionLimits, captionsAss } from "../overlay/ass.ts";
+import { captionLimits, captionsAss, type Frame } from "../overlay/ass.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "../overlay/captions.ts";
 import { renderOverlay } from "../overlay/render.ts";
 import { captionStyle } from "../overlay/style.ts";
+import { titleAss, titleStyle } from "../overlay/titles.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
@@ -41,7 +42,11 @@ type Input = Record<string, unknown>;
 type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
-const CAPTIONS_BIN = "Linker - Captions";
+/** Where each kind of overlay goes: a folder in the project's folder, a bin and a video track. */
+const OVERLAYS = {
+  captions: { dir: "captions", bin: "Linker - Captions", track: "Captions" },
+  title: { dir: "titles", bin: "Linker - Titles", track: "Titles" },
+};
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
 
@@ -53,7 +58,7 @@ const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() ||
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? findFfmpeg)();
 
-/** What get_timeline returns, as far as captions read it. */
+/** What get_timeline returns, as far as captions and titles read it. */
 interface TimelineRead {
   id: string;
   name: string;
@@ -142,6 +147,42 @@ function corrections(value: unknown): Record<string, string> {
     throw new Error('corrections maps a word as heard to how it is written, one word each: {"farret": "Ferret"}.');
   }
   return Object.fromEntries(entries.map(([heard, written]) => [heard.trim(), (written as string).trim()]));
+}
+
+/** get_timeline of an AI timeline, with its size and frame rate. Refuses another timeline before any transcribing or rendering. */
+async function readAiTimeline(connection: ResolveConnection, args: Input): Promise<{ read: TimelineRead; frame: Frame }> {
+  const read = await connection.runScript<TimelineRead>("tool_get_timeline", args, 30);
+  if (!read.name.startsWith("AI - ")) {
+    throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+  }
+  const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
+  if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+  return { read, frame };
+}
+
+/** Renders an ASS file into the project's folder and puts it on the top video track from timeline frame `start`. */
+async function placeOverlay(
+  connection: ResolveConnection,
+  context: ToolContext,
+  kind: keyof typeof OVERLAYS,
+  file: { ass: string; frames: number },
+  at: { timeline: string; frame: Frame; start: number; name: string },
+  subtitleTrack: number | null = null,
+) {
+  const where = OVERLAYS[kind];
+  const dir = path.join(context.dir, where.dir);
+  const overlay = await renderOverlay(ffmpegOf(context), file.ass, { ...at.frame, frames: file.frames }, dir, at.name, context.signal);
+  const placed = await connection.runScript<Record<string, unknown>>(
+    "place_overlay",
+    { timeline: at.timeline, file: overlay.file, bin: where.bin, start: at.start, end: at.start + file.frames, track_name: where.track, subtitle_track: subtitleTrack },
+    60,
+  );
+  return {
+    ...placed,
+    file: overlay.file,
+    ...(overlay.fonts.length ? { fonts: overlay.fonts } : {}),
+    ...(overlay.missingGlyphs ? { note: `Some characters were in no font, so they are missing from the ${kind}.` } : {}),
+  };
 }
 
 function existingFile(file: string, base: string): string {
@@ -349,17 +390,13 @@ const HANDLERS: Record<string, Handler> = {
     const style = captionStyle(styleName, input.overrides);
     if (!context.transcribe) throw new Error("Transcription is off here, so styled captions can't follow the words. Leave out style and overrides for Resolve's own subtitles.");
     const track = num(input.track) ?? 1;
-    const read = await connection.runScript<TimelineRead>(
-      "tool_get_timeline",
-      { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
-      30,
-    );
-    // place_overlay refuses it too; this saves transcribing and rendering first.
-    if (!read.name.startsWith("AI - ")) {
-      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
-    }
-    const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
-    if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+    const { read, frame } = await readAiTimeline(connection, {
+      timeline: input.timeline,
+      track_type: "audio",
+      track,
+      from_frame: num(input.from_frame),
+      to_frame: num(input.to_frame),
+    });
     const clips = (read.audio[0]?.items ?? []).filter((clip) => clip.media && read.media[clip.media]?.path && clip.enabled !== false);
     if (clips.length === 0) throw new Error(`Audio track ${track} of "${read.name}" has no clips with media there. Pass track: the audio track with the speech.`);
 
@@ -408,24 +445,11 @@ const HANDLERS: Record<string, Handler> = {
 
     const ass = captionsAss(captions, style, frame);
     const name = `${safeName(read.name.replace(/^AI - /, ""))} captions`;
-    const overlay = await renderOverlay(ffmpegOf(context), ass.ass, { ...frame, frames: ass.frames }, path.join(context.dir, "captions"), name, context.signal);
-    const placed = await connection.runScript<Record<string, unknown>>(
-      "place_overlay",
-      {
-        timeline: read.id,
-        file: overlay.file,
-        bin: CAPTIONS_BIN,
-        start: read.start_frame + ass.from,
-        track_name: "Captions",
-        subtitle_track: "missing" in record ? null : record.track,
-      },
-      60,
-    );
+    const placed = await placeOverlay(connection, context, "captions", ass, { timeline: read.id, frame, start: read.start_frame + ass.from, name }, "missing" in record ? null : record.track);
     const frameOf = (seconds: number) => read.start_frame + Math.round(seconds * frame.fps);
     return {
       ...placed,
       style: styleName,
-      file: overlay.file,
       ...("missing" in record
         ? { subtitles: `none: ${record.missing} These captions come from Linker-Edit's transcript, so there is no text to edit in Resolve.` }
         : {
@@ -433,11 +457,34 @@ const HANDLERS: Record<string, Handler> = {
             subtitles: `${record.kept ? "kept, with any edits the user made" : "made from the audio by Resolve"}. They hold the captions' text and are turned off so the captions don't show twice. When the user edits them, take the caption clip off with remove_clips and call add_captions again with the same style.`,
             ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections. The captions have them.` } : {}),
           }),
-      ...(overlay.fonts.length ? { fonts: overlay.fonts } : {}),
-      ...(overlay.missingGlyphs ? { note: "Some characters were in no font, so they are missing from the captions." } : {}),
       ...(failed.length ? { not_transcribed: failed } : {}),
       check: "Look with view_frames at a few word times. Check names and numbers below: fix them with corrections.",
       captions: captions.map((caption) => `${frameOf(caption.start)}-${frameOf(caption.end)}: ${caption.lines.map((line) => line.map((word) => word.text).join(" ")).join(" / ")}`),
+    };
+  },
+
+  async add_animated_title(connection, input, context) {
+    const words = text(input.text);
+    if (!words) throw new Error("Pass the title's text.");
+    const styleName = text(input.style) ?? "lower_third";
+    const style = titleStyle(styleName, input.overrides);
+    const animation = text(input.animation) ?? "slide";
+    const start = num(input.frame);
+    if (start === undefined || !Number.isInteger(start)) throw new Error("Pass frame: the timeline frame the title starts at.");
+    const duration = num(input.duration);
+    if (duration !== undefined && !(Number.isInteger(duration) && duration > 0)) throw new Error("duration is a whole number of frames.");
+    const { read, frame } = await readAiTimeline(connection, { timeline: input.timeline, track_type: "video", from_frame: start, to_frame: start });
+    if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
+
+    const title = titleAss({ text: words, subtitle: text(input.subtitle) }, style, animation, frame, duration);
+    const placed = await placeOverlay(connection, context, "title", title, { timeline: read.id, frame, start, name: safeName(words.slice(0, 40)) });
+    const still = [title.still.from, Math.floor(title.frames / 2), title.still.to - 1].map((offset) => start + offset);
+    return {
+      ...placed,
+      style: styleName,
+      animation,
+      lines: title.lines,
+      check: `Look with view_frames at ${still.join(", ")}: in place after the way in, the middle, and the last frame before the way out.`,
     };
   },
 
