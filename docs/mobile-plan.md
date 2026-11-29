@@ -151,7 +151,7 @@ There is no Mac here. iOS simulator runs, and so iOS screenshots, come from the 
 
 - [ ] Depends on: main.
 - [ ] Files: `packages/mobile-core/build.gradle.kts`, `packages/mobile-core/src/commonMain/**`, `packages/mobile-core/src/commonTest/**`, root `settings.gradle.kts`, `gradle/libs.versions.toml`, `gradlew`, `gradlew.bat`, `.github/workflows/mobile-core.yml`.
-- [ ] Change: a Kotlin Multiplatform module with `jvm`, `androidTarget`, `iosArm64`, and `iosSimulatorArm64` targets. It has one type, `RetryPolicy`, ported from `HostConnection.swift` with its test. The Kotlin version is pinned to the newest one SKIE supports.
+- [ ] Change: a Kotlin Multiplatform module with `jvm`, `iosArm64`, and `iosSimulatorArm64` targets. The `androidTarget` comes with M7, because it needs the Android SDK, and this machine has none yet. It has one type, `RetryPolicy`, ported from `HostConnection.swift` with its test. The Kotlin version is pinned to the newest one SKIE supports.
 - [ ] Result: `./gradlew :mobile-core:jvmTest` passes on Windows and on `ubuntu-latest`. The macOS job builds `LinkerEditCore.xcframework`.
 - [ ] Unit: `RetryPolicy` gives 1, 2, 4, 8, 10, 10 seconds for attempts 1 to 6, the same as the Swift test.
 - [ ] Live: not applicable, no app uses it yet.
