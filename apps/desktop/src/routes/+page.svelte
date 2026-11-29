@@ -45,7 +45,7 @@
   import { machines } from "#lib/machines.svelte.ts";
   import { scopedKey } from "#lib/machines.ts";
   import { renderMarkdown } from "#lib/markdown.ts";
-  import { rolesOf } from "#lib/roles.ts";
+  import { rolesOf, takesProjects as holdsProjects } from "#lib/roles.ts";
   import type { PreviewTarget } from "#lib/player.ts";
   import { sectionFromHash, settingsHash, type SettingsSection } from "#lib/settings.ts";
   import { machineProjects } from "#lib/sidebar.ts";
@@ -183,8 +183,7 @@
 
   const app = $derived(server.state);
   const roles = $derived(app ? rolesOf(app) : []);
-  /** A manager only holds no projects: they're on the user's other computers. */
-  const takesProjects = $derived(Object.values(PROJECT_KINDS).some((kind) => roles.includes(kind.role)));
+  const takesProjects = $derived(holdsProjects(roles));
   const project = $derived(app?.projects.find((candidate) => candidate.id === app.projectId) ?? null);
   const thread = $derived(project?.threads.find((candidate) => candidate.id === app?.threadId) ?? null);
   const rendering = $derived(app?.preview.state === "rendering");
@@ -247,8 +246,8 @@
     { name: "file", label: "Project file", Icon: FileText },
     { name: "graphic", label: "Graphic", Icon: Image },
   ] as const;
-  /** The open project's panels; a video project's while none is open. */
-  const panels = $derived(PROJECT_KINDS[project?.kind ?? "video"].panels);
+  /** The open project's panels; a video project's while none is open, and none on a manager only. */
+  const panels = $derived(project ? PROJECT_KINDS[project.kind].panels : takesProjects ? PROJECT_KINDS.video.panels : []);
 
   // ToolSearch is the agent loading tool schemas: plumbing, not work the user cares about.
   const HIDDEN_TOOLS = new Set(["ToolSearch"]);
