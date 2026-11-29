@@ -142,7 +142,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `read_skill`, which only reads [skills](#skills);
   - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude and Codex alike.
-  - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`.
+  - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
   - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `set_color`, `detect_scene_cuts`.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.

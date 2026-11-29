@@ -74,11 +74,12 @@ export async function mediaFrame(ffmpeg: string, file: string, seconds: number, 
   return code === 0 && fs.existsSync(out);
 }
 
-/** A still Resolve exported, made small for the agent: a JPEG at most 640 pixels wide. Keeps the original when ffmpeg can't. */
-export async function shrinkImage(ffmpeg: string | null, file: string): Promise<string> {
-  if (!ffmpeg) return file;
+/** A still Resolve exported, made small: a JPEG at most `width` pixels wide. Keeps the original when ffmpeg can't, and
+ * keeps Resolve's own JPEGs, which ExportFrame already sized. */
+export async function shrinkImage(ffmpeg: string | null, file: string, width = 640): Promise<string> {
+  if (!ffmpeg || file.endsWith(".jpg")) return file;
   const out = file.replace(/\.[^.]+$/, ".jpg");
-  const { code } = await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-vf", "scale='min(640,iw)':-1", "-q:v", "4", out], 60_000);
+  const { code } = await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-vf", `scale='min(${width},iw)':-1`, "-q:v", "4", out], 60_000);
   if (code !== 0 || !fs.existsSync(out)) return file;
   fs.rmSync(file, { force: true });
   return out;
