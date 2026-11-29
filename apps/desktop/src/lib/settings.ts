@@ -52,8 +52,8 @@ export function gimpStatusLine(gimp: GimpStatus): { tone: string; title: string;
     case "not_installed":
       return {
         tone: "bg-destructive",
-        title: gimp.tooOld ? `GIMP ${gimp.tooOld} is too old` : "GIMP isn't installed",
-        detail: "Graphic projects need GIMP 3.2 or newer.",
+        title: gimp.tooOld ? "GIMP too old" : "GIMP missing",
+        detail: `Graphic projects need GIMP 3.2 or newer${gimp.tooOld ? `, not ${gimp.tooOld}` : ""}.`,
       };
   }
 }

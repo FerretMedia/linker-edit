@@ -44,7 +44,6 @@
 
   const remotePage = $derived(!host().local);
   const status = $derived(app ? resolveStatusLine(app.resolve) : null);
-  // In a graphic project the pill is GIMP's: Resolve has nothing to do with it.
   const openProject = $derived(app?.projects.find((project) => project.id === app.projectId));
   const gimpLine = $derived(app?.gimp && openProject && PROJECT_KINDS[openProject.kind].worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
   // A computer that only drives an edit rig: nothing to set up here, so nothing to show.
