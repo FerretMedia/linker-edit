@@ -28,7 +28,7 @@
   } from "#shared/protocol.ts";
   import { releaseName } from "#shared/release-name.ts";
   import { ago, LIBRARY_LABEL } from "#lib/labels.ts";
-  import { resolveStatusLine } from "#lib/settings.ts";
+  import { resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
   import AppUpdateCard from "./AppUpdateCard.svelte";
   import ComputerPicker from "./ComputerPicker.svelte";
   import LinkerAccountRow from "./LinkerAccount.svelte";
@@ -91,7 +91,7 @@
     onRefreshResolve: () => void;
     onResolveHere: (resolveHere: boolean) => void;
     onRemoteAccess: () => void;
-    onSettings: () => void;
+    onSettings: (section?: SettingsSection) => void;
     onLinkerCancel: () => void;
     onLinkerSignOut: () => void;
     onTranscriptionSetup: () => void;
@@ -449,7 +449,7 @@
     type="button"
     class="mx-2 mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
     title="Settings (Ctrl+,)"
-    onclick={onSettings}
+    onclick={() => onSettings()}
   >
     <Settings class="size-3.5 shrink-0" />
     <span class="text-xs">Settings</span>
@@ -463,28 +463,31 @@
     <div class="m-2 mt-0.5">
       <button
         type="button"
-        class="group flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent"
+        class="group block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent"
         onclick={onRefreshResolve}
-        title="Refresh Resolve status"
+        title={status.detail ? `${status.detail}\n\nClick to refresh.` : "Refresh Resolve status"}
       >
-        <span class="mt-1.5 size-2 shrink-0 rounded-full {status.tone}"></span>
-        <span class="min-w-0 flex-1">
-          <span class="block truncate text-xs font-medium">{status.title}</span>
-          {#if status.detail}
-            <span class="mt-0.5 block text-2xs text-muted-foreground">{status.detail}</span>
-          {/if}
+        <span class="flex items-center gap-2.5">
+          <span class="size-2 shrink-0 rounded-full {status.tone}"></span>
+          <span class="min-w-0 flex-1 truncate text-xs font-medium">{status.title}</span>
+          <RefreshCw class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         </span>
-        <RefreshCw class="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+        {#if status.detail}
+          <span class="mt-0.5 line-clamp-3 pl-4.5 text-2xs text-muted-foreground">{status.detail}</span>
+        {/if}
       </button>
       {#if resolve.state === "setup_needed"}
-        <button
-          type="button"
-          class="mb-1 ml-7 text-2xs text-primary hover:underline"
-          title="For a computer that only controls your edit computer. Comes back if Resolve is installed here."
-          onclick={() => onResolveHere(false)}
-        >
-          Resolve won't be on this computer
-        </button>
+        <div class="mb-1 flex flex-wrap gap-x-3 pl-7 text-2xs">
+          <button type="button" class="text-primary hover:underline" onclick={() => onSettings("resolve")}>Details</button>
+          <button
+            type="button"
+            class="text-left text-primary hover:underline"
+            title="For a computer that only controls your edit computer. Comes back if Resolve is installed here."
+            onclick={() => onResolveHere(false)}
+          >
+            Resolve won't be on this computer
+          </button>
+        </div>
       {/if}
     </div>
   {/if}

@@ -267,7 +267,7 @@
       onRefreshResolve={() => server.send({ type: "refresh_resolve" })}
       onResolveHere={(resolveHere) => server.send({ type: "set_resolve_here", resolveHere })}
       onRemoteAccess={() => openSettings("remote")}
-      onSettings={() => openSettings()}
+      onSettings={openSettings}
       onLinkerCancel={() => server.send({ type: "linker_cancel_sign_in" })}
       onLinkerSignOut={() => server.send({ type: "linker_sign_out" })}
       onTranscriptionSetup={() => server.send({ type: "transcription_setup" })}
