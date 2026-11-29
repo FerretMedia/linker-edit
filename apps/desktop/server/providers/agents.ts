@@ -4,9 +4,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import type { SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentStatus, Provider } from "../../shared/protocol.ts";
+import { isAgentInstalling, type AgentInstall, type AgentStatus, type Provider } from "../../shared/protocol.ts";
 import type { SettingsStore } from "../settings.ts";
 import { probeAntigravity } from "./antigravity.ts";
+import type { AgentInstaller } from "./antigravity-install.ts";
 import { codexVersion, withClaude, withCodexAppServer } from "./cli.ts";
 
 /** What one check found. */
@@ -97,11 +98,214 @@ export const PROVIDERS = Object.keys(AGENTS) as Provider[];
 
 export const isProvider = (value: unknown): value is Provider => typeof value === "string" && Object.hasOwn(AGENTS, value);
 
+type FakeAgentEntry = AgentProbe & {
+  install?: Partial<AgentInstall>;
+  installDelayMs?: number;
+};
+
 /** For tests and screenshots: each agent's answer from a JSON file, read again with every check. */
 export const fakeProbe = (file: string) => async (provider: Provider): Promise<AgentProbe> => {
-  const answers = JSON.parse(await fs.promises.readFile(file, "utf8")) as Partial<Record<Provider, AgentProbe>>;
-  return answers[provider] ?? { state: "error", version: null, account: null, message: `${file} has no answer for ${provider}.` };
+  const answers = JSON.parse(await fs.promises.readFile(file, "utf8")) as Partial<Record<Provider, FakeAgentEntry>>;
+  const entry = answers[provider];
+  if (!entry) return { state: "error", version: null, account: null, message: `${file} has no answer for ${provider}.` };
+  const { install: _install, installDelayMs: _delay, ...probe } = entry;
+  return probe;
 };
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error("Aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * For tests and screenshots via LINKER_EDIT_FAKE_AGENTS: pairs fakeProbe with a fast fake Antigravity installer
+ * that walks through downloading -> extracting -> verifying and also honors static `install` snapshots in the file.
+ */
+export function createFakeAgents(file: string): {
+  probe: (provider: Provider) => Promise<AgentProbe>;
+  installers: Partial<Record<Provider, AgentInstaller>>;
+} {
+  let lastRaw = "";
+  let cached: Partial<Record<Provider, FakeAgentEntry>> = {};
+  let liveProbe: AgentProbe | null = null;
+  let liveInstall: AgentInstall | null = null;
+  let activeRun: Promise<void> | null = null;
+  let activeAbort: AbortController | null = null;
+  const listeners = new Set<() => void>();
+
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+
+  function readEntries(): { entries: Partial<Record<Provider, FakeAgentEntry>>; changed: boolean } {
+    try {
+      const raw = fs.readFileSync(file, "utf8");
+      if (raw !== lastRaw) {
+        lastRaw = raw;
+        cached = JSON.parse(raw) as Partial<Record<Provider, FakeAgentEntry>>;
+        liveProbe = null;
+        liveInstall = null;
+        return { entries: cached, changed: true };
+      }
+      return { entries: cached, changed: false };
+    } catch {
+      return { entries: cached, changed: false };
+    }
+  }
+
+  function baseInstall(entry?: FakeAgentEntry): AgentInstall {
+    return {
+      phase: "idle",
+      percent: null,
+      installedVersion: null,
+      availableVersion: entry?.version ?? "1.5.20",
+      canInstall: true,
+      canRemove: false,
+      ...entry?.install,
+    };
+  }
+
+  function state(): AgentInstall {
+    if (activeRun && liveInstall) return liveInstall;
+    const { entries } = readEntries();
+    return liveInstall ?? baseInstall(entries.antigravity);
+  }
+
+  const antigravityInstaller: AgentInstaller = {
+    state,
+    start() {
+      if (activeRun) return activeRun;
+      const { entries } = readEntries();
+      const entry = entries.antigravity;
+      const current = liveInstall ?? baseInstall(entry);
+      if (!current.canInstall) {
+        return Promise.reject(new Error(current.message ?? "Automatic installation isn't available for this computer."));
+      }
+      const delay = entry?.installDelayMs ?? 120;
+      const targetVersion = current.availableVersion ?? "1.5.20";
+      const totalBytes = 44_000_000;
+      const controller = new AbortController();
+      activeAbort = controller;
+
+      activeRun = (async () => {
+        try {
+          for (const percent of [25, 65, 100]) {
+            liveInstall = {
+              ...current,
+              phase: "downloading",
+              percent,
+              downloadedBytes: Math.round((totalBytes * percent) / 100),
+              totalBytes,
+              message: undefined,
+            };
+            notify();
+            await waitAbortable(delay, controller.signal);
+          }
+          liveInstall = {
+            ...current,
+            phase: "extracting",
+            percent: null,
+            downloadedBytes: undefined,
+            totalBytes: undefined,
+            message: undefined,
+          };
+          notify();
+          await waitAbortable(delay, controller.signal);
+
+          liveInstall = {
+            ...current,
+            phase: "verifying",
+            percent: null,
+            downloadedBytes: undefined,
+            totalBytes: undefined,
+            message: undefined,
+          };
+          notify();
+          await waitAbortable(delay, controller.signal);
+
+          liveInstall = {
+            phase: "idle",
+            percent: null,
+            installedVersion: targetVersion,
+            availableVersion: targetVersion,
+            canInstall: true,
+            canRemove: true,
+          };
+          liveProbe = { state: "ready", version: targetVersion, account: null };
+          notify();
+        } catch (error) {
+          if (controller.signal.aborted) {
+            liveInstall = {
+              ...current,
+              phase: "idle",
+              percent: null,
+              downloadedBytes: undefined,
+              totalBytes: undefined,
+              message: undefined,
+            };
+            notify();
+            return;
+          }
+          throw error;
+        } finally {
+          if (activeAbort === controller) activeAbort = null;
+          activeRun = null;
+        }
+      })();
+      return activeRun;
+    },
+    cancel() {
+      activeAbort?.abort();
+    },
+    async remove() {
+      if (activeRun || isAgentInstalling(state())) {
+        throw new Error("Cancel the Antigravity install before removing it.");
+      }
+      const { entries } = readEntries();
+      const current = liveInstall ?? baseInstall(entries.antigravity);
+      liveInstall = {
+        phase: "idle",
+        percent: null,
+        installedVersion: null,
+        availableVersion: current.availableVersion ?? "1.5.20",
+        canInstall: current.canInstall,
+        canRemove: false,
+      };
+      liveProbe = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed on this computer." };
+      notify();
+    },
+    async checkAvailable() {
+      if (activeRun) return;
+      if (readEntries().changed) notify();
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+
+  return {
+    probe: async (provider) => {
+      const { entries } = readEntries();
+      if (provider === "antigravity" && liveProbe) return liveProbe;
+      const entry = entries[provider];
+      if (!entry) return { state: "error", version: null, account: null, message: `${file} has no answer for ${provider}.` };
+      const { install: _install, installDelayMs: _delay, ...probe } = entry;
+      return probe;
+    },
+    installers: { antigravity: antigravityInstaller },
+  };
+}
 
 /** Every agent works, as far as tests and builds without real CLIs can tell. */
 const assumeReady = async (): Promise<AgentProbe> => ({ state: "ready", version: null, account: null });
@@ -115,17 +319,33 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * every 10 minutes, when asked, and when an agent is turned on; each agent's on its own, so one that hangs never
  * holds up the other.
  */
-export function createAgents({ probe = assumeReady, settings, changed }: { probe?: (provider: Provider) => Promise<AgentProbe>; settings?: SettingsStore; changed: () => void }) {
+export function createAgents({
+  probe = assumeReady,
+  installers = {},
+  settings,
+  changed,
+}: {
+  probe?: (provider: Provider) => Promise<AgentProbe>;
+  installers?: Partial<Record<Provider, AgentInstaller>>;
+  settings?: SettingsStore;
+  changed: () => void;
+}) {
   const saved = settings?.load().agents ?? {};
   const enabled = new Set(PROVIDERS.filter((provider) => saved[provider]?.enabled !== false));
   // A hand-edited file can't leave nothing to talk to.
   if (enabled.size === 0) for (const provider of PROVIDERS) enabled.add(provider);
   const found = new Map<Provider, Pick<AgentStatus, "state" | "version" | "account" | "message" | "checkedAt"> & { signIn?: string }>();
   const running = new Map<Provider, Promise<void>>();
+  const probeEpoch = new Map<Provider, number>();
+
+  for (const installer of Object.values(installers)) {
+    installer?.onChange?.(() => changed());
+  }
 
   function status(provider: Provider): AgentStatus {
     const last = found.get(provider);
     const state = enabled.has(provider) ? (last?.state ?? "checking") : "disabled";
+    const install = installers[provider]?.state();
     return {
       provider,
       state,
@@ -135,11 +355,15 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
       ...(state === "signed_out" || state === "not_installed" || state === "error" ? { message: last?.message } : {}),
       signIn: last?.signIn ?? AGENTS[provider].signIn,
       checkedAt: last?.checkedAt ?? null,
+      ...(install ? { install } : {}),
     };
   }
 
   /** One check of an agent at a time; shown says "Checking…" until it's done, as when the user asked for it. */
   function check(provider: Provider, shown: boolean): Promise<void> {
+    const installer = installers[provider];
+    void installer?.checkAvailable?.();
+    if (isAgentInstalling(installer?.state())) return Promise.resolve();
     const pending = running.get(provider);
     if (pending) return pending;
     const last = found.get(provider);
@@ -147,15 +371,24 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
       found.set(provider, { ...last, state: "checking" });
       changed();
     }
+    const myEpoch = probeEpoch.get(provider) ?? 0;
     const run = probe(provider)
       .catch((error: unknown): AgentProbe => ({ state: "error", version: last?.version ?? null, account: null, message: errorText(error) }))
       .then((result) => {
-        found.set(provider, { ...result, checkedAt: new Date().toISOString() });
         running.delete(provider);
+        if ((probeEpoch.get(provider) ?? 0) !== myEpoch) return;
+        found.set(provider, { ...result, checkedAt: new Date().toISOString() });
         changed();
       });
     running.set(provider, run);
     return run;
+  }
+
+  /** Discards any probe started before an install/remove finished on disk, then runs a fresh probe. */
+  async function recheckAfterChange(provider: Provider): Promise<void> {
+    probeEpoch.set(provider, (probeEpoch.get(provider) ?? 0) + 1);
+    await running.get(provider);
+    await check(provider, false);
   }
 
   const checkAll = (shown: boolean) => Promise.all([...enabled].map((provider) => check(provider, shown)));
@@ -167,11 +400,49 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
     statuses: () => PROVIDERS.map(status),
     state: (provider: Provider) => status(provider).state,
     enabled: (provider: Provider) => enabled.has(provider),
+    installing: (provider: Provider) => isAgentInstalling(installers[provider]?.state()),
     /** The agent new threads start with when the one picked last is off or not installed. */
     fallback: () =>
-      PROVIDERS.find((provider) => enabled.has(provider) && found.get(provider)?.state !== "not_installed") ??
+      PROVIDERS.find((provider) => enabled.has(provider) && found.get(provider)?.state !== "not_installed" && !isAgentInstalling(installers[provider]?.state())) ??
       PROVIDERS.find((provider) => enabled.has(provider))!,
     check: () => void checkAll(true),
+    /** Starts a managed install/update for a non-bundled agent; returns a refusal string or null. */
+    install(provider: Provider): string | null {
+      const installer = installers[provider];
+      if (!installer) return `${AGENTS[provider].label} doesn't support automatic installation.`;
+      const current = installer.state();
+      if (!current.canInstall) return current.message ?? `Automatic installation isn't available for ${AGENTS[provider].label}.`;
+      if (!enabled.has(provider)) {
+        enabled.add(provider);
+        settings?.save({ agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each) }])) });
+      }
+      changed();
+      void installer.start().then(
+        () => {
+          changed();
+          void recheckAfterChange(provider);
+        },
+        () => {
+          changed();
+        },
+      );
+      return null;
+    },
+    cancelInstall(provider: Provider): void {
+      installers[provider]?.cancel();
+    },
+    async removeInstall(provider: Provider): Promise<string | null> {
+      const installer = installers[provider];
+      if (!installer) return `${AGENTS[provider].label} has no managed installation to remove.`;
+      try {
+        await installer.remove();
+      } catch (error) {
+        return errorText(error);
+      }
+      changed();
+      await recheckAfterChange(provider);
+      return null;
+    },
     /** Why it can't be turned on or off; null when it was. */
     setEnabled(provider: Provider, on: boolean): string | null {
       if (enabled.has(provider) === on) return null;
@@ -191,13 +462,20 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
     /** Why a turn can't go to this agent now; a signed-out or missing one is checked again first, in case that changed since. */
     async refusal(provider: Provider): Promise<string | null> {
       const { label } = AGENTS[provider];
+      if (isAgentInstalling(installers[provider]?.state())) {
+        return `${label} is installing. Wait for it to finish, or switch agents.`;
+      }
       if (!enabled.has(provider)) return `${label} is turned off in Settings → Agents. Turn it on there, or switch agents.`;
       // A check under way decides.
       await running.get(provider);
+      if (isAgentInstalling(installers[provider]?.state())) {
+        return `${label} is installing. Wait for it to finish, or switch agents.`;
+      }
       const current = status(provider);
       if (current.state !== "signed_out" && current.state !== "not_installed") return null;
       await check(provider, false);
       const next = status(provider);
+      if (isAgentInstalling(next.install)) return `${label} is installing. Wait for it to finish, or switch agents.`;
       if (next.state === "not_installed") return `${label} isn't installed. Install it in Settings → Agents, or switch agents.`;
       if (next.state === "signed_out") return `${label} isn't signed in. Run "${next.signIn}" in a terminal, then send again.`;
       return null;

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
-import type { AppState, ClientMessage, DriveSync, GraphicView, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
+import type { AgentInstall, AppState, ClientMessage, DriveSync, GraphicView, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
@@ -106,6 +106,7 @@ type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStor
     | "collections"
     | "templates"
     | "linker"
+    | "agentInstallers"
   >
 > & {
   store?: S;
@@ -151,6 +152,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     },
     checkResolve: options.checkResolve ?? (async () => ({ state: "not_running" })),
     probeAgent: options.probeAgent,
+    agentInstallers: options.agentInstallers,
     histories: {
       resolve: options.history ? () => options.history! : undefined,
       gimp: options.graphicHistory ? createGraphicHistory : undefined,
@@ -670,6 +672,92 @@ describe("app chats", () => {
     expect(client.toasts.at(-1)).toContain("Settings → Agents");
     expect(client.state.provider).toBe("codex");
     expect(prompts).toEqual(["cut it"]);
+  });
+
+  it("handles install_agent, cancel_agent_install, and remove_agent_install with live progress broadcasts", async () => {
+    let antigravity: AgentProbe = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed." };
+    let installState: AgentInstall = {
+      phase: "idle",
+      percent: null,
+      installedVersion: null,
+      availableVersion: "1.5.20",
+      canInstall: true,
+      canRemove: false,
+    };
+    const listeners = new Set<() => void>();
+    const emit = () => {
+      for (const listener of listeners) listener();
+    };
+    let resolveRun!: (cancelled: boolean) => void;
+
+    const { client, send } = setupWith(
+      {
+        probeAgent: async (provider) => (provider === "antigravity" ? antigravity : { state: "ready", version: "1.0.0", account: null }),
+        agentInstallers: {
+          antigravity: {
+            state: () => installState,
+            start: () =>
+              new Promise<void>((resolve) => {
+                installState = {
+                  ...installState,
+                  phase: "downloading",
+                  percent: 42,
+                  downloadedBytes: 18_400_000,
+                  totalBytes: 44_000_000,
+                };
+                emit();
+                resolveRun = (cancelled) => {
+                  if (cancelled) {
+                    installState = { ...installState, phase: "idle", percent: null, downloadedBytes: undefined, totalBytes: undefined };
+                  } else {
+                    installState = { phase: "idle", percent: null, installedVersion: "1.5.20", availableVersion: "1.5.20", canInstall: true, canRemove: true };
+                    antigravity = { state: "ready", version: "1.5.20", account: null };
+                  }
+                  emit();
+                  resolve();
+                };
+              }),
+            cancel: () => resolveRun(true),
+            remove: async () => {
+              installState = { phase: "idle", percent: null, installedVersion: null, availableVersion: "1.5.20", canInstall: true, canRemove: false };
+              antigravity = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed." };
+              emit();
+            },
+            onChange: (listener) => {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+          },
+        },
+      },
+      async () => {},
+    );
+    const agy = () => client.state.agents?.find((agent) => agent.provider === "antigravity");
+    await client.until(() => agy()?.state === "not_installed");
+
+    // Bundled provider install is refused with a toast.
+    send({ type: "install_agent", provider: "claude" });
+    expect(client.toasts.at(-1)).toContain("doesn't support automatic installation");
+
+    // Starting Antigravity install broadcasts downloading progress and blocks picking it while installing.
+    send({ type: "install_agent", provider: "antigravity" });
+    await client.until(() => agy()?.install?.phase === "downloading" && agy()?.install?.percent === 42);
+    send({ type: "set_provider", provider: "antigravity" });
+    expect(client.toasts.at(-1)).toContain("is installing");
+    expect(client.state.provider).toBe("claude");
+
+    // Cancelling returns cleanly to idle.
+    send({ type: "cancel_agent_install", provider: "antigravity" });
+    await client.until(() => agy()?.install?.phase === "idle");
+
+    // Completing an install transitions Antigravity to ready, then removing returns it to not_installed.
+    send({ type: "install_agent", provider: "antigravity" });
+    await client.until(() => agy()?.install?.phase === "downloading");
+    resolveRun(false);
+    await client.until(() => agy()?.state === "ready" && agy()?.install?.installedVersion === "1.5.20");
+
+    send({ type: "remove_agent_install", provider: "antigravity" });
+    await client.until(() => agy()?.state === "not_installed" && agy()?.install?.canRemove === false);
   });
 
   it("starts a fresh session when the provider changes, and only then", async () => {

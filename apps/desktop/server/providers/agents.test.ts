@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Provider } from "../../shared/protocol.ts";
+import type { AgentInstall, Provider } from "../../shared/protocol.ts";
 import { claudeProbe, codexProbe, createAgents, type AgentProbe } from "./agents.ts";
+import type { AgentInstaller } from "./antigravity-install.ts";
 
 // The answers are the CLIs' own, as Claude Code 2.1.316 and Codex 0.166.0 gave them, signed in and out.
 describe("agent checks", () => {
@@ -85,5 +86,111 @@ describe("agent checks", () => {
     // Once signed in, refusal clears.
     antigravity = { state: "ready", version: "1.5.20", account: null, signIn: "'/tools/agy' acp --login" };
     expect(await agents.refusal("antigravity")).toBeNull();
+  });
+
+  it("wires installer state, refuses turns while installing, and re-probes on install and remove", async () => {
+    let probeState: AgentProbe = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed." };
+    let installState: AgentInstall = {
+      phase: "idle",
+      percent: null,
+      installedVersion: null,
+      availableVersion: null,
+      canInstall: true,
+      canRemove: false,
+    };
+    const listeners = new Set<() => void>();
+    const emit = () => {
+      for (const listener of listeners) listener();
+    };
+    let finishInstall!: () => void;
+    let cancelled = false;
+    let checkedAvailable = 0;
+
+    const installer: AgentInstaller = {
+      state: () => installState,
+      start: () =>
+        new Promise<void>((resolve) => {
+          cancelled = false;
+          installState = { ...installState, phase: "downloading", percent: 50, downloadedBytes: 22_000_000, totalBytes: 44_000_000 };
+          emit();
+          finishInstall = () => {
+            if (!cancelled) {
+              installState = { phase: "idle", percent: null, installedVersion: "1.5.20", availableVersion: "1.5.20", canInstall: true, canRemove: true };
+              probeState = { state: "ready", version: "1.5.20", account: null };
+            } else {
+              installState = { ...installState, phase: "idle", percent: null, downloadedBytes: undefined, totalBytes: undefined };
+            }
+            emit();
+            resolve();
+          };
+        }),
+      cancel() {
+        cancelled = true;
+        finishInstall();
+      },
+      async remove() {
+        installState = { phase: "idle", percent: null, installedVersion: null, availableVersion: "1.5.20", canInstall: true, canRemove: false };
+        probeState = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed." };
+        emit();
+      },
+      async checkAvailable() {
+        checkedAvailable += 1;
+        installState = { ...installState, availableVersion: "1.5.20" };
+      },
+      onChange(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+
+    let changes = 0;
+    let onReady: (() => void) | null = null;
+    const ready = new Promise<void>((resolve) => {
+      onReady = resolve;
+    });
+    const agents = createAgents({
+      probe: async (provider) => (provider === "antigravity" ? probeState : { state: "ready", version: "1.0.0", account: null }),
+      installers: { antigravity: installer },
+      changed: () => {
+        changes += 1;
+        if (agents.state("antigravity") === "ready") onReady?.();
+      },
+    });
+
+    // Bundled agents have no install field; Antigravity carries installer state and runs checkAvailable.
+    const statuses = agents.statuses();
+    expect(statuses.find((a) => a.provider === "claude")?.install).toBeUndefined();
+    expect(statuses.find((a) => a.provider === "antigravity")?.install).toBeDefined();
+    expect(checkedAvailable).toBeGreaterThanOrEqual(1);
+    expect(agents.install("claude")).toContain("doesn't support automatic installation");
+
+    // Starting an install broadcasts progress and refuses turns until finished.
+    const beforeChanges = changes;
+    expect(agents.install("antigravity")).toBeNull();
+    expect(changes).toBeGreaterThan(beforeChanges);
+    expect(agents.installing("antigravity")).toBe(true);
+    expect(await agents.refusal("antigravity")).toBe("Antigravity is installing. Wait for it to finish, or switch agents.");
+
+    // Cancel returns cleanly to idle.
+    agents.cancelInstall("antigravity");
+    await Promise.resolve();
+    expect(agents.installing("antigravity")).toBe(false);
+
+    // Completing an install re-probes to ready; removing deletes and re-probes to not_installed.
+    expect(agents.install("antigravity")).toBeNull();
+    finishInstall();
+    await ready;
+    expect(await agents.refusal("antigravity")).toBeNull();
+    expect(agents.statuses().find((a) => a.provider === "antigravity")).toMatchObject({
+      state: "ready",
+      version: "1.5.20",
+      install: { installedVersion: "1.5.20", canRemove: true },
+    });
+
+    expect(await agents.removeInstall("antigravity")).toBeNull();
+    expect(agents.statuses().find((a) => a.provider === "antigravity")).toMatchObject({
+      state: "not_installed",
+      install: { installedVersion: null, canRemove: false },
+    });
   });
 });
