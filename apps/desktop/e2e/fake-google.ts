@@ -63,9 +63,34 @@ function fakeDrive(bytesPerSecond: number | null) {
     ...(file.content ? { md5Checksum: md5(file.content), size: String(file.content.length) } : {}),
   });
 
-  /** The parts of Drive's search syntax the sync uses: "'id' in parents", "trashed = false", "name = '…'", "mimeType = '…'". */
+  /** q split on a word ("and", "or") outside quotes and brackets. */
+  function split(q: string, word: string): string[] {
+    const parts: string[] = [];
+    let depth = 0;
+    let quoted = false;
+    let start = 0;
+    for (let at = 0; at < q.length; at += 1) {
+      const char = q[at];
+      if (char === "\\") at += 1;
+      else if (char === "'") quoted = !quoted;
+      else if (!quoted && char === "(") depth += 1;
+      else if (!quoted && char === ")") depth -= 1;
+      else if (!quoted && depth === 0 && q.startsWith(` ${word} `, at)) {
+        parts.push(q.slice(start, at));
+        start = at + word.length + 2;
+      }
+    }
+    return [...parts, q.slice(start)];
+  }
+
+  /**
+   * The parts of Drive's search syntax Linker-Edit uses: "'id' in parents", "trashed = false", "name = '…'",
+   * "mimeType = '…'", joined with "and", and "or" inside brackets.
+   */
   function matches(file: FakeFile, q: string): boolean {
-    return q.split(" and ").every((clause) => {
+    return split(q, "and").every((clause) => {
+      const group = /^\((.*)\)$/.exec(clause);
+      if (group) return split(group[1]!, "or").some((part) => matches(file, part));
       const parent = /^'(.+)' in parents$/.exec(clause);
       if (parent) return file.parents.includes(parent[1]!);
       if (clause === "trashed = false") return !file.trashed;
@@ -130,8 +155,13 @@ function fakeDrive(bytesPerSecond: number | null) {
     const id = decodeURIComponent(pathname.split("/").pop()!);
     const file = files.get(id);
     switch (route) {
-      case "GET /drive/v3/files":
-        return answer(200, { files: [...files.values()].filter((each) => matches(each, url.searchParams.get("q") ?? "")).map(resource) });
+      case "GET /drive/v3/files": {
+        // In pages, as Drive answers: the page token is where the next page starts.
+        const found = [...files.values()].filter((each) => matches(each, url.searchParams.get("q") ?? ""));
+        const from = Number(url.searchParams.get("pageToken") ?? 0);
+        const to = from + Number(url.searchParams.get("pageSize") ?? 100);
+        return answer(200, { files: found.slice(from, to).map(resource), ...(to < found.length ? { nextPageToken: String(to) } : {}) });
+      }
       case "POST /drive/v3/files": {
         const fields = json() as { name: string; parents: string[] };
         return answer(200, resource(add({ name: fields.name, parent: fields.parents[0]! })));
@@ -180,8 +210,11 @@ function fakeDrive(bytesPerSecond: number | null) {
 
 export type FakeDrive = ReturnType<typeof fakeDrive>;
 
-/** Google's endpoints at their usual paths; calls lists each request as "METHOD /path". */
-export function fakeGoogle(options: { bytesPerSecond?: number } = {}) {
+/**
+ * Google's endpoints at their usual paths; calls lists each request as "METHOD /path". latency holds each answer
+ * back, as a real Drive's round trip does.
+ */
+export function fakeGoogle(options: { bytesPerSecond?: number; latency?: number } = {}) {
   const calls: string[] = [];
   const codes = new Map<string, { challenge: string; redirectUri: string }>();
   const refreshTokens = new Set<string>();
@@ -198,7 +231,8 @@ export function fakeGoogle(options: { bytesPerSecond?: number } = {}) {
     };
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
+    req.on("end", () => setTimeout(reply, options.latency ?? 0));
+    const reply = () => {
       const body = Buffer.concat(chunks);
       const form = new URLSearchParams(body.toString());
       switch (route) {
@@ -240,7 +274,7 @@ export function fakeGoogle(options: { bytesPerSecond?: number } = {}) {
         default:
           if (!drive.handle(req, res, url, body)) answer(404, { error: "not_found" });
       }
-    });
+    };
   });
   return { server, calls, drive };
 }
