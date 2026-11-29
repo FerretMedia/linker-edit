@@ -115,7 +115,8 @@ describe("the library page", () => {
   });
 
   it("sorts an assets folder for the user to check, then adds the folders they chose at once", async () => {
-    const assets = temp("assets");
+    // A folder of its own name: the random part of a temp folder's name can hold a kind's word, like "vfx".
+    const assets = path.join(temp("assets"), "Assets");
     write(path.join(assets, "Music", "Song.wav"));
     write(path.join(assets, "SoundEffects", "Whoosh.wav"));
     write(path.join(assets, "Misc", "notes.txt"));
