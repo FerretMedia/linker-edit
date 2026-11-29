@@ -1729,6 +1729,8 @@ export function createApp(options: AppOptions) {
       if (before?.state === "elsewhere" && standing.state === "here") {
         toast(null, `${before.lock.holder.name} handed "${projectName(project.saved)}" over. Open it in Resolve to edit it here.`, "info");
       }
+      // Open here without Linker-Edit opening it, so nothing took it: other devices must see who edits it, and ask.
+      if (standing.state === "free" && isOpen(project)) await options.handoff!.take(handoff);
       if (standing.state === "here" && standing.lock.wanted && !resolveBusy()) await handOff(project, handoff);
       handoffProblems.delete(projectId);
     } catch (error) {
