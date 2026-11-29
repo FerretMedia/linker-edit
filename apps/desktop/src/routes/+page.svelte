@@ -799,6 +799,7 @@
               bind:this={composer}
               bind:draft={() => draft, (value) => setDraft(value)}
               provider={app.provider}
+              agents={app.agents}
               approvalMode={app.approvalMode}
               busy={app.busy}
               {canSend}

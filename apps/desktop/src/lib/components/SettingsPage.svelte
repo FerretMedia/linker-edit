@@ -15,8 +15,9 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Settings2 from "@lucide/svelte/icons/settings-2";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
@@ -25,6 +26,7 @@
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { sidebarPrefs } from "#lib/sidebarPrefs.svelte.ts";
   import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
+  import AgentsSettings from "./AgentsSettings.svelte";
   import ComputersStorageSettings from "./ComputersStorageSettings.svelte";
   import LinkerConnectSettings from "./LinkerConnectSettings.svelte";
   import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
@@ -68,7 +70,7 @@
     onClose: () => void;
   } = $props();
 
-  const ICONS = { general: Settings2, skills: BookOpen, resolve: Clapperboard, transcription: AudioLines, remote: Globe, storage: HardDrive, account: UserRound, about: Info };
+  const ICONS = { general: Settings2, agents: Sparkles, skills: BookOpen, resolve: Clapperboard, transcription: AudioLines, remote: Globe, storage: HardDrive, account: UserRound, about: Info };
   const title = $derived(SETTINGS_SECTIONS.find((entry) => entry.id === section)?.label ?? "Settings");
 
   // Its remote access and Linker account settings below talk to it too.
@@ -85,6 +87,7 @@
   }
 
   const status = $derived(resolveStatusLine(app.resolve));
+  const agentOff = (provider: Provider) => app.agents?.find((agent) => agent.provider === provider)?.state === "disabled";
 
   let copied = $state<string | null>(null);
   async function copy(text: string) {
@@ -280,36 +283,6 @@
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8">
         {#if section === "general"}
-          <SettingsGroup title="Agents">
-            <SettingsRow
-              label="Approvals"
-              description={app.approvalMode === "auto"
-                ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
-                : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
-            >
-              <Segmented
-                label="Approvals"
-                options={[
-                  { value: "auto", label: "Full access" },
-                  { value: "ask", label: "Supervised" },
-                ]}
-                value={app.approvalMode}
-                onChange={(mode) => send({ type: "set_approval_mode", mode })}
-              />
-            </SettingsRow>
-            <SettingsRow label="New threads start with" description="You can switch agents in any thread, even mid-chat.">
-              <Segmented
-                label="New threads start with"
-                options={[
-                  { value: "claude", label: PROVIDER_LABEL.claude },
-                  { value: "codex", label: PROVIDER_LABEL.codex },
-                ]}
-                value={app.defaultProvider}
-                onChange={(provider) => send({ type: "set_default_provider", provider })}
-              />
-            </SettingsRow>
-          </SettingsGroup>
-
           <SettingsGroup title="Appearance">
             <SettingsRow label="Theme" description="Kept per window, so each of your computers can have its own.">
               <Segmented
@@ -362,6 +335,44 @@
                 </SettingsRow>
               {/if}
             {/if}
+          </SettingsGroup>
+        {:else if section === "agents"}
+          {#if app.agents}
+            <AgentsSettings agents={app.agents} computer={onThisComputer ? null : app.computer} {send} />
+          {:else}
+            <SettingsGroup title="Agents">
+              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't show its agents yet." />
+            </SettingsGroup>
+          {/if}
+
+          <SettingsGroup title="New threads">
+            <SettingsRow label="Start with" description="You can switch agents in any thread, even mid-chat.">
+              <Segmented
+                label="New threads start with"
+                options={[
+                  { value: "claude", label: PROVIDER_LABEL.claude, disabled: agentOff("claude") },
+                  { value: "codex", label: PROVIDER_LABEL.codex, disabled: agentOff("codex") },
+                ]}
+                value={app.defaultProvider}
+                onChange={(provider) => send({ type: "set_default_provider", provider })}
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Approvals"
+              description={app.approvalMode === "auto"
+                ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
+                : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
+            >
+              <Segmented
+                label="Approvals"
+                options={[
+                  { value: "auto", label: "Full access" },
+                  { value: "ask", label: "Supervised" },
+                ]}
+                value={app.approvalMode}
+                onChange={(mode) => send({ type: "set_approval_mode", mode })}
+              />
+            </SettingsRow>
           </SettingsGroup>
         {:else if section === "skills"}
           <SettingsGroup title="Your own skills" description="For every project, with or without a brand. A brand, sub-brand or series has skills of its own on the Brands page.">

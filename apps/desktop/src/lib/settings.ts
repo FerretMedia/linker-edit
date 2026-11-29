@@ -1,7 +1,8 @@
-import type { GimpStatus, ResolveStatus } from "#shared/protocol.ts";
+import type { AgentStatus, GimpStatus, ResolveStatus } from "#shared/protocol.ts";
 
 export const SETTINGS_SECTIONS = [
   { id: "general", label: "General" },
+  { id: "agents", label: "Agents" },
   { id: "skills", label: "Skills" },
   { id: "resolve", label: "Resolve" },
   { id: "transcription", label: "Transcription" },
@@ -57,5 +58,22 @@ export function gimpStatusLine(gimp: GimpStatus): { tone: string; title: string;
         title: gimp.tooOld ? "GIMP too old" : "GIMP missing",
         detail: `Graphic projects need GIMP 3.2 or newer${gimp.tooOld ? `, not ${gimp.tooOld}` : ""}.`,
       };
+  }
+}
+
+/** An agent's state in a few words, as T3 Code's provider status puts it, for its settings and the composer's picker. */
+export function agentStatusLine(agent: AgentStatus): { tone: string; title: string } {
+  switch (agent.state) {
+    case "disabled":
+      return { tone: "bg-muted-foreground", title: "Disabled" };
+    case "checking":
+      return { tone: "bg-warning", title: "Checking…" };
+    case "error":
+      return { tone: "bg-destructive", title: "Couldn't start" };
+    case "signed_out":
+      return { tone: "bg-destructive", title: "Signed out" };
+    case "ready":
+      if (!agent.account) return { tone: "bg-success", title: "Ready" };
+      return { tone: "bg-success", title: agent.account.plan ? `Signed in · ${agent.account.plan}` : "Signed in" };
   }
 }
