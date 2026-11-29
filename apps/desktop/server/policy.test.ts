@@ -30,6 +30,8 @@ describe("needsApproval", () => {
     // Linker-Edit's own tools: the server asks for their changes, so the agent's hook never does.
     ["mcp__linker__create_timeline", { name: "Cut" }, false],
     ["mcp__linker__transcribe", { files: [] }, false],
+    // Linker's own tools: the server asks for their changes too.
+    ["mcp__linker_cool__update_theme", { accent: "#ff0000" }, false],
     // Resolve's own server: its docs run unasked, anything else asks.
     ["mcp__resolve__search_scripting_api", { pattern: "Marker" }, false],
     ["mcp__resolve__get_scripting_docs", {}, false],
@@ -50,6 +52,7 @@ describe("isResolveWrite", () => {
     expect(isResolveWrite("mcp__linker__transcribe")).toBe(false);
     expect(isResolveWrite("mcp__linker__library_search")).toBe(false);
     expect(isResolveWrite("mcp__linker__library_import")).toBe(true);
+    expect(isResolveWrite("mcp__linker_cool__update_theme")).toBe(false);
     expect(isResolveWrite("mcp__resolve__run_script")).toBe(true);
     expect(isResolveWrite("mcp__resolve__get_scripting_api")).toBe(false);
   });

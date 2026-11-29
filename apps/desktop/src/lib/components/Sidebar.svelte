@@ -106,6 +106,7 @@
     /** Asks where a copy of a project on the machine's Google Drive goes. */
     onMirror: (machineId: string, folderId: string) => void;
     onProjectSettings: (machineId: string, projectId: string) => void;
+    /** Opens Settings, at a section when given. */
     onSettings: (section?: SettingsSection) => void;
     onBrands: () => void;
     onUsage: () => void;

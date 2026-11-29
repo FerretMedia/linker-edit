@@ -90,6 +90,7 @@ export default defineConfig({
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
+        LINKER_EDIT_REPLAY_DESIGN: path.join("server", "providers", "fixtures", "claude-design-turn.jsonl"),
         // A stand-in for GIMP, which logs each call here.
         LINKER_EDIT_FAKE_GIMP: path.join(dir, "fake-gimp.jsonl"),
         LINKER_EDIT_GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT.id,

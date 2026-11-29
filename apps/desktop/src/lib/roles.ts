@@ -13,7 +13,7 @@ export const ROLES: Record<ComputerRole, { label: string; description: string; I
   },
   graphics: {
     label: "Graphics editor",
-    description: "Makes graphics in GIMP here: graphic projects, thumbnails and templates.",
+    description: "Makes graphics in GIMP and Figma here: graphic and graphic design projects, thumbnails and templates.",
     Icon: Image,
   },
   video: {
