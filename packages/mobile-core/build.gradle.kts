@@ -22,3 +22,10 @@ kotlin {
         }
     }
 }
+
+// SKIE's analytics would send Touchlab the machine, git statistics and build settings of every link.
+skie {
+    analytics {
+        enabled = false
+    }
+}

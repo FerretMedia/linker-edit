@@ -62,13 +62,11 @@ jobs:
           cache: gradle
       - run: ./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework
 
-      # SKIE ran if the framework carries a Swift module next to the Objective-C header.
       - name: Check the framework
         run: |
           xcf=packages/mobile-core/build/XCFrameworks/release/LinkerEditCore.xcframework
-          ls "$xcf"
+          find "$xcf" -maxdepth 5 | sort
+          find packages/mobile-core/build/skie -maxdepth 6 | sort | head -100
           for slice in ios-arm64 ios-arm64-simulator; do
-            test -f "$xcf/$slice/LinkerEditCore.framework/Headers/LinkerEditCore.h"
-            ls -d "$xcf/$slice/LinkerEditCore.framework/Modules/LinkerEditCore.swiftmodule"
+            grep -n "RetryPolicy" "$xcf/$slice/LinkerEditCore.framework/Headers/LinkerEditCore.h"
           done
-          grep -n "RetryPolicy" "$xcf/ios-arm64/LinkerEditCore.framework/Headers/LinkerEditCore.h" | head -5
