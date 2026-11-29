@@ -6,7 +6,7 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import type { PlayableTimeline } from "#shared/protocol.ts";
   import { useHost } from "#lib/hostContext.ts";
-  import { matchMoment } from "#lib/player.ts";
+  import { comparedMoment, matchMoment } from "#lib/player.ts";
 
   let {
     projectId,
@@ -40,8 +40,9 @@
   let area: HTMLElement | undefined = $state();
   let dragging = false;
 
+  const moment = $derived(comparedMoment(timeline, time));
   // Where the playhead's moment is in the replaced timeline: undefined while it loads, null when it isn't there.
-  const beforeTime = $derived(before ? matchMoment(timeline, before, time) : undefined);
+  const beforeTime = $derived(before ? matchMoment(timeline, before, moment) : undefined);
 
   // A reason both sides share, such as another project open in Resolve, is said once over both.
   const notice = $derived(
@@ -108,7 +109,7 @@
   $effect(() => {
     // A reloaded AI timeline may look different at the same time.
     void timeline;
-    if (!blocked) return load("ai", timeline.id, time);
+    if (!blocked) return load("ai", timeline.id, moment);
   });
 
   $effect(() => {

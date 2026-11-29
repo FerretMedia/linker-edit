@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayableClip, PlayableTimeline } from "#shared/protocol.ts";
-import { clipsAhead, clipsAt, formatTimecode, lookStyle, matchMoment, nearestCut } from "./player.ts";
+import { clipsAhead, clipsAt, comparedMoment, formatTimecode, lookStyle, matchMoment, nearestCut } from "./player.ts";
 
 const clip = (name: string, start: number, end: number, track = 1): PlayableClip => ({
   name,
@@ -107,6 +107,13 @@ describe("matchMoment", () => {
   it("has no matching frame for footage the other timeline doesn't have, or past the end", () => {
     expect(matchMoment(ai, before, 8.5)).toBeNull();
     expect(matchMoment(ai, before, 12)).toBeNull();
+  });
+
+  it("compares the last frame when playback stopped at the very end", () => {
+    const cut = { ...make([source("cam", 0, 2, 0), source("cam", 2, 5, 3)]), duration: 5 };
+    expect(comparedMoment(cut, 5)).toBeCloseTo(5 - 1 / 24, 6);
+    expect(matchMoment(cut, before, comparedMoment(cut, 5))).toBeCloseTo(6 - 1 / 24, 6);
+    expect(comparedMoment(cut, 2.5)).toBe(2.5);
   });
 
   it("follows the speed of the clip on both sides", () => {

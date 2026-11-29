@@ -52,6 +52,9 @@ export function matchMoment(from: PlayableTimeline, to: PlayableTimeline, time: 
   return null;
 }
 
+/** The moment to compare for the playhead at `time`: at the timeline's very end, where no frame shows, its last frame. */
+export const comparedMoment = (timeline: PlayableTimeline, time: number) => Math.min(time, Math.max(0, timeline.duration - 1 / timeline.fps));
+
 /** The previous or next edit point, including the timeline's start and end. */
 export function nearestCut(timeline: PlayableTimeline, time: number, direction: 1 | -1): number {
   const cuts = [...new Set([0, timeline.duration, ...timeline.video.flatMap((clip) => [clip.start, clip.end])])].sort((a, b) => a - b);

@@ -10,7 +10,8 @@ main = (ARGS.get("main") or {}).get(call(t, "GetUniqueId"))
 t = next((other for other in all_timelines() if main and call(other, "GetUniqueId") == main), t)
 start = call(t, "GetStartFrame") or 0
 rate = float(call(t, "GetSetting", "timelineFrameRate") or 24)
-frames = [int(f) for f in list(ARGS.get("frames") or []) + [start + round(float(s) * rate) for s in ARGS.get("seconds") or []]]
+# A time shows the frame it falls in, as the preview's player shows it.
+frames = [int(f) for f in list(ARGS.get("frames") or []) + [start + int((float(s) * rate + 1e-6) // 1) for s in ARGS.get("seconds") or []]]
 if ARGS.get("count"):
     end, count = int(call(t, "GetEndFrame") or start), int(ARGS["count"])
     # The middle of each of count equal parts, so never a black first or last frame.
