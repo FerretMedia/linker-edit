@@ -23,7 +23,7 @@ test("a graphic project shows each render as the agent makes it, GIMP's state in
   await page.addLocatorHandler(page.getByText(/^Allow GIMP:/), () => page.getByRole("button", { name: "Allow", exact: true }).click());
   await page.goto("/");
   await openAddProject(page);
-  await page.getByRole("radio", { name: "Graphic in GIMP" }).click();
+  await page.getByRole("radio", { name: "Graphic", exact: true }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Thumbnail");
   await page.getByRole("radio", { name: /YouTube thumbnail/ }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();

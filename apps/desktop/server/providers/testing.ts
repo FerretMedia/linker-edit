@@ -17,7 +17,7 @@ export const testConfig: AppConfig = {
   settingsFile: "C:\\settings.json",
   libraryFile: "C:\\library.json",
   libraryCacheDir: "C:\\cache\\library",
-  linker: { authServer: "https://clerk.example", appUrl: "https://app.example", file: "C:\\linker-account.json" },
+  linker: { authServer: "https://clerk.example", appUrl: "https://app.example", mcpUrl: "https://mcp.example/mcp", file: "C:\\linker-account.json" },
   google: { client: null, file: "C:\\google-account.json" },
   connect: { file: "C:\\connect.json", sessionsFile: "C:\\connect-sessions.json" },
   apiToken: "test-token",

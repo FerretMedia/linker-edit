@@ -9,12 +9,13 @@
   import Library from "@lucide/svelte/icons/library";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorPlay from "@lucide/svelte/icons/monitor-play";
+  import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
   import Network from "@lucide/svelte/icons/network";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
-  import { PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
+  import { PROGRAM_NAME, PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
   import type { ChatItem, ClientMessage, HistoryEntry, ProjectKind, Provider } from "#shared/protocol.ts";
   import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
@@ -44,6 +45,7 @@
   import { machines } from "#lib/machines.svelte.ts";
   import { scopedKey } from "#lib/machines.ts";
   import { renderMarkdown } from "#lib/markdown.ts";
+  import { rolesOf, takesProjects as holdsProjects } from "#lib/roles.ts";
   import type { PreviewTarget } from "#lib/player.ts";
   import { sectionFromHash, settingsHash, type SettingsSection } from "#lib/settings.ts";
   import { machineProjects } from "#lib/sidebar.ts";
@@ -58,6 +60,7 @@
     video: VIDEO_SUGGESTIONS,
     setup: VIDEO_SUGGESTIONS,
     graphic: ["Make a YouTube thumbnail with a big three-word title", "List this graphic's layers and fonts", "Render it at thumbnail size and check it still reads"],
+    design: ["Make a YouTube thumbnail with a big three-word title", "List the graphics in this Figma file", "Render it at thumbnail size and check it still reads"],
   };
 
   // The open thread's machine: the main pane, its panels and the library talk to its server, as they did to the one
@@ -180,6 +183,8 @@
   const historyOpen = $derived(panel === "history");
 
   const app = $derived(server.state);
+  const roles = $derived(app ? rolesOf(app) : []);
+  const takesProjects = $derived(holdsProjects(roles));
   const project = $derived(app?.projects.find((candidate) => candidate.id === app.projectId) ?? null);
   const thread = $derived(project?.threads.find((candidate) => candidate.id === app?.threadId) ?? null);
   const rendering = $derived(app?.preview.state === "rendering");
@@ -242,8 +247,8 @@
     { name: "file", label: "Project file", Icon: FileText },
     { name: "graphic", label: "Graphic", Icon: Image },
   ] as const;
-  /** The open project's panels; a video project's while none is open. */
-  const panels = $derived(PROJECT_KINDS[project?.kind ?? "video"].panels);
+  /** The open project's panels; a video project's while none is open, and none on a manager only. */
+  const panels = $derived(project ? PROJECT_KINDS[project.kind].panels : takesProjects ? PROJECT_KINDS.video.panels : []);
 
   // ToolSearch is the agent loading tool schemas: plumbing, not work the user cares about.
   const HIDDEN_TOOLS = new Set(["ToolSearch"]);
@@ -508,7 +513,7 @@
       }}
       onAddProject={() => (dialog = { kind: "add" })}
       onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
-      onSettings={() => openSettings()}
+      onSettings={openSettings}
       onBrands={openBrands}
       onUsage={() => (location.hash = "#usage")}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
@@ -574,7 +579,7 @@
             </span>
           {/if}
           <div class="ml-auto flex shrink-0 items-center gap-1.5">
-            {#if project?.kind === "video"}
+            {#if project?.kind === "video" && roles.includes("graphics")}
               {@const videoId = project.id}
               <button
                 type="button"
@@ -621,14 +626,51 @@
           </div>
         {/if}
 
-        {#if !app.threadId}
+        {#if !app.threadId && !takesProjects}
+          <div class="grid flex-1 place-items-center px-5">
+            <div class="flex max-w-sm flex-col items-center gap-3 text-center">
+              <MonitorSmartphone class="size-7 text-muted-foreground/70" />
+              {#if machines.list.length > 1}
+                <h2 class="text-xl font-semibold tracking-tight">Your computers' projects</h2>
+                <p class="text-sm text-muted-foreground">
+                  {app.computer} is a manager: the projects are on your other computers. Open one of their threads in the sidebar, or add a
+                  project on one of them.
+                </p>
+                <button
+                  type="button"
+                  class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
+                  onclick={() => (dialog = { kind: "add" })}
+                >
+                  Add project
+                </button>
+              {:else}
+                <h2 class="text-xl font-semibold tracking-tight">Link your edit computer</h2>
+                <p class="text-sm text-muted-foreground">
+                  {app.computer} is a manager: the projects are on your other computers. Sign in to the same Linker account here and on the
+                  computer with Resolve or GIMP, and turn on Linker Connect or Tailscale remote access in its settings. Its projects then show
+                  here.
+                </p>
+                <button
+                  type="button"
+                  class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
+                  onclick={() => openSettings("account")}
+                >
+                  Linker account
+                </button>
+              {/if}
+              <button type="button" class="text-xs text-primary hover:underline" onclick={() => openSettings("general")}>
+                Change what {app.computer} is for
+              </button>
+            </div>
+          </div>
+        {:else if !app.threadId}
           <div class="grid flex-1 place-items-center px-5">
             <div class="flex max-w-sm flex-col items-center gap-3 text-center">
               <FolderPlus class="size-7 text-muted-foreground/70" />
               <h2 class="text-xl font-semibold tracking-tight">Add a project</h2>
               <p class="text-sm text-muted-foreground">
                 A project is a video, one Resolve project with its own threads and edit history: on this computer, on a network database
-                or in Blackmagic Cloud. Or it is a graphic, such as a thumbnail, made in GIMP.
+                or in Blackmagic Cloud. Or it is a graphic, such as a thumbnail, made in GIMP or in Figma.
               </p>
               <button
                 type="button"
@@ -764,7 +806,7 @@
 
           <div class="mx-auto flex w-full max-w-[46rem] shrink-0 flex-col gap-2 px-5 pb-4">
             {#each app.approvals as request (request.id)}
-              <ApprovalCard {request} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
+              <ApprovalCard {request} program={PROGRAM_NAME[PROJECT_KINDS[project?.kind ?? "video"].worksIn]} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
             {/each}
             {#if app.blocked}
               <div class="flex items-center gap-3 rounded-lg border border-warning/30 bg-warning/8 px-3 py-2 text-sm">
@@ -841,6 +883,8 @@
     {:else if panel === "graphic"}
       <GraphicPreview
         {graphic}
+        worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
+        figmaFile={project?.figma ?? null}
         gimp={app.gimp}
         computer={app.computer}
         onOpen={(name) => app?.projectId && server.send({ type: "open_in_gimp", projectId: app.projectId, name })}
@@ -879,6 +923,8 @@
       onSave={(changes) => sendTo(machineId, { type: "update_project", projectId: edited.id, ...changes })}
       onMove={(collectionId) => sendTo(machineId, { type: "move_project", projectId: edited.id, collectionId })}
       onRelink={() => sendTo(machineId, { type: "relink_project", projectId: edited.id })}
+      figmaFiles={state.figma?.state === "connected" ? state.figma.files : []}
+      onLinkFigma={(file) => sendTo(machineId, { type: "link_figma_file", projectId: edited.id, file })}
       onRemove={() => sendTo(machineId, { type: "remove_project", projectId: edited.id })}
       onClose={() => (dialog = null)}
     />
