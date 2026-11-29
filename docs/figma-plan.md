@@ -22,9 +22,9 @@ Figma desktop                                     Linker-Edit server (this compu
 ```
 
 - Only the plugin's iframe may open a network connection, so `ui.html` holds the WebSocket and passes requests to `code.js` with `postMessage`.
-- The manifest's `networkAccess.devAllowedDomains` must name the server's port. The server writes the plugin into `~/LinkerEdit/figma-plugin/` with the configured port and a token baked into `ui.html`, so another web page on this computer can't drive the user's Figma. Settings shows that folder and the import steps.
-- A file is known by an id the plugin stores in the file itself (`figma.root.setPluginData`), not by `figma.fileKey`, which needs the private plugin API. The plugin sends `{ hello: { file, name, version } }` first.
-- Several Figma files can have the plugin open at once. A project is linked to one file: the first one connected while the project has none, or the one the user picks in the project's settings.
+- The manifest lists `ws://localhost:<port>` in both `networkAccess.allowedDomains` and `devAllowedDomains`, as plugins people import from a manifest do, since Figma's docs don't say the dev list alone covers them. The server writes the plugin into `~/LinkerEdit/figma-plugin/` with the configured port and a token baked into `ui.html`, so another web page on this computer can't drive the user's Figma. Settings shows that folder and the import steps.
+- A file is known by an id the plugin stores in the file itself (`figma.root.setPluginData`). The manifest sets `enablePrivatePluginApi`, which Figma's docs say opens `figma.fileKey` to local plugins too. The plugin sends it as `key`, which builds the Open in Figma link and tells a duplicated file (which inherits the original's id) from the original. The plugin sends `{ hello: { file, key, name, version } }` first.
+- Several Figma files can have the plugin open at once. A project is linked to one file: the first one connected while the project has none, or the one the user picks in the project's settings. Every unlinked project takes that first file (the user's call, 2026-11-29).
 
 ## Data shapes
 
@@ -33,10 +33,10 @@ type ProjectKind = "video" | "setup" | "graphic" | "design";
 type WorksIn = "resolve" | "gimp" | "figma";
 
 // shared/project-kind.ts, one row:
-design: { ownsResolveProject: false, worksIn: "figma", panels: ["graphic", "history"] },
+design: { ownsResolveProject: false, worksIn: "figma", panels: ["graphic"], skills: ["design", "graphic"] },  // "history" joins in PR 3
 
 // The project's link to its file, in linker-edit.json:
-interface FigmaLink { file: string; name: string }
+interface FigmaLink { file: string; key: string | null; name: string }
 
 // shared/protocol.ts
 type FigmaStatus =
@@ -55,7 +55,8 @@ Images travel as base64: `place_image` sends the picture's bytes to the plugin (
 ## Decisions to confirm
 
 - **Its own kind, labelled Graphic design.** The kind table says a new kind is a row, and Figma differs from GIMP in where the file lives (Figma's cloud, not the project folder), how history works and what Open does. A skill marked `kind: graphic` is listed in both.
-- **`figma_run` exists.** It is the "not limited" part of the request. The typed tools stay the first choice, and the rules say so.
+- **`figma_run` exists.** It is the "not limited" part of the request. The typed tools stay the first choice, and the rules say so. It runs the script with `eval` of an async function, as figma-console-mcp's plugin does; Figma's docs don't cover it, so the live check proves it.
+- **Exports are PNG or JPG.** Figma's `exportAsync` has no WebP and no quality setting, so `max_bytes` refuses an oversize file and suggests JPG.
 
 ## PRs in landing order
 
@@ -77,7 +78,7 @@ Images travel as base64: `place_image` sends the picture's bytes to the plugin (
 ## PR 2: `feat/figma-projects`
 
 - [ ] Edits: `shared/project-kind.ts`, `shared/protocol.ts`, `server/projects/store.ts`, `server/app.ts`, `server/rules.ts`, `server/agents/linkerMcp.ts`, `server/providers/claude.ts` and `codex.ts`, Add project, the sidebar footer status, Settings, `GraphicPreview.svelte`, `e2e/figma.spec.ts`.
-- [ ] Builds: the `design` row; Add project, Graphic design; the project's file link; per-kind rules and tool list; the footer shows the plugin's state for a Figma project; Settings, Figma shows the plugin folder and the import steps; Open in Figma opens the linked file.
+- [ ] Builds: the `design` row, and a `skills` field on each row so design projects list graphic skills; Add project, Graphic design; the project's file link; per-kind rules and tool list; the footer shows the plugin's state for a Figma project; Settings, Figma shows the plugin folder and the import steps; Open in Figma opens the linked file.
 - [ ] You see: Add project, Graphic design. With the plugin running, a chat asks for a thumbnail and the panel fills in.
 - [ ] Unit: a design project's tool list has the Figma tools and no Resolve or GIMP ones. A design turn runs beside a video turn.
 - [ ] e2e: a replayed Claude turn with the fake plugin. Pass: the panel shows the replayed render and the footer shows the plugin connected.
