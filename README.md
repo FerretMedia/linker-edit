@@ -207,13 +207,23 @@ Each project folder has a `linker-edit.json` that says which Resolve project it 
 
 ## Graphics in GIMP
 
-A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic in GIMP**, name it, and start from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920) or from **a GIMP file**, such as one of your templates. The file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
+A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic in GIMP**, name it, and start from one of your [templates](#templates), from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920), or from **a GIMP file** anywhere on the computer. A template or file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
 
 - The agent works with Linker-Edit's own GIMP tools, in a GIMP it starts in the background without a window. It reads the layers first, changes the words in text layers, puts photos into slot layers named like `{photo}`, adds text and shapes, renders to look at its work, and exports. It gets none of the Resolve tools, and a graphic thread never waits for Resolve: it runs while another thread edits a video.
 - **The Graphic panel** shows the agent's latest render, and the next one as soon as it's made. `graphics/<name>.xcf` is the GIMP file, `renders/` holds the latest look at each graphic, and `exports/` the files to upload.
 - **Open in GIMP** opens the graphic in your own GIMP, on the computer it's on, to finish it by hand. When you save there, the agent loads your version before its next step. GIMP doesn't load a file again by itself, though: when the agent changes a graphic after you opened it, the panel says so. Use **File → Revert** in GIMP, or open it again from the panel, before you save there, or your save undoes the agent's change.
 - In a graphic project, the status at the bottom of the sidebar is GIMP's instead of Resolve's, with a link to gimp.org when it isn't installed. Click it to look for GIMP again.
-- In Supervised mode each change to a graphic shows Allow/Deny. Graphic projects have no edit history or backups yet.
+- In Supervised mode each change to a graphic shows Allow/Deny. Graphic projects have no edit history or backups yet, except a template's (below).
+
+### Templates
+
+A template is a GIMP file of yours that graphics start from: its text layers hold the words to change, and layers named like `{photo}` are slots for pictures. **Your own** templates, at the top of the **Brands** page, are for every graphic. Each brand, sub-brand and series has its own **Templates** too, and a project gets them stacked like skills: Your own, then its brand's, sub-brand's and series'. A template of the same name further down takes the place of the one above.
+
+- **Add one** by dropping GIMP files (`.xcf`) on a Templates list, or with **Add templates**. Each is copied in, and your file stays where it is. One with the name of a template that's there replaces it once you agree. They're kept in `templates/` next to your settings (`~/LinkerEdit/templates/`), and in each brand's, sub-brand's or series' `collections/<name>/templates/`.
+- Each template shows a **preview** GIMP renders, kept in `.previews/` next to it and made again when the file changes. Without GIMP there are no previews, but the templates still work.
+- In **Add project**, the Graphic form shows the templates of the brand or series you pick, with their previews, above the sizes. The agent finds them too: `list_templates` gives it each one's size, layers and preview, and it starts a graphic from one by name.
+- **Edit** on a template opens the template itself as a graphic project, `<name> template`, in its brand, sub-brand or series. There the agent's changes and your saves in **Open in GIMP** go into the template, not a copy, and it can't make other graphics. Before each turn there, and before Open in GIMP, Linker-Edit copies the template into the project's `backups/` folder, unless it's unchanged since the last copy. The Graphic panel lists these **earlier versions**; **Put back** restores one, after copying the template as it is, so putting back can be undone too.
+- **Remove** deletes a template's file from the list's folder. Graphics already made from it keep their copy.
 
 ## Edit history
 
