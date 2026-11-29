@@ -1,3 +1,4 @@
+import * as os from "node:os";
 import * as path from "node:path";
 import { releaseName } from "#shared/release-name.ts";
 import type { DesktopToServer } from "#shared/protocol.ts";
@@ -5,6 +6,9 @@ import { createApp } from "./app.ts";
 import { createAppUpdates } from "./appUpdate.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { APP_ROOT, loadConfigOrExit } from "./config.ts";
+import { createGoogleAuth } from "./drive/auth.ts";
+import { createDriveClient } from "./drive/client.ts";
+import { createDriveSync } from "./drive/sync/service.ts";
 import { createGimp } from "./gimp/gimp.ts";
 import { createHistory, readResolveSnapshot } from "./history/history.ts";
 import { createServer } from "./http.ts";
@@ -29,6 +33,7 @@ import { createResolveProjects } from "./resolveProjects.ts";
 import { checkResolve } from "./resolveStatus.ts";
 import { prepareWorkspace } from "./rules.ts";
 import { fileSettings } from "./settings.ts";
+import { createStorage } from "./storage/storage.ts";
 import { createStudy } from "./study/study.ts";
 import { findFfmpeg, prepareTools, toolsReady } from "./transcribe/tools.ts";
 import { createTranscriber } from "./transcribe/transcriber.ts";
@@ -62,6 +67,12 @@ process.on("exit", () => resolve.close());
 const remote = createRemoteAccess({ port: config.port, servePort: config.tailscalePort });
 // The browser comes back to this server after signing in at Linker.
 const linker = createLinker({ ...config.linker, redirectUri: `http://127.0.0.1:${config.port}/api/linker/callback` });
+// Google Drive, where the Drive sync keeps projects; only in a build with Linker-Edit's Google client.
+const google = config.google.client ? createGoogleAuth({ ...config.google, client: config.google.client }) : undefined;
+// Projects this computer mirrors sync with Drive through Linker-Edit's own engine, not Google Drive for desktop.
+const driveSync =
+  google && createDriveSync({ drive: createDriveClient({ token: google.token, url: config.google.url }), accountId: google.accountId, computer: os.hostname() });
+google?.onStatus(() => driveSync?.wake());
 // Linker Connect: up to 3 of your edit computers at their own addresses at Linker, through Cloudflare Tunnels.
 const connectSessions = createSessions({ file: config.connect.sessionsFile });
 const connect = createConnect({
@@ -132,6 +143,8 @@ const app = createApp({
   }),
   remote,
   linker,
+  google,
+  driveSync,
   connect,
   settings: fileSettings(config.settingsFile),
   setup: {
@@ -143,6 +156,7 @@ const app = createApp({
   library: createLibrary({ store: fileLibraryStore(config.libraryFile), cacheDir: config.libraryCacheDir, probe: ffmpegProbe(findFfmpeg) }),
   gimp,
   usage: createUsage({ ratesFile: path.join(path.dirname(config.libraryCacheDir), "usage-model-rates.json"), version: VERSION }),
+  storage: createStorage({ dataDir: path.dirname(config.configFile), file: path.join(path.dirname(config.configFile), "storage.json") }),
 });
 
 export const url = `http://127.0.0.1:${config.port}`;
@@ -150,7 +164,7 @@ export const server = createServer(app, path.join(APP_ROOT, "build"), config.api
   ...connect,
   sessions: connectSessions,
   webOrigins,
-});
+}, google);
 
 server.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code === "EADDRINUSE") {

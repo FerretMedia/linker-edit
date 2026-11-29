@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_DRIVE_PROJECT, FAKE_GOOGLE_CLIENT, FAKE_GOOGLE_PORT, FAKE_GOOGLE_USER } from "./e2e/fake-google.ts";
 import { FAKE_LINKER_PORT, signedInAccount } from "./e2e/fake-linker.ts";
 
 // The e2e server gets its own port and workspace, and replays a recorded Claude turn: no tokens spent.
@@ -28,6 +29,8 @@ if (!process.env.TEST_WORKER_INDEX) {
       // Signed in at a fake Linker, whose orgs are the brands.
       linkerAuthServer: `http://127.0.0.1:${FAKE_LINKER_PORT}`,
       linkerAppUrl: `http://127.0.0.1:${FAKE_LINKER_PORT}`,
+      // Google Drive's sign-in goes to a fake Google.
+      googleUrl: `http://127.0.0.1:${FAKE_GOOGLE_PORT}`,
     }),
   );
   fs.writeFileSync(path.join(dir, "linker-account.json"), JSON.stringify(signedInAccount()));
@@ -35,6 +38,12 @@ if (!process.env.TEST_WORKER_INDEX) {
   // A teammate's project folder to add through the folder picker.
   fs.mkdirSync(path.join(dir, "team", "Promo"), { recursive: true });
   fs.writeFileSync(path.join(dir, "team", "Promo", "linker-edit.json"), JSON.stringify({ version: 1, name: "Promo", resolve: null }));
+  // A project on the fake Google's Drive that this computer mirrors, with nothing downloaded yet.
+  const reel = path.join(dir, "team", "Launch reel");
+  fs.mkdirSync(path.join(reel, ".linker-edit"), { recursive: true });
+  const drive = { folderId: E2E_DRIVE_PROJECT.folderId, accountId: FAKE_GOOGLE_USER.permissionId };
+  fs.writeFileSync(path.join(reel, "linker-edit.json"), JSON.stringify({ version: 1, name: "Launch reel", resolve: null, drive }));
+  fs.writeFileSync(path.join(reel, ".linker-edit", "local.json"), JSON.stringify({ mirror: { state: "mirrored" } }));
   // A music folder for the library, with one second of a quiet tone.
   fs.mkdirSync(path.join(dir, "music"), { recursive: true });
   fs.writeFileSync(path.join(dir, "music", "Tone.wav"), toneWav());
@@ -69,6 +78,7 @@ export default defineConfig({
   use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: [
     { command: `node e2e/fake-linker.ts ${FAKE_LINKER_PORT}`, url: `http://127.0.0.1:${FAKE_LINKER_PORT}/health`, reuseExistingServer: false },
+    { command: `node e2e/fake-google.ts ${FAKE_GOOGLE_PORT}`, url: `http://127.0.0.1:${FAKE_GOOGLE_PORT}/health`, reuseExistingServer: false },
     {
       command: "npm run build && node server/index.ts",
       url: `http://127.0.0.1:${port}`,
@@ -79,6 +89,8 @@ export default defineConfig({
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
         // A stand-in for GIMP, which logs each call here.
         LINKER_EDIT_FAKE_GIMP: path.join(dir, "fake-gimp.jsonl"),
+        LINKER_EDIT_GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT.id,
+        LINKER_EDIT_GOOGLE_CLIENT_SECRET: FAKE_GOOGLE_CLIENT.secret,
       },
     },
   ],
