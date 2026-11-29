@@ -1,15 +1,20 @@
 <script lang="ts">
-  // A graphic project's panel: the agent's latest render of its newest graphic, and Open in GIMP to finish it by hand. In
-  // a project that changes a template itself, also the template's earlier versions, to put one back.
+  // A graphic or graphic design project's panel: the agent's latest render of its newest graphic, and Open in GIMP or
+  // Figma to finish it by hand. In a project that changes a template itself, also the template's earlier versions, to put
+  // one back.
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Image from "@lucide/svelte/icons/image";
   import X from "@lucide/svelte/icons/x";
-  import type { GimpStatus, GraphicView } from "#shared/protocol.ts";
+  import { figmaFileUrl } from "#shared/figma.ts";
+  import type { WorksIn } from "#shared/project-kind.ts";
+  import type { FigmaLink, GimpStatus, GraphicView } from "#shared/protocol.ts";
   import GimpOutdatedNote from "#lib/components/GimpOutdatedNote.svelte";
   import { useHost } from "#lib/hostContext.ts";
 
   let {
     graphic,
+    worksIn,
+    figmaFile,
     gimp,
     computer,
     onOpen,
@@ -18,6 +23,9 @@
   }: {
     /** Undefined while it loads. */
     graphic: GraphicView | null | undefined;
+    worksIn: WorksIn;
+    /** A graphic design project's Figma file; null until it has one. */
+    figmaFile: FigmaLink | null;
     gimp: GimpStatus | undefined;
     /** Where GIMP opens: the server's computer. */
     computer: string;
@@ -55,10 +63,18 @@
     {#if graphic === undefined}
       <p class="py-6 text-center text-xs text-muted-foreground">Loading the graphic…</p>
     {:else if graphic === null}
-      <p class="py-6 text-center text-xs text-muted-foreground">No graphic yet. The agent makes one in graphics/ when you ask for it.</p>
+      <p class="py-6 text-center text-xs text-muted-foreground">
+        {worksIn === "figma"
+          ? "No render yet. Each graphic the agent renders in the Figma file shows here."
+          : "No graphic yet. The agent makes one in graphics/ when you ask for it."}
+      </p>
     {:else}
       <div class="flex items-baseline gap-2">
-        <p class="min-w-0 flex-1 truncate font-mono text-xs" title={graphic.template?.file ?? `graphics/${graphic.name}.xcf`}>{graphic.name}.xcf</p>
+        {#if worksIn === "figma"}
+          <p class="min-w-0 flex-1 truncate text-xs" title="renders/{graphic.name}.png">{graphic.name}</p>
+        {:else}
+          <p class="min-w-0 flex-1 truncate font-mono text-xs" title={graphic.template?.file ?? `graphics/${graphic.name}.xcf`}>{graphic.name}.xcf</p>
+        {/if}
         {#if graphic.render}
           <p class="shrink-0 text-2xs text-muted-foreground">Rendered {time.format(new Date(graphic.render.renderedAt))}</p>
         {/if}
@@ -98,6 +114,30 @@
       {#if graphic.outdatedInGimp}
         <GimpOutdatedNote />
       {/if}
+    {/if}
+    {#if worksIn === "figma"}
+      <div class="flex items-center gap-3">
+        {#if figmaFile?.key}
+          <a
+            class="flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs transition-colors hover:bg-accent"
+            href={figmaFileUrl(figmaFile.key)}
+            target="_blank"
+            rel="noreferrer"
+            title="Opens {figmaFile.name} in Figma"
+          >
+            <ExternalLink class="size-3.5" />
+            Open in Figma
+          </a>
+          <p class="text-2xs text-muted-foreground">Every change the agent makes is in the file, and undoes there.</p>
+        {:else if figmaFile}
+          <p class="text-2xs text-muted-foreground">Works in {figmaFile.name}. Open it in Figma desktop to finish it by hand: every change the agent makes is in it.</p>
+        {:else}
+          <p class="text-2xs text-muted-foreground">
+            No Figma file yet. Open the file for this project in Figma desktop on {computer}, and run Plugins › Development › Linker-Edit in it.
+          </p>
+        {/if}
+      </div>
+    {:else if graphic}
       <div class="flex items-center gap-3">
         <button
           type="button"

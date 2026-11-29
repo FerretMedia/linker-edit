@@ -73,3 +73,35 @@ test("a pinned thread is settled out of the inbox, found again, and the project 
   await expect(sidebar.getByTestId("sidebar-project-folder").filter({ hasText: "Sidebar" })).toBeVisible();
   await expect(sidebar.getByTestId("sidebar-row-folder").filter({ hasText: "Trailer for the launch" })).toBeVisible();
 });
+
+test("the sidebar is resized by dragging its edge, and keeps its width after a reload", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const sidebar = page.getByTestId("sidebar");
+  const rail = page.getByRole("separator", { name: "Resize sidebar" });
+  await expect(sidebar).toHaveCSS("width", "256px");
+
+  const box = (await rail.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + 300;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.move(x + 100, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(sidebar).toHaveCSS("width", "356px");
+
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "356px");
+
+  // A narrow window shows it narrower, leaving the chat 640px, and a click on the edge there forgets nothing.
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(sidebar).toHaveCSS("width", "208px");
+  await rail.click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(sidebar).toHaveCSS("width", "356px");
+
+  // A double-click goes back to 256px.
+  await rail.dblclick();
+  await expect(sidebar).toHaveCSS("width", "256px");
+});

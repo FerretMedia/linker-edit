@@ -52,6 +52,8 @@ interface UserConfig {
   linkerAuthServer?: string;
   /** Linker's dashboard and API, for testing against staging. */
   linkerAppUrl?: string;
+  /** Linker's MCP server, which the agents reach through Linker-Edit, for testing against staging. */
+  linkerMcpUrl?: string;
   /** An OAuth client id for signing in with Linker, instead of Linker-Edit's own (LINKER_CLIENT_ID). */
   linkerClientId?: string;
   /** Your own cloudflared for Linker Connect, instead of one on PATH or the one Linker-Edit downloads. */
@@ -87,7 +89,7 @@ export interface AppConfig {
   /** What's in each library folder, so a rescan only measures changed files. */
   libraryCacheDir: string;
   /** Signing in with a Linker account; file is where the sign-in is kept. */
-  linker: { authServer: string; appUrl: string; clientId?: string; file: string };
+  linker: { authServer: string; appUrl: string; mcpUrl: string; clientId?: string; file: string };
   /** Signing in to Google Drive; no client means this build can't. */
   google: { client: GoogleClient | null; file: string; url?: string };
   /** Linker Connect: this computer's link and tunnel token, the devices signed in through it, and cloudflared. */
@@ -149,6 +151,7 @@ export function loadConfig(
     linker: {
       authServer,
       appUrl: user.linkerAppUrl ?? "https://app.linker.cool",
+      mcpUrl: user.linkerMcpUrl ?? "https://mcp.linker.cool/mcp",
       ...(clientId ? { clientId } : {}),
       file: path.join(path.dirname(file), "linker-account.json"),
     },

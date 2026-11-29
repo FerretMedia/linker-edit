@@ -1,0 +1,56 @@
+<!doctype html>
+<!--
+  The plugin's hidden window. Only it may open a network connection, so it holds the WebSocket to Linker-Edit on this
+  computer and passes messages between it and code.js. The server fills in its port, its token and its version.
+-->
+<script>
+  const ADDRESS = "ws://localhost:" + __PORT__ + "/figma?token=" + __TOKEN__;
+  const VERSION = __VERSION__;
+  const LONGEST_WAIT = 10000;
+
+  let hello = null;
+  let socket = null;
+  let wait = 1000;
+  let reached = false;
+  let warned = false;
+
+  const notify = (text, error) => parent.postMessage({ pluginMessage: { notify: text, error } }, "*");
+
+  function connect() {
+    socket = new WebSocket(ADDRESS);
+    socket.onopen = () => {
+      wait = 1000;
+      reached = true;
+      warned = false;
+      socket.send(JSON.stringify({ hello: { ...hello, version: VERSION } }));
+      notify("Linker-Edit can work in this file now.");
+    };
+    socket.onmessage = (event) => parent.postMessage({ pluginMessage: JSON.parse(event.data) }, "*");
+    socket.onclose = (event) => {
+      // Another window of this file took over.
+      if (event.code === 4000) return notify("Linker-Edit works in this file through its other window now.");
+      if (!warned) {
+        warned = true;
+        notify(
+          reached
+            ? "Lost Linker-Edit. Trying again until it's back…"
+            : "Can't reach Linker-Edit on this computer. Is it running? If it is, import the plugin again from its Settings, Figma.",
+          !reached,
+        );
+      }
+      setTimeout(connect, wait);
+      wait = Math.min(wait * 2, LONGEST_WAIT);
+    };
+  }
+
+  onmessage = (event) => {
+    const message = event.data.pluginMessage;
+    if (!message) return;
+    if (message.hello) {
+      hello = message.hello;
+      connect();
+    } else if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(message));
+    }
+  };
+</script>
