@@ -281,6 +281,16 @@ describe("staying signed in", () => {
     expect(await linker.accessToken()).toBe("access-2");
   });
 
+  it("refreshes once for calls that need a token at the same time", async () => {
+    const fake = fakeLinker();
+    const linker = linkerWith(fake);
+    await signIn(linker, fake);
+    clock += 2 * 3600_000;
+    // Clerk may refuse a refresh token used twice, which would sign the person out.
+    expect(await Promise.all([linker.accessToken(), linker.accessToken()])).toEqual(["access-2", "access-2"]);
+    expect(fake.calls.filter((call) => new URLSearchParams(call.body).get("grant_type") === "refresh_token")).toHaveLength(1);
+  });
+
   it("signs out when Linker refuses the refresh", async () => {
     const fake = fakeLinker({ refresh: "invalid_grant" });
     const linker = linkerWith(fake);
