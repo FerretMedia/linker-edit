@@ -1,4 +1,4 @@
-import type { ProjectKind } from "./protocol.ts";
+import type { ComputerRole, ProjectKind } from "./protocol.ts";
 
 /** The panels beside a project's chat. */
 export type ProjectPanel = "preview" | "history" | "file" | "graphic";
@@ -24,13 +24,15 @@ interface KindRules {
    * works on: the Resolve project's timelines, or the graphics.
    */
   panels: readonly ProjectPanel[];
+  /** What a computer has to be for to show projects of this kind and work on them. */
+  role: ComputerRole;
 }
 
 /** What differs per kind of project. A new kind is a row here. */
 export const PROJECT_KINDS: Record<ProjectKind, KindRules> = {
-  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"] },
-  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [] },
-  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"] },
+  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"], role: "video" },
+  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [], role: "video" },
+  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"], role: "graphics" },
 };
 
 /**

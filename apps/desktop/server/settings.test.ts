@@ -14,11 +14,19 @@ describe("settings", () => {
     expect(fileSettings(file).load()).toEqual({ approvalMode: "ask" });
   });
 
-  it("keeps whether this computer has Resolve, next to the approval mode", () => {
+  it("keeps what this computer is for, next to the approval mode, and reads the old Resolve switch as roles", () => {
     const file = tempFile();
     fileSettings(file).save({ approvalMode: "ask" });
-    fileSettings(file).save({ resolveHere: false });
-    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", resolveHere: false });
+    fileSettings(file).save({ roles: ["manager"] });
+    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", roles: ["manager"] });
+
+    // "Resolve won't be on this computer" was a computer that drives others and still makes graphics; with Resolve, the default.
+    fs.writeFileSync(file, JSON.stringify({ approvalMode: "ask", resolveHere: false }));
+    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", roles: ["manager", "graphics"] });
+    fileSettings(file).save({ approvalMode: "auto" });
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ approvalMode: "auto", roles: ["manager", "graphics"] });
+    fs.writeFileSync(file, JSON.stringify({ resolveHere: true }));
+    expect(fileSettings(file).load()).toEqual({});
   });
 
   it("ignores a broken file and values it doesn't know", () => {
@@ -27,8 +35,12 @@ describe("settings", () => {
     fs.writeFileSync(file, "{ not json");
     expect(fileSettings(file, (error) => errors.push(error)).load()).toEqual({});
     expect(errors).toHaveLength(1);
-    fs.writeFileSync(file, JSON.stringify({ approvalMode: "yes", resolveHere: "no", autoSettleAfterDays: 0.5 }));
+    fs.writeFileSync(file, JSON.stringify({ approvalMode: "yes", roles: ["video", "colorist"], autoSettleAfterDays: 0.5 }));
     expect(fileSettings(file).load()).toEqual({});
+    fs.writeFileSync(file, JSON.stringify({ roles: [] }));
+    expect(fileSettings(file).load()).toEqual({});
+    fs.writeFileSync(file, JSON.stringify({ roles: ["video", "manager", "video"] }));
+    expect(fileSettings(file).load()).toEqual({ roles: ["manager", "video"] });
     fs.writeFileSync(file, JSON.stringify({ autoSettleAfterDays: null }));
     expect(fileSettings(file).load()).toEqual({ autoSettleAfterDays: null });
   });

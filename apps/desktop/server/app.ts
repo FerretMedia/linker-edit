@@ -6,6 +6,7 @@ import type { Readable } from "node:stream";
 import type {
   AppMeta,
   ApprovalMode,
+  ComputerRole,
   ComputerSetup,
   ChatItem,
   ClientMessage,
@@ -18,6 +19,7 @@ import type {
   LinkerConnect,
   LocalLink,
   PreviewState,
+  ProjectKind,
   ProjectSidebarChanges,
   ProjectSource,
   ProjectSummary,
@@ -50,16 +52,16 @@ import type { GoogleAuth } from "./drive/auth.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
-import { PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
+import { PROGRAM_NAME, PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenOptions, ResolveProjects } from "./resolveProjects.ts";
-import { isAutoSettleDays, type SettingsStore } from "./settings.ts";
+import { isAutoSettleDays, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
@@ -213,6 +215,8 @@ const NO_CONNECT: LinkerConnect = {
   devices: [],
 };
 const isLibraryMessage = (message: ClientMessage): message is LibraryClientMessage => message.type.startsWith("library_");
+/** The kind of project these messages make or open, besides any project they name. */
+const MAKES: Partial<Record<ClientMessage["type"], ProjectKind>> = { setup_collection: "setup", edit_template: "graphic", make_thumbnail: "graphic" };
 
 /** All app state lives here; clients get a snapshot of the thread they look at, and patches after. */
 export function createApp(options: AppOptions) {
@@ -221,7 +225,10 @@ export function createApp(options: AppOptions) {
   // A switch to supervised is kept, so a restart never quietly turns it back into full access.
   let approvalMode: ApprovalMode = options.settings?.load().approvalMode ?? "auto";
   let resolve: ResolveStatus = { state: "checking" };
-  let resolveHere = options.settings?.load().resolveHere ?? true;
+  // An edit computer, for video and graphics, until the user says otherwise.
+  let roles: ComputerRole[] = options.settings?.load().roles ?? ["graphics", "video"];
+  /** This computer's projects of a kind whose role is off are left out of the list and take no work. */
+  const shows = (kind: ProjectKind) => roles.includes(PROJECT_KINDS[kind].role);
   // T3 Code's auto-settle: on by default, after a week without activity.
   const savedAutoSettle = options.settings?.load().autoSettleAfterDays;
   let autoSettleAfterDays: number | null = savedAutoSettle === undefined ? AUTO_SETTLE_DAYS.default : savedAutoSettle;
@@ -668,22 +675,24 @@ export function createApp(options: AppOptions) {
 
   function summaries(): ProjectSummary[] {
     const open = openProject(resolve);
-    return [...projects.values()].map(({ saved }) => ({
-      id: saved.id,
-      name: projectName(saved),
-      kind: saved.kind,
-      dir: saved.dir,
-      link: saved.link,
-      local: saved.local,
-      open: !!(open && saved.link && isLinkedProject(saved.link, saved.local, open)),
-      icon: saved.icon,
-      pinned: saved.pinned,
-      archived: saved.archived,
-      threads: projectThreads(saved.id).map((thread) => thread.summary()),
-      setup: saved.kind === "setup",
-      autonomous: collections.autonomous(saved),
-      sync: options.driveSync?.status(saved.id),
-    }));
+    return [...projects.values()]
+      .filter(({ saved }) => shows(saved.kind))
+      .map(({ saved }) => ({
+        id: saved.id,
+        name: projectName(saved),
+        kind: saved.kind,
+        dir: saved.dir,
+        link: saved.link,
+        local: saved.local,
+        open: !!(open && saved.link && isLinkedProject(saved.link, saved.local, open)),
+        icon: saved.icon,
+        pinned: saved.pinned,
+        archived: saved.archived,
+        threads: projectThreads(saved.id).map((thread) => thread.summary()),
+        setup: saved.kind === "setup",
+        autonomous: collections.autonomous(saved),
+        sync: options.driveSync?.status(saved.id),
+      }));
   }
 
   function blockedFor(thread: Thread, projectId: string): AppMeta["blocked"] {
@@ -728,12 +737,13 @@ export function createApp(options: AppOptions) {
       computer: os.hostname(),
       linker: options.linker?.status() ?? { state: "signed_out", problem: null },
       googleDrive: options.google?.status() ?? { state: "not_set_up" },
-      collections: collections.summaries(),
+      // Templates are for graphics.
+      collections: roles.includes("graphics") ? collections.summaries() : collections.summaries().map(({ templates: _templates, ...rest }) => rest),
       skills: collections.sharedSkills(),
       ownSkills: collections.ownSkills(),
       ownSkillsSync: collections.ownSkillsSync(),
-      gimp: options.gimp?.status(),
-      templates: ownTemplates(),
+      gimp: roles.includes("graphics") ? options.gimp?.status() : undefined,
+      templates: roles.includes("graphics") ? ownTemplates() : undefined,
     } satisfies Partial<AppMeta>;
   }
 
@@ -751,7 +761,7 @@ export function createApp(options: AppOptions) {
       busy: entry?.thread.busy ?? false,
       approvals: entry?.thread.approvals() ?? [],
       resolve,
-      resolveHere,
+      roles,
       version: options.version,
       update,
       appUpdate: shared.appUpdate,
@@ -848,6 +858,7 @@ export function createApp(options: AppOptions) {
   options.connect?.onStatus(sendMeta);
   options.appUpdates?.onStatus(sendMeta);
   options.gimp?.onStatus(sendMeta);
+  if (roles.includes("graphics")) void options.gimp?.check();
 
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
@@ -872,9 +883,9 @@ export function createApp(options: AppOptions) {
   function defaultThread(preferProject?: string): string | null {
     const open = openProject(resolve);
     const owner = open ? ownerOf(open) : undefined;
-    const projectId = (preferProject && projects.has(preferProject) ? preferProject : undefined) ?? owner?.saved.id ?? projects.keys().next().value;
-    if (!projectId) return null;
-    return projectThreads(projectId).find((thread) => !thread.archived)?.id ?? newThread(projectId).id;
+    const project = [preferProject ? projects.get(preferProject) : undefined, owner, ...projects.values()].find((entry) => entry && shows(entry.saved.kind));
+    if (!project) return null;
+    return projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id;
   }
 
   function select(client: Client, threadId: string | null) {
@@ -1084,22 +1095,36 @@ export function createApp(options: AppOptions) {
 
   /**
    * Downloads the speech engine in the background, so nobody has to ask for it and an agent's first
-   * transcription doesn't wait on it. Not on a computer without Resolve: agents don't work there.
+   * transcription doesn't wait on it. Only on a computer for video: agents transcribe in Resolve.
    */
   function prepareTranscription() {
     const status = options.transcriber?.status();
-    if (!resolveHere || status?.state !== "idle" || status.ready !== false) return;
+    if (!roles.includes("video") || status?.state !== "idle" || status.ready !== false) return;
     options.transcriber?.setup().catch((error: unknown) => console.error(`Couldn't set up transcription: ${errorText(error)}`));
   }
 
-  function setResolveHere(value: boolean) {
-    if (value === resolveHere) return;
-    resolveHere = value;
-    options.settings?.save({ resolveHere });
-    if (resolveHere) prepareTranscription();
-    else options.transcriber?.cancelSetup();
+  function setRoles(next: ComputerRole[]) {
+    const was = roles;
+    roles = next;
+    options.settings?.save({ roles });
+    const turnedOn = (role: ComputerRole) => roles.includes(role) && !was.includes(role);
+    if (turnedOn("video")) {
+      prepareTranscription();
+      void refreshResolve();
+    } else if (!roles.includes("video")) options.transcriber?.cancelSetup();
+    if (turnedOn("graphics")) void options.gimp?.check();
+    // Those looking at a thread whose project is now left out, or at none, go to one that shows.
+    for (const [client, view] of clients) {
+      const entry = view.threadId ? threads.get(view.threadId) : undefined;
+      if (entry && shows(projects.get(entry.projectId)!.saved.kind)) continue;
+      clients.set(client, { threadId: defaultThread() });
+      sendSnapshot(client);
+    }
     sendMeta();
   }
+
+  /** Resolve is looked at by the clock and on focus only on a computer for video; a turn that needs it looks itself. */
+  const pollResolve = () => (roles.includes("video") ? refreshResolve() : Promise.resolve());
 
   let resolveCheck: Promise<void> | null = null;
   function refreshResolve(): Promise<void> {
@@ -1111,8 +1136,6 @@ export function createApp(options: AppOptions) {
         const seen = openProject(status);
         watch.see(seen ? { project: seen.name, projectId: seen.id, activity } : null);
         if (previous && seen && isLinkedProject(previous.link, previous.local, seen)) previous = null;
-        // Resolve turned up on a computer that was said to have none, so it's an edit computer after all.
-        if (!resolveHere && status.state !== "setup_needed") setResolveHere(true);
         // Learns the project's id once it is seen open, and follows renames made in Resolve.
         const open = openProject(status);
         const owner = open ? ownerOf(open) : undefined;
@@ -1319,6 +1342,8 @@ export function createApp(options: AppOptions) {
     if (source.kind === "graphic") return void addGraphic(client, source, collection);
     let state: ProjectState;
     if (source.kind === "folder") {
+      const kind = projectKindIn(expandHome(source.dir));
+      if (!shows(kind)) return toast(client, offHere(kind));
       try {
         const adopted = store.adopt(expandHome(source.dir));
         state = addProject(adopted.project, adopted.threads);
@@ -1831,8 +1856,23 @@ export function createApp(options: AppOptions) {
     if (refusal) toast(client, refusal);
   }
 
+  /** The kinds of project a message makes, opens or works on, as named by the project or thread it's about. */
+  function kindsIn(message: ClientMessage): ProjectKind[] {
+    const projectId = "projectId" in message ? message.projectId : "threadId" in message ? threads.get(message.threadId)?.projectId : undefined;
+    const named = typeof projectId === "string" ? projects.get(projectId)?.saved.kind : undefined;
+    // A folder's kind is in its linker-edit.json, read when it's added.
+    const added = message.type === "add_project" && message.source.kind !== "folder" ? (message.source.kind === "graphic" ? "graphic" : "video") : undefined;
+    return [named, added ?? MAKES[message.type]].filter((kind) => kind !== undefined);
+  }
+
+  const offHere = (kind: ProjectKind) =>
+    `Projects in ${PROGRAM_NAME[PROJECT_KINDS[kind].worksIn]} are off on ${os.hostname()}. Turn them on under This computer in Settings, General.`;
+
   function handleMessage(client: Client, message: ClientMessage) {
     if (isLibraryMessage(message)) return libraryMessage(client, message);
+    // Projects of a kind whose role is off aren't listed, and take nothing; a window still on one just doesn't move.
+    const off = kindsIn(message).find((kind) => !shows(kind));
+    if (off) return message.type === "select_thread" ? undefined : toast(client, offHere(off));
     const view = clients.get(client);
     const current = view?.threadId ? threads.get(view.threadId) : undefined;
     switch (message.type) {
@@ -1876,7 +1916,7 @@ export function createApp(options: AppOptions) {
         for (const { thread } of threads.values()) if (thread.approve(message.id, message.allow)) break;
         break;
       case "refresh_resolve":
-        void refreshResolve();
+        void pollResolve();
         break;
       case "load_history":
         if (current) void publishHistory(current.projectId, client);
@@ -1947,7 +1987,7 @@ export function createApp(options: AppOptions) {
         void restoreVersion(client, message.projectId, message.commit);
         break;
       case "refresh_gimp":
-        void options.gimp?.check();
+        if (roles.includes("graphics")) void options.gimp?.check();
         break;
       case "edit_template":
         if (typeof message.name === "string") editTemplate(client, message.collectionId ?? null, message.name);
@@ -2021,10 +2061,14 @@ export function createApp(options: AppOptions) {
       case "google_sign_out":
         void options.google?.signOut();
         break;
-      case "set_resolve_here":
-        if (typeof message.resolveHere === "boolean") setResolveHere(message.resolveHere);
+      case "set_roles": {
+        const next = parseRoles(message.roles);
+        if (next) setRoles(next);
+        else toast(client, "A computer is for something: keep at least one of Manager, Graphics editor and Video editor on.");
         break;
+      }
       case "transcription_setup":
+        if (!roles.includes("video")) break;
         options.transcriber?.setup().then(
           () => toast(client, "Transcription is set up.", "info"),
           (error: unknown) => toast(client, `Couldn't set up transcription: ${errorText(error)}`),
@@ -2124,7 +2168,7 @@ export function createApp(options: AppOptions) {
       };
     },
     handleMessage,
-    refreshResolve,
+    refreshResolve: pollResolve,
     prepareTranscription,
     /** Puts a project in a folder on Google Drive and keeps this computer's copy in sync with it, both ways. */
     mirrorOnDrive(projectId: string, drive: DriveLink) {

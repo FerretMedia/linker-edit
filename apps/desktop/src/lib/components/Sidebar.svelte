@@ -33,6 +33,7 @@
   import { releaseName } from "#shared/release-name.ts";
   import { untrack } from "svelte";
   import { scopedKey } from "#lib/machines.ts";
+  import { rolesOf, takesProjects } from "#lib/roles.ts";
   import type { SettingsSection } from "#lib/settings.ts";
   import {
     FOLDER_PREVIEW_COUNT,
@@ -537,7 +538,9 @@
 
   // The project open in the open machine's Resolve when none of its Linker-Edit projects has it yet.
   const unlinkedOpen = $derived(
-    app?.resolve.state === "connected" && app.resolve.project && !app.projects.some((project) => project.open) ? app.resolve.project : null,
+    app && rolesOf(app).includes("video") && app.resolve.state === "connected" && app.resolve.project && !app.projects.some((project) => project.open)
+      ? app.resolve.project
+      : null,
   );
 </script>
 
@@ -663,14 +666,16 @@
       {#if !loading}
         <div class="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
           <span>No projects yet</span>
-          <button
-            type="button"
-            onclick={onAddProject}
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-          >
-            <Plus class="-mx-0.5 size-3" />
-            Add project
-          </button>
+          {#if !app || takesProjects(rolesOf(app))}
+            <button
+              type="button"
+              onclick={onAddProject}
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+            >
+              <Plus class="-mx-0.5 size-3" />
+              Add project
+            </button>
+          {/if}
         </div>
       {/if}
     {:else}
