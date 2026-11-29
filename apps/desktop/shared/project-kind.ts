@@ -5,6 +5,9 @@ export type ProjectPanel = "preview" | "history" | "file" | "graphic";
 
 export type WorksIn = "resolve" | "gimp";
 
+/** The program by the name the UI and the edit history give it. */
+export const PROGRAM_NAME: Record<WorksIn, string> = { resolve: "Resolve", gimp: "GIMP" };
+
 interface KindRules {
   /**
    * It has a Resolve project of its own: linked to the one open on its first message, kept in an edit history, and

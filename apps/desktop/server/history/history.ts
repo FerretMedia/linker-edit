@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { PROGRAM_NAME } from "../../shared/project-kind.ts";
 import type { HistoryEntry, PlayableTimeline, Provider } from "../../shared/protocol.ts";
 import { isResolveWrite } from "../policy.ts";
 import { PROJECT_FILE } from "../projects/store.ts";
@@ -84,7 +85,7 @@ export async function readResolveSnapshot(connection: ResolveConnection, scope?:
   return { ...snapshot, timelines };
 }
 
-function git(cwd: string, args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
+export function git(cwd: string, args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", args, { cwd, windowsHide: true });
     let stdout = "";
@@ -99,7 +100,7 @@ function git(cwd: string, args: string[], input?: string): Promise<{ code: numbe
   });
 }
 
-async function gitOk(cwd: string, args: string[], input?: string): Promise<string> {
+export async function gitOk(cwd: string, args: string[], input?: string): Promise<string> {
   const result = await git(cwd, args, input);
   if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   return result.stdout;
@@ -127,26 +128,30 @@ ${context}
 ${text}`;
 }
 
-function subjectOf(prompt: string): string {
+export function subjectOf(prompt: string): string {
   const line = prompt.replace(/\s+/g, " ").trim();
   return line.length > 72 ? `${line.slice(0, 71)}…` : line;
 }
 
 const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join("\n");
 
-export function commitMessage(changes: string[], turn?: AgentTurn): string {
+/** A save's message: the turn's prompt, the agent's calls in the program and the changes; without a turn, the user's own. */
+export function commitMessage(changes: string[], turn?: AgentTurn, program = PROGRAM_NAME.resolve): string {
   const changeBlock = `Changes:\n${changes.length ? bullets(changes) : "- timeline details only"}`;
-  if (!turn) return `Changes made in Resolve\n\n${changeBlock}\n`;
+  if (!turn) return `Changes made in ${program}\n\n${changeBlock}\n`;
   const summary = turn.summary.length > 1500 ? `${turn.summary.slice(0, 1500)}…` : turn.summary;
   return [
     subjectOf(turn.prompt) || "Agent changes",
     `Prompt: ${turn.prompt}`,
-    `Resolve actions:\n${turn.actions.length ? bullets(turn.actions) : "- none"}`,
+    `${program} actions:\n${turn.actions.length ? bullets(turn.actions) : "- none"}`,
     changeBlock,
     ...(summary ? [`Agent summary:\n${summary}`] : []),
     ...(turn.thread ? [`Thread: ${turn.thread}`] : []),
   ].join("\n\n") + "\n";
 }
+
+/** The heading of the agent's calls in a commit message, in a history of any program. */
+const ACTIONS = `(?:${Object.values(PROGRAM_NAME).join("|")}) actions`;
 
 /** A bulleted section of a commit message written by commitMessage, without its "- none" placeholder. */
 function section(body: string, title: string): string[] {
@@ -159,7 +164,7 @@ function section(body: string, title: string): string[] {
 
 function parseEntry([commit = "", date = "", author = "", email = "", body = ""]: string[]): HistoryEntry {
   const agent = (Object.keys(AGENT_NAMES) as Provider[]).find((provider) => email === `${provider}@linker-edit.local`) ?? null;
-  const prompt = /^Prompt: ([\s\S]*?)\n\nResolve actions:/m.exec(body)?.[1] ?? null;
+  const prompt = new RegExp(`^Prompt: ([\\s\\S]*?)\\n\\n${ACTIONS}:`, "m").exec(body)?.[1] ?? null;
   const thread = /\n\nThread: (\S+)\s*$/.exec(body)?.[1] ?? null;
   return {
     commit,
@@ -168,10 +173,89 @@ function parseEntry([commit = "", date = "", author = "", email = "", body = ""]
     agent,
     subject: body.split("\n")[0] ?? "",
     prompt,
-    actions: section(body, "Resolve actions"),
+    actions: section(body, ACTIONS),
     changes: section(body, "Changes"),
     thread,
     timelines: [],
+  };
+}
+
+/** The newest saves that changed pathspec, each with the paths it changed there. */
+export async function readLog(dir: string, pathspec: string[], limit: number): Promise<{ hash: string; paths: string[]; entry: HistoryEntry }[]> {
+  const result = await git(dir, [
+    ...["-c", "core.quotePath=false", "log", "-n", String(limit), "--raw", "--no-renames"],
+    ...["--format=%x1e%H%x1f%h%x1f%aI%x1f%an%x1f%ae%x1f%B%x1f", "--", ...pathspec],
+  ]);
+  if (result.code !== 0) return [];
+  return result.stdout
+    .split("\x1e")
+    .filter((entry) => entry.trim())
+    .map((entry) => {
+      const [hash = "", ...fields] = entry.split("\x1f");
+      const raw = fields.pop() ?? "";
+      // --raw lines end in a tab and the path.
+      const paths = raw.split("\n").flatMap((line) => line.split("\t")[1] ?? []);
+      return { hash, paths, entry: parseEntry(fields) };
+    });
+}
+
+/** The last few saves as lines, for an agent starting a new chat. */
+export function historyContext(entries: HistoryEntry[]): string {
+  return entries
+    .map(({ commit, date, author, subject, changes }) => {
+      // %aI is local time with an offset, so its first 16 characters read as the user's clock.
+      const when = date.slice(0, 16).replace("T", " ");
+      const details = changes.length ? `\n${bullets(changes).replace(/^/gm, "  ")}` : "";
+      return `${commit} ${when} ${author}: ${subject}${details}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The Git repository in a project's folder, which its edit history lives in. What goes through serial runs one call
+ * at a time, so a turn's "before" save always lands before its "after" save and no two calls race for Git's index.
+ */
+export function projectRepo(dir: string) {
+  let identity: Promise<string[]> | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** Makes the folder a repository on first use; the identity to commit as when Git has none. */
+  function prepare(): Promise<string[]> {
+    identity ??= (async () => {
+      fs.mkdirSync(dir, { recursive: true });
+      if ((await git(dir, ["rev-parse", "--is-inside-work-tree"])).code !== 0) await gitOk(dir, ["init", "-q"]);
+      const name = (await git(dir, ["config", "user.name"])).stdout.trim();
+      if (name) return [];
+      const user = os.userInfo().username || "Linker-Edit user";
+      return ["-c", `user.name=${user}`, "-c", `user.email=${user}@linker-edit.local`];
+    })();
+    return identity;
+  }
+
+  /** Commits the paths given as they are, as the agent when given one; its short hash. */
+  async function commit(paths: string[], message: string, provider?: Provider): Promise<string> {
+    const fallbackIdentity = await prepare();
+    const author = provider ? [`--author=${AGENT_NAMES[provider]} <${provider}@linker-edit.local>`] : [];
+    await gitOk(dir, [...fallbackIdentity, "--literal-pathspecs", "commit", "-q", "--no-verify", ...author, "-F", "-", "--", ...paths], message);
+    return (await gitOk(dir, ["rev-parse", "--short", "HEAD"])).trim();
+  }
+
+  return {
+    prepare,
+    commit,
+    /** Commits one file of the project's folder when it changed; as the agent when given. */
+    async commitFile(file: string, message: string, provider?: Provider) {
+      await prepare();
+      if (!fs.existsSync(path.join(dir, file))) return;
+      await gitOk(dir, ["add", "--", file]);
+      if ((await git(dir, ["diff", "--cached", "--quiet", "--", file])).code === 0) return;
+      await commit([file], `${message}\n`, provider);
+    },
+    serial<T>(run: () => Promise<T>): Promise<T> {
+      const result = queue.then(run);
+      queue = result.catch(() => {});
+      return result;
+    },
   };
 }
 
@@ -336,29 +420,15 @@ export function createHistory(options: {
   checkProject?: ProjectCheck;
 }): History {
   const { dir } = options;
-  let identity: Promise<string[]> | null = null;
+  const repo = projectRepo(dir);
   // Media seen in live snapshots, so the quick preview finds media no save has recorded yet.
   const snapshotMedia = new Map<string, MediaEntry>();
   // The media lists of the saved projects, read once and again after each save: every thumbnail asks.
   let savedMedia: Map<string, MediaEntry> | null = null;
   const knownMedia = () => (savedMedia ??= readMedia(dir));
-  // Saves run one at a time, so a turn's "before" save always lands before its "after" save.
-  let queue: Promise<unknown> = Promise.resolve();
-
-  function prepare(): Promise<string[]> {
-    identity ??= (async () => {
-      fs.mkdirSync(dir, { recursive: true });
-      if ((await git(dir, ["rev-parse", "--is-inside-work-tree"])).code !== 0) await gitOk(dir, ["init", "-q"]);
-      const name = (await git(dir, ["config", "user.name"])).stdout.trim();
-      if (name) return [];
-      const user = os.userInfo().username || "Linker-Edit user";
-      return ["-c", `user.name=${user}`, "-c", `user.email=${user}@linker-edit.local`];
-    })();
-    return identity;
-  }
 
   async function save(turn?: AgentTurn): Promise<Saved | null> {
-    const fallbackIdentity = await prepare();
+    await repo.prepare();
     const snapshot = await options.readSnapshot();
     const refusal = options.checkProject?.({ name: snapshot.project, id: snapshot.project_id ?? null });
     if (refusal) throw new Error(refusal);
@@ -381,19 +451,12 @@ export function createHistory(options: {
       ...describeChanges(before, after),
     ];
     if (changes.length === 0 && notedId) changes.push("Noted the Resolve project's id, so renaming it in Resolve keeps this history");
-    const author = turn ? [`--author=${AGENT_NAMES[turn.provider]} <${turn.provider}@linker-edit.local>`] : [];
-    await gitOk(
-      dir,
-      [...fallbackIdentity, "commit", "-q", "--no-verify", ...author, "-F", "-", "--", ...pathspec],
-      commitMessage(changes, turn),
-    );
-    const commit = (await gitOk(dir, ["rev-parse", "--short", "HEAD"])).trim();
-    return { commit, changes };
+    return { commit: await repo.commit(pathspec, commitMessage(changes, turn), turn?.provider), changes };
   }
 
   /** A timeline as Resolve has it now (current one without an id), or as it was in a save. */
   async function timeline(id: string | null, commit: string | null): Promise<PlayableTimeline | null> {
-    await prepare();
+    await repo.prepare();
     if (!commit) {
       const snapshot = await options.readSnapshot({ only: id });
       for (const entry of mediaEntries(snapshot)) snapshotMedia.set(entry.id, entry);
@@ -409,28 +472,17 @@ export function createHistory(options: {
   }
 
   async function log(limit = 50): Promise<HistoryEntry[]> {
-    await prepare();
-    const result = await git(dir, [
-      ...["-c", "core.quotePath=false", "log", "-n", String(limit), "--raw", "--no-renames"],
-      ...["--format=%x1e%H%x1f%h%x1f%aI%x1f%an%x1f%ae%x1f%B%x1f", "--", HISTORY_ROOT],
-    ]);
-    if (result.code !== 0) return [];
-    const commits = result.stdout
-      .split("\x1e")
-      .filter((entry) => entry.trim())
-      .map((entry) => {
-        const [hash = "", ...fields] = entry.split("\x1f");
-        const raw = fields.pop() ?? "";
-        // --raw lines end in a tab and the path; a timeline's files sit at resolve/<project>/<timeline>/<file>.
-        const folders = new Set(
-          raw
-            .split("\n")
-            .map((line) => line.split("\t")[1]?.split("/") ?? [])
-            .filter((parts) => parts.length === 4)
-            .map((parts) => parts.slice(0, 3).join("/")),
-        );
-        return { hash, folders: [...folders], entry: parseEntry(fields) };
-      });
+    await repo.prepare();
+    const commits = (await readLog(dir, [HISTORY_ROOT], limit)).map(({ hash, paths, entry }) => {
+      // A timeline's files sit at resolve/<project>/<timeline>/<file>.
+      const folders = new Set(
+        paths
+          .map((file) => file.split("/"))
+          .filter((parts) => parts.length === 4)
+          .map((parts) => parts.slice(0, 3).join("/")),
+      );
+      return { hash, folders: [...folders], entry };
+    });
 
     // Each touched timeline before and after its commit, read in one git process.
     const names = commits.flatMap(({ hash, folders }) =>
@@ -454,29 +506,6 @@ export function createHistory(options: {
     });
   }
 
-  async function recentContext(): Promise<string> {
-    return (await log(5))
-      .map(({ commit, date, author, subject, changes }) => {
-        // %aI is local time with an offset, so its first 16 characters read as the user's clock.
-        const when = date.slice(0, 16).replace("T", " ");
-        const details = changes.length ? `\n${bullets(changes).replace(/^/gm, "  ")}` : "";
-        return `${commit} ${when} ${author}: ${subject}${details}`;
-      })
-      .join("\n");
-  }
-
-  /** Commits one file of the project's folder when it changed; as the agent when given. */
-  async function commitFile(file: string, message: string, provider?: Provider) {
-    const fallbackIdentity = await prepare();
-    if (!fs.existsSync(path.join(dir, file))) return;
-    await gitOk(dir, ["add", "--", file]);
-    if ((await git(dir, ["diff", "--cached", "--quiet", "--", file])).code === 0) return;
-    const author = provider ? [`--author=${AGENT_NAMES[provider]} <${provider}@linker-edit.local>`] : [];
-    await gitOk(dir, [...fallbackIdentity, "commit", "-q", "--no-verify", ...author, "-F", "-", "--", file], `${message}\n`);
-  }
-
-  const commitProjectFile = (message: string) => commitFile(PROJECT_FILE, message);
-
   /**
    * A save of Resolve, then the project's own file when it changed. Also when the save fails, so the file
    * isn't lost with it. Without a turn it may be the user's edit, or an agent's from a turn that left Resolve alone.
@@ -485,38 +514,18 @@ export function createHistory(options: {
     try {
       return await save(turn);
     } finally {
-      await commitFile(SCRIPT_FILE, `Update ${SCRIPT_FILE}`).catch((error: unknown) => console.error(`Couldn't save ${SCRIPT_FILE} to the edit history`, error));
+      await repo.commitFile(SCRIPT_FILE, `Update ${SCRIPT_FILE}`).catch((error: unknown) => console.error(`Couldn't save ${SCRIPT_FILE} to the edit history`, error));
       const message = turn ? `Update ${PROJECT_NOTES_FILE}: ${subjectOf(turn.prompt)}` : `Update ${PROJECT_NOTES_FILE}`;
-      await commitFile(PROJECT_NOTES_FILE, message, turn?.provider).catch((error: unknown) => console.error(`Couldn't save ${PROJECT_NOTES_FILE} to the edit history`, error));
+      await repo.commitFile(PROJECT_NOTES_FILE, message, turn?.provider).catch((error: unknown) => console.error(`Couldn't save ${PROJECT_NOTES_FILE} to the edit history`, error));
     }
   }
 
   return {
-    commitProjectFile(message) {
-      const result = queue.then(() => commitProjectFile(message));
-      queue = result.catch(() => {});
-      return result;
-    },
-    record(turn) {
-      const result = queue.then(() => saveWithNotes(turn));
-      queue = result.catch(() => {});
-      return result;
-    },
-    recentContext: () => {
-      const result = queue.then(recentContext);
-      queue = result.catch(() => {});
-      return result;
-    },
-    log: (limit) => {
-      const result = queue.then(() => log(limit));
-      queue = result.catch(() => {});
-      return result;
-    },
-    timeline: (id, commit) => {
-      const result = queue.then(() => timeline(id, commit));
-      queue = result.catch(() => {});
-      return result;
-    },
+    commitProjectFile: (message) => repo.serial(() => repo.commitFile(PROJECT_FILE, message)),
+    record: (turn) => repo.serial(() => saveWithNotes(turn)),
+    recentContext: () => repo.serial(async () => historyContext(await log(5))),
+    log: (limit) => repo.serial(() => log(limit)),
+    timeline: (id, commit) => repo.serial(() => timeline(id, commit)),
     mediaFile(id) {
       const file = (snapshotMedia.get(id) ?? knownMedia().get(id))?.path;
       const type = mediaType(file);
