@@ -54,14 +54,56 @@ function readText(file: string): string | null {
 }
 
 /** A top-level field of front matter: its line, and the indented lines below it, as YAML allows. */
-export const frontMatterField = (key: "name" | "description") => new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n[ \\t]+.*)*)`, "m");
+export const frontMatterField = (key: "name" | "description" | "metadata") => new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n[ \\t]+.*)*)`, "m");
 
-/** A field of a skill's front matter as one line of plain text; "" when it has none. */
-export function frontMatterValue(text: string, key: "name" | "description"): string {
-  const found = frontMatterField(key).exec(FRONT_MATTER.exec(text)?.[1] ?? "")?.[1] ?? "";
+/** A YAML value as one line of plain text. */
+function plainText(found: string): string {
   const value = found.replace(/^[>|][+-]?(?=\s|$)/, "").replace(/\s+/g, " ").trim();
   const [, quote, inner] = /^(["'])(.*)\1$/.exec(value) ?? [];
   return quote === '"' ? inner!.replaceAll('\\"', '"') : quote ? inner!.replaceAll("''", "'") : value;
+}
+
+/** A field of a skill's front matter as one line of plain text; "" when it has none. */
+export function frontMatterValue(text: string, key: "name" | "description"): string {
+  return plainText(frontMatterField(key).exec(FRONT_MATTER.exec(text)?.[1] ?? "")?.[1] ?? "");
+}
+
+/** Where a skill imported from Git came from: the link to its folder there, and the commit it was taken from. */
+export interface SkillOrigin {
+  source: string;
+  commit: string;
+}
+
+// In metadata, where the Agent Skills format keeps fields of its own, so Claude Code and Codex still take the skill.
+const ORIGIN_KEYS = ["source", "source-commit"] as const;
+const ORIGIN_LINE = /^([ \t]+)(source|source-commit):[ \t]*(.*)$/;
+
+/** A skill's origin, from its front matter; null when it didn't come from Git. */
+export function skillOrigin(text: string): SkillOrigin | null {
+  const block = frontMatterField("metadata").exec(FRONT_MATTER.exec(text)?.[1] ?? "")?.[1] ?? "";
+  const found = new Map<string, string>();
+  for (const line of block.split(/\r?\n/)) {
+    const [, , key, value] = ORIGIN_LINE.exec(line) ?? [];
+    if (key) found.set(key, plainText(value!));
+  }
+  const source = found.get("source");
+  return source ? { source, commit: found.get("source-commit") ?? "" } : null;
+}
+
+/** SKILL.md with its origin in its front matter's metadata, the rest as it was. */
+export function withOrigin(text: string, origin: SkillOrigin): string {
+  const values = { source: origin.source, "source-commit": origin.commit };
+  const lines = (indent: string) => ORIGIN_KEYS.map((key) => `${indent}${key}: '${values[key].replaceAll("'", "''")}'`);
+  const found = FRONT_MATTER.exec(text);
+  if (!found) return `---\nmetadata:\n${lines("  ").join("\n")}\n---\n\n${text}`;
+  const fields = found[1]!;
+  const metadata = frontMatterField("metadata").exec(fields);
+  // metadata: {author: Mila}, on one line, is left as it is, and the skill as one not from Git.
+  if (metadata && !/^(\{\s*\})?\s*(\r?\n|$)/.test(metadata[1]!)) return text;
+  const kept = metadata ? metadata[1]!.split(/\r?\n/).slice(1).filter((line) => !ORIGIN_LINE.test(line)) : [];
+  const block = ["metadata:", ...kept, ...lines(/^[ \t]+/.exec(kept[0] ?? "")?.[0] ?? "  ")].join("\n");
+  const start = found.index + found[0].indexOf("\n") + 1;
+  return text.slice(0, start) + (metadata ? fields.replace(metadata[0], () => block) : `${fields}\n${block}`) + text.slice(start + fields.length);
 }
 
 const description = (text: string) => frontMatterValue(text, "description").slice(0, MAX_DESCRIPTION);
@@ -91,7 +133,10 @@ export function listSkills(roots: SkillRoot[]): Skill[] {
 
 /** The skills in one folder, as the app lists them. */
 export function savedSkills(dir: string): SavedSkill[] {
-  return listSkills([{ label: "", dir }]).map(({ name, description: about, sources }) => ({ name, description: about, file: sources[0]!.file }));
+  return listSkills([{ label: "", dir }]).map(({ name, description: about, sources }) => {
+    const source = skillOrigin(readText(sources[0]!.file) ?? "")?.source;
+    return { name, description: about, file: sources[0]!.file, ...(source ? { source } : {}) };
+  });
 }
 
 // A skill being written, or one being replaced, while an import runs. Hidden, so never listed as a skill.

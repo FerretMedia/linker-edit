@@ -16,6 +16,8 @@ export interface ImportedSkill {
   name: string;
   /** "" for one that only adds to a skill of its name above it. */
   description: string;
+  /** The folder of its SKILL.md in what was dropped, such as "my-skills/color"; "" for a file dropped by itself. */
+  folder: string;
   /** Its files by their path in its folder, "/" between folders. Its SKILL.md has its name and description written in. */
   files: Map<string, string>;
 }
@@ -63,8 +65,14 @@ function withFrontMatter(text: string, name: string, added: string | null): stri
  * The skills in dropped files. Zips and .skill files are unpacked first, into a folder named after them. Each
  * SKILL.md makes its folder a skill, with the files under it that aren't another skill's; a Markdown file in no skill
  * is a skill by itself. `above` are the skills a skill of the same name adds to, so it needs no description.
+ *
+ * The files of a Git repo (`repo`) hold its docs and code too: only folders with a SKILL.md count, nothing is
+ * unpacked, and what is in no skill is left out without a word.
  */
-export function parseSkillImport(dropped: DroppedFile[], above: ReadonlySet<string> = new Set()): { skills: ImportedSkill[]; skipped: SkippedFile[] } {
+export function parseSkillImport(
+  dropped: DroppedFile[],
+  { above = new Set(), repo = false }: { above?: ReadonlySet<string>; repo?: boolean } = {},
+): { skills: ImportedSkill[]; skipped: SkippedFile[] } {
   const skipped: SkippedFile[] = [];
   const skip = (path: string, reason: string) => {
     if (!skipped.some((entry) => entry.path === path)) skipped.push({ path, reason });
@@ -78,7 +86,7 @@ export function parseSkillImport(dropped: DroppedFile[], above: ReadonlySet<stri
     if (!parts.length || parts.some((part) => part === ".." || part.includes(":"))) return skip(raw, "Its path points outside what was dropped.");
     const hidden = hiddenPart(path);
     if (hidden) return skip(hidden, "It's hidden.");
-    if (!inZip && ARCHIVE.test(path)) {
+    if (!inZip && !repo && ARCHIVE.test(path)) {
       try {
         const zip = unzip(bytes, { entries: LIMITS.zipEntries - zipped.entries, bytes: LIMITS.unpackedBytes - zipped.bytes });
         zipped.entries += zip.files.length + zip.skipped.length;
@@ -113,22 +121,23 @@ export function parseSkillImport(dropped: DroppedFile[], above: ReadonlySet<stri
   }
   const deepestFirst = [...roots.keys()].sort((a, b) => b.length - a.length);
   // fallback is the name it gets when its front matter gives none: its folder's, or a loose file's own.
-  const candidates: { path: string; fallback: string; files: Map<string, string> }[] = [];
+  const candidates: { path: string; folder: string; fallback: string; files: Map<string, string> }[] = [];
   for (const [path, text] of texts) {
     const folder = deepestFirst.find((root) => path.startsWith(root));
     const stem = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
     if (folder !== undefined) roots.get(folder)!.set(path.slice(folder.length), text);
+    else if (repo) continue;
     else if (!/\.md$/i.test(path)) skip(path, "It isn't in a skill: there's no SKILL.md in its folder or above it.");
     else if (NOT_SKILLS.has(stem.toLowerCase())) skip(path, `A ${stem} isn't a skill.`);
-    else candidates.push({ path, fallback: stem, files: new Map([[SKILL_FILE, text]]) });
+    else candidates.push({ path, folder: "", fallback: stem, files: new Map([[SKILL_FILE, text]]) });
   }
   for (const [folder, files] of roots) {
     const path = folder ? folder.slice(0, -1) : SKILL_FILE;
-    candidates.push({ path, fallback: folder ? path.slice(path.lastIndexOf("/") + 1) : "", files });
+    candidates.push({ path, folder: folder.slice(0, -1), fallback: folder ? path.slice(path.lastIndexOf("/") + 1) : "", files });
   }
 
   const skills: ImportedSkill[] = [];
-  for (const { path, fallback, files } of candidates.sort((a, b) => a.path.localeCompare(b.path))) {
+  for (const { path, folder, fallback, files } of candidates.sort((a, b) => a.path.localeCompare(b.path))) {
     const text = files.get(SKILL_FILE)!;
     const name = skillName(frontMatterValue(text, "name")) || skillName(fallback);
     if (!name) {
@@ -154,7 +163,9 @@ export function parseSkillImport(dropped: DroppedFile[], above: ReadonlySet<stri
       continue;
     }
     files.set(SKILL_FILE, withFrontMatter(text, name, written ? null : description || null));
-    skills.push({ name, description, files });
+    skills.push({ name, description, folder, files });
   }
-  return { skills, skipped };
+  // A repo's README or .github isn't something the user meant to import.
+  const inSkill = (path: string) => [...roots.keys()].some((root) => `${path}/`.startsWith(root));
+  return { skills, skipped: repo ? skipped.filter((entry) => inSkill(entry.path)) : skipped };
 }

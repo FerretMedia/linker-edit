@@ -690,6 +690,7 @@ export function createApp(options: AppOptions) {
       context: entry?.thread.context ?? null,
       blocked: entry ? blockedFor(entry.thread, entry.projectId) : null,
       createsProjects: true,
+      skillsFromGit: true,
       opening,
       applying,
       reopen: previous && entry && project?.saved.link && !entry.thread.busy && isOpen(project) ? previous.link.name : null,
@@ -1583,6 +1584,15 @@ export function createApp(options: AppOptions) {
       case "import_skills":
         send(client, { type: "skills_imported", requestId: message.requestId, result: collections.importSkills(message.id ?? null, message.files) });
         break;
+      case "import_skills_from_git":
+      case "update_skills_from_git": {
+        const { requestId } = message;
+        const id = message.id ?? null;
+        void (message.type === "import_skills_from_git" ? collections.importSkillsFromGit(id, message.url) : collections.updateSkillsFromGit(id)).then((result) =>
+          send(client, { type: "skills_imported", requestId, result }),
+        );
+        break;
+      }
       case "refresh_remote_access":
         void options.remote?.refresh();
         break;

@@ -582,6 +582,8 @@ export interface AppMeta {
   skills?: { name: string; description: string }[];
   /** Your own skills, which every project gets too, in ~/LinkerEdit/skills. Missing from older servers. */
   ownSkills?: SavedSkill[];
+  /** Skills can be imported and updated from Git. Missing from older servers. */
+  skillsFromGit?: boolean;
 }
 
 export interface AppState extends AppMeta {
@@ -906,6 +908,8 @@ export interface SavedSkill {
   description: string;
   /** Its SKILL.md. */
   file: string;
+  /** The link to its folder in the Git repo it was imported from; missing for one that wasn't. */
+  source?: string;
 }
 
 /** A file or skill an import left out, and why. */
@@ -919,6 +923,10 @@ export interface SkillImportResult {
   imported: string[];
   replaced: string[];
   skipped: SkippedFile[];
+  /** The repos an import or update from Git took them from, as "owner/repo". */
+  from?: string[];
+  /** An update's skills that are as they are in Git already. */
+  current?: string[];
 }
 
 /** A rule the agent learned from the user's feedback, kept with the words it came from so a wrong one is easy to spot. */
@@ -955,6 +963,10 @@ export type CollectionMessage =
    * its name whole. The answer is a skills_imported with the same requestId.
    */
   | { type: "import_skills"; requestId: number; id: string | null; files: { path: string; base64: string }[] }
+  /** The skills in a Git repo, or in the folder of it a link points at; id and the answer as in import_skills. */
+  | { type: "import_skills_from_git"; requestId: number; id: string | null; url: string }
+  /** Takes what changed in Git into the skills imported from it, each repo and branch fetched once; as above. */
+  | { type: "update_skills_from_git"; requestId: number; id: string | null }
   /** Deletes the skill's folder; id as in import_skills. */
   | { type: "remove_skill"; id: string | null; name: string }
   /** Opens its setup thread, where the agent studies example videos and writes the brief; made on first use. */

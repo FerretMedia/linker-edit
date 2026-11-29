@@ -71,11 +71,19 @@ export async function readForImport(picked: PickedFile[]): Promise<{ files: { pa
   }
 }
 
-/** "Imported 3 skills, replaced 1, skipped 2." */
+/** Where skills to import come from: files dropped or picked, a link to a Git repo, or the repos of skills already imported from one. */
+export type SkillImport = { files: { path: string; base64: string }[] } | { git: string } | { update: true };
+
+/** "a/b", "a/b and c/d", "a/b, c/d and e/f". */
+export const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
+/** "Imported 3 skills, replaced 1, skipped 2.", "Imported 2 skills from o/r.", "Updated 2 skills from o/r, 1 already current." */
 export function importSummary(result: SkillImportResult): string {
-  const { imported, replaced, skipped } = result;
-  const parts = [`Imported ${imported.length || "no"} skill${imported.length === 1 ? "" : "s"}`];
-  if (replaced.length) parts.push(`replaced ${replaced.length}`);
+  const { imported, replaced, skipped, from, current } = result;
+  const skills = `${imported.length || "no"} skill${imported.length === 1 ? "" : "s"}${from?.length ? ` from ${listed(from)}` : ""}`;
+  const parts = [current ? `Updated ${skills}` : `Imported ${skills}`];
+  if (current?.length) parts.push(`${current.length} already current`);
+  else if (replaced.length && !current) parts.push(`replaced ${replaced.length}`);
   if (skipped.length) parts.push(`skipped ${skipped.length}`);
   return `${parts.join(", ")}.`;
 }

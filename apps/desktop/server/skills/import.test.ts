@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { parseSkillImport, type DroppedFile } from "./import.ts";
 import { zip } from "./testing.ts";
-import { unzip } from "./zip.ts";
+import { unzip, zipPaths } from "./zip.ts";
 
 const text = (path: string, body: string): DroppedFile => ({ path, bytes: new TextEncoder().encode(body) });
 const skill = (name: string, description: string, body = "Do it well.") => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 
 /** What a user sees of an import: each skill's name, description and files, and each skip. */
 function imported(files: DroppedFile[], above: string[] = []) {
-  const { skills, skipped } = parseSkillImport(files, new Set(above));
+  const { skills, skipped } = parseSkillImport(files, { above: new Set(above) });
   return {
     skills: skills.map((found) => ({ name: found.name, description: found.description, files: [...found.files.keys()].sort() })),
     skipped: skipped.map((entry) => `${entry.path}: ${entry.reason}`),
@@ -97,6 +97,27 @@ describe("importing skills", () => {
     expect(imported(files)).toEqual(expected);
   });
 
+  it("takes only folders with a SKILL.md from a repo, and keeps the reasons for what is left out of them", () => {
+    const files = [
+      text("skills/README.md", "# Skills"),
+      text("skills/CONTRIBUTING.md", "Open a PR."),
+      text("skills/docs/guide.md", "# Guide\n\nHow to write one."),
+      text("skills/.github/workflows/ci.yml", "on: push"),
+      text("skills/package.json", "{}"),
+      { path: "skills/examples.zip", bytes: zip({ "x/SKILL.md": skill("x", "X.") }) },
+      text("skills/pdf/SKILL.md", skill("pdf", "PDFs.")),
+      text("skills/pdf/forms.md", "Fill them."),
+      { path: "skills/pdf/logo.png", bytes: new Uint8Array([0x89, 0, 1]) },
+      text("skills/pdf/.DS_Store", "x"),
+    ];
+    const { skills, skipped } = parseSkillImport(files, { repo: true });
+    expect(skills.map((found) => [found.name, found.folder, [...found.files.keys()]])).toEqual([["pdf", "skills/pdf", ["SKILL.md", "forms.md"]]]);
+    expect(skipped).toEqual([
+      { path: "skills/pdf/logo.png", reason: "It isn't a text file." },
+      { path: "skills/pdf/.DS_Store", reason: "It's hidden." },
+    ]);
+  });
+
   it("lets a skill without a description add to one of its name above it", () => {
     expect(imported([text("sound/SKILL.md", "---\nname: sound\n---\n\n# Louder")], ["sound"]).skills).toEqual([{ name: "sound", description: "", files: ["SKILL.md"] }]);
   });
@@ -135,5 +156,16 @@ describe("importing skills", () => {
     expect(imported([{ path: "bomb.zip", bytes: bomb }]).skipped).toEqual([expect.stringMatching(/^bomb\.zip: It's damaged, or unpacks to more than 32 MB\.$/)]);
     expect(() => unzip(zip({ a: "1", b: "2", c: "3" }), { entries: 2, bytes: 100 })).toThrow("more than 2 files");
     expect(() => unzip(zip({ a: "x".repeat(200) }), { entries: 2, bytes: 100 })).toThrow("more than");
+  });
+
+  it("never inflates or counts the files a zip is read without", () => {
+    const repo = zip({ "r-1/docs/bomb.bin": "x".repeat(40 * 1024 * 1024), "r-1/docs/a.md": "A", "r-1/color/SKILL.md": "Grading.", "r-1/color/skin.md": "Skin." });
+    expect(zipPaths(repo)).toEqual(["r-1/docs/bomb.bin", "r-1/docs/a.md", "r-1/color/SKILL.md", "r-1/color/skin.md"]);
+    const { files } = unzip(repo, { entries: 2, bytes: 100 }, (path) => path.startsWith("r-1/color/"));
+    expect(files.map((file) => [file.path, new TextDecoder().decode(file.bytes)])).toEqual([
+      ["r-1/color/SKILL.md", "Grading."],
+      ["r-1/color/skin.md", "Skin."],
+    ]);
+    expect(() => unzip(repo, { entries: 2, bytes: 100 }, (path) => path.startsWith("r-1/docs/"))).toThrow("more than");
   });
 });

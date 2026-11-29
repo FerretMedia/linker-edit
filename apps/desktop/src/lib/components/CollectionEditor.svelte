@@ -4,6 +4,7 @@
   import Trash2 from "@lucide/svelte/icons/trash";
   import X from "@lucide/svelte/icons/x";
   import type { CollectionIcon as Icon, CollectionSummary, SkillImportResult } from "#shared/protocol.ts";
+  import type { SkillImport } from "#lib/skillFiles.ts";
   import { childWords, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import CollectionIcon from "./CollectionIcon.svelte";
   import CollectionIconPicker from "./CollectionIconPicker.svelte";
@@ -40,7 +41,7 @@
     onSetup: () => void;
     onRemoveLesson: (lessonId: string) => void;
     onRemoveExample: (name: string) => void;
-    onImportSkills: (files: { path: string; base64: string }[]) => Promise<SkillImportResult | { error: string }>;
+    onImportSkills: (from: SkillImport) => Promise<SkillImportResult | { error: string }>;
     onRemoveSkill: (name: string) => void;
     onDelete: () => void;
   } = $props();

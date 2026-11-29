@@ -17,6 +17,7 @@
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import UserRound from "@lucide/svelte/icons/user-round";
   import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
@@ -63,7 +64,7 @@
     /** To this machine. */
     send: (message: ClientMessage) => void;
     /** Into your own skills (null), or a brand's, sub-brand's or series'. */
-    importSkills: (id: string | null, files: { path: string; base64: string }[]) => Promise<SkillImportResult | { error: string }>;
+    importSkills: (id: string | null, from: SkillImport) => Promise<SkillImportResult | { error: string }>;
     onClose: () => void;
   } = $props();
 
@@ -369,7 +370,7 @@
                 skills={app.ownSkills}
                 shared={app.skills ?? []}
                 about="How one kind of work is done, such as color grading. The agent sees the list and reads a skill only when the work needs it."
-                onImport={(files) => importSkills(null, files)}
+                onImport={(from) => importSkills(null, from)}
                 onRemove={(name) => send({ type: "remove_skill", id: null, name })}
               />
             {:else}
