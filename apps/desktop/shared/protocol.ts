@@ -148,8 +148,11 @@ export type ProjectSource =
   | { kind: "cloud"; name: string }
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
   | { kind: "folder"; dir: string }
-  /** A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer, which stays as it is. */
-  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } };
+  /**
+   * A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer or of a template
+   * of the brand, sub-brand or series it goes in (or Your own), by name. What it's copied from stays as it is.
+   */
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } };
 
 /** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
 export const GRAPHIC_PRESETS = {
@@ -178,6 +181,16 @@ export type GimpStatus =
       /** A GIMP older than 3.2 is installed, which can't run the graphic tools. */
       tooOld?: string;
     };
+
+/** A GIMP file new graphics start from: one of Your own templates, or a brand's, sub-brand's or series'. */
+export interface TemplateSummary {
+  /** Its file name without .xcf, which Add project and the agent know it by. */
+  name: string;
+  /** Where it is, on the server's computer. */
+  file: string;
+  /** Its preview, which the server serves, and the template's size; null until GIMP has rendered it. */
+  preview: { url: string; width: number; height: number } | null;
+}
 
 /** A graphic project's newest graphic, for its panel. */
 export interface GraphicView {
@@ -630,6 +643,8 @@ export interface AppMeta {
   skills?: { name: string; description: string }[];
   /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
   gimp?: GimpStatus;
+  /** Your own templates, under every brand's. Missing from older servers, which have none. */
+  templates?: TemplateSummary[];
 }
 
 export interface AppState extends AppMeta {
@@ -686,6 +701,8 @@ export type ClientMessage =
   | { type: "open_in_gimp"; projectId: string; name: string }
   /** Looks for GIMP again, as after the user installed it. */
   | { type: "refresh_gimp" }
+  /** Deletes a template: one of Your own for a null collectionId. A template comes in by POST /api/templates. */
+  | { type: "remove_template"; collectionId: string | null; name: string }
   | { type: "load_library" }
   /** Lists the folders in path on the server's computer; an empty path is the home folder. */
   | { type: "browse_folders"; requestId: number; path: string }
@@ -948,6 +965,8 @@ export interface CollectionSummary {
   examples: { name: string; file: string }[];
   /** Its own skills, by name. A skill of the same name as Linker-Edit's adds to it. Missing from older servers. */
   skills?: SavedSkill[];
+  /** Its own templates; one of the same name as one above it takes that one's place. Missing from older servers. */
+  templates?: TemplateSummary[];
   /** The project that holds its setup threads; null until "Set up with AI" was used. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */

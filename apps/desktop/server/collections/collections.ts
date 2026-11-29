@@ -7,6 +7,7 @@ import {
   type CollectionSummary,
   type IconColor,
   type LinkerOrg,
+  type TemplateSummary,
 } from "../../shared/protocol.ts";
 import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
 import { graphicNames } from "../gimp/tools.ts";
@@ -25,6 +26,8 @@ export interface CollectionsHost {
   skills: SkillRoot[];
   /** Your own templates' folder, under every brand's; none in tests that leave it out. */
   templates?: string;
+  /** A folder of templates as clients see it, with each one's preview. */
+  templateSummaries?: (root: TemplateRoot) => TemplateSummary[];
   projects(): SavedProject[];
   /** The Linker orgs of the person signed in, as Linker last listed them; null when nobody is signed in. */
   orgs(): LinkerOrg[] | null;
@@ -379,6 +382,7 @@ export function createCollections(host: CollectionsHost) {
           lessons: collection.lessons,
           examples: store.examples(collection.id),
           skills: savedSkills(skillsDir(collection.id) ?? ""),
+          templates: host.templateSummaries?.(templateRoot(collection.id)!),
           setupProjectId: projects.find((project) => project.kind === "setup" && project.collection?.id === collection.id)?.id ?? null,
           edits: collection.edits,
         }));

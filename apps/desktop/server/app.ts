@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Readable } from "node:stream";
 import type {
   AppMeta,
   ApprovalMode,
@@ -25,6 +26,7 @@ import type {
   ResolveStatus,
   ServerMessage,
   SidebarClientMessage,
+  TemplateSummary,
 } from "../shared/protocol.ts";
 import type { AppUpdates } from "./appUpdate.ts";
 import { createCollections } from "./collections/collections.ts";
@@ -68,7 +70,8 @@ import type { AgentScope } from "./agents/commands.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
-import { listTemplates } from "./templates/templates.ts";
+import { createTemplatePreviews } from "./templates/previews.ts";
+import { addTemplate, findTemplate, listTemplates, removeTemplate, templatesIn, type TemplateRoot } from "./templates/templates.ts";
 
 export interface AppOptions {
   version: string;
@@ -98,6 +101,8 @@ export interface AppOptions {
   collections?: CollectionStore;
   /** Skills every project gets, most general first. */
   skills?: SkillRoot[];
+  /** Your own templates' folder, under every brand's. */
+  templates?: string;
   /** Runs one of Linker-Edit's own Resolve tools for an agent working in the project folder dir. */
   resolveTools?: (
     tool: string,
@@ -175,6 +180,9 @@ interface ProjectState {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Your own templates' place in a preview's address, where a brand's, sub-brand's or series' has its id. */
+const OWN_TEMPLATES = "own";
+
 /** How many matching files the library page gets at once. */
 const LIBRARY_PAGE = 300;
 
@@ -235,9 +243,16 @@ export function createApp(options: AppOptions) {
   const projects = new Map<string, ProjectState>();
   const threads = new Map<string, { thread: Thread; projectId: string }>();
   const clients = new Map<Client, { threadId: string | null }>();
+  const previews = createTemplatePreviews({
+    render: (args) => (options.gimp ? options.gimp.preview(args) : Promise.reject(new Error("This Linker-Edit has no GIMP."))),
+    canRender: () => options.gimp?.status().state === "found",
+    changed: () => sendMeta(),
+  });
   const collections = createCollections({
     store: options.collections ?? memoryCollectionStore(),
     skills: options.skills ?? [],
+    templates: options.templates,
+    templateSummaries,
     projects: () => [...projects.values()].map((project) => project.saved),
     orgs: () => options.linker?.orgs() ?? null,
     setCollection(projectId, collection, commitMessage) {
@@ -254,6 +269,16 @@ export function createApp(options: AppOptions) {
     },
   });
   collections.syncBrands();
+
+  /** A folder of templates as clients see it; GIMP renders the previews it lacks behind it. */
+  function templateSummaries(root: TemplateRoot): TemplateSummary[] {
+    const owner = encodeURIComponent(root.collectionId ?? OWN_TEMPLATES);
+    return templatesIn(root).map((template) => {
+      const info = previews.peek(template);
+      const url = info && `/template/${owner}/${encodeURIComponent(template.name)}.png?v=${info.version}`;
+      return { name: template.name, file: template.file, preview: url ? { url, width: info.width, height: info.height } : null };
+    });
+  }
 
   function projectName(saved: SavedProject): string {
     // Follows a rename of what it sets up.
@@ -678,6 +703,7 @@ export function createApp(options: AppOptions) {
       collections: collections.summaries(),
       skills: collections.sharedSkills(),
       gimp: options.gimp?.status(),
+      templates: ownTemplates(),
     } satisfies Partial<AppMeta>;
   }
 
@@ -717,7 +743,13 @@ export function createApp(options: AppOptions) {
       collections: shared.collections,
       skills: shared.skills,
       gimp: shared.gimp,
+      templates: shared.templates,
     };
+  }
+
+  function ownTemplates(): TemplateSummary[] | undefined {
+    const root = collections.templateRoot(null);
+    return root ? templateSummaries(root) : undefined;
   }
 
   function send(client: Client, message: ServerMessage) {
@@ -1093,8 +1125,10 @@ export function createApp(options: AppOptions) {
    */
   async function addGraphic(client: Client, source: Extract<ProjectSource, { kind: "graphic" }>, collection: ProjectCollection | null) {
     const name = typeof source.name === "string" ? source.name.trim() : "";
-    const from: { preset?: unknown; file?: unknown } = source.from ?? {};
-    const file = typeof from.file === "string" ? expandHome(from.file) : null;
+    const from: { preset?: unknown; file?: unknown; template?: unknown } = source.from ?? {};
+    const template = typeof from.template === "string" ? findTemplate(listTemplates(collections.templateRoots(collection?.id ?? null)), from.template) : undefined;
+    if (typeof from.template === "string" && !template) return toast(client, `There is no template "${from.template}" for it any more.`);
+    const file = template?.file ?? (typeof from.file === "string" ? expandHome(from.file) : null);
     const preset = typeof from.preset === "string" && Object.hasOwn(GRAPHIC_PRESETS, from.preset) ? from.preset : null;
     if (!name) return toast(client, "Give the graphic a name.");
     if (!file && !preset) return toast(client, "Pick a size, or a GIMP file to start from.");
@@ -1715,6 +1749,12 @@ export function createApp(options: AppOptions) {
       case "refresh_gimp":
         void options.gimp?.check();
         break;
+      case "remove_template": {
+        const root = collections.templateRoot(message.collectionId ?? null);
+        if (root && typeof message.name === "string") removeTemplate(root.dir, message.name);
+        sendMeta();
+        break;
+      }
       case "reopen_previous":
         void reopenPrevious(client);
         break;
@@ -1889,6 +1929,25 @@ export function createApp(options: AppOptions) {
       return null;
     },
     previewFile: (name: string) => options.preview?.file(name) ?? null,
+    /**
+     * Copies a GIMP file dropped or picked on a Templates list into Your own templates (null) or a brand's, sub-brand's
+     * or series'. A brand the person isn't in takes nothing new.
+     */
+    async addTemplate(collectionId: string | null, fileName: string, body: Readable): Promise<{ name: string; replaced: boolean }> {
+      const placed = collectionId === null ? null : collections.place(collectionId);
+      if (placed && "refusal" in placed) throw new Error(placed.refusal);
+      const root = collections.templateRoot(collectionId);
+      if (!root) throw new Error("There is no templates folder here.");
+      const added = await addTemplate(root.dir, fileName, body);
+      sendMeta();
+      return added;
+    },
+    /** A template's preview for a Templates list: owner is its collection's id, or "own". Null when there is none. */
+    templatePreview(owner: string, name: string): string | null {
+      const root = collections.templateRoot(owner === OWN_TEMPLATES ? null : owner);
+      const template = root && templatesIn(root).find((candidate) => candidate.name === name);
+      return (template && previews.peek(template)?.preview) ?? null;
+    },
     /** A graphic project's latest render of one graphic, for its panel; null when there is none. */
     graphicRender(projectId: string, name: string): string | null {
       const project = projects.get(projectId);

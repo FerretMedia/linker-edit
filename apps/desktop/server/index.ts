@@ -114,6 +114,7 @@ const app = createApp({
     { label: "Linker-Edit", dir: path.join(APP_ROOT, "skills") },
     { label: "Your own", dir: path.join(path.dirname(config.configFile), "skills") },
   ],
+  templates: path.join(path.dirname(config.configFile), "templates"),
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
   createSession: (provider, approvalMode, dir, resumeId, rules, scope) => {
     const projectConfig = { ...config, workspaceDir: dir };
