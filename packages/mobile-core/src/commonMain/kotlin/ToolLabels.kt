@@ -28,10 +28,10 @@ object ToolLabels {
         script(name, input)?.let { source ->
             return source.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: ""
         }
-        if (isResolveTool(name)) return if (record.isEmpty()) "" else input.compact
+        if (isResolveTool(name)) return if (record.isEmpty()) "" else input.toString()
         return listOf("command", "file_path", "path", "pattern", "query", "url", "description").firstNotNullOfOrNull { record.string(it) } ?: ""
     }
 
     /** What an approval shows: a script as code, anything else as JSON. */
-    fun approvalDetail(name: String, input: JsonElement): String = script(name, input) ?: input.formatted
+    fun approvalDetail(name: String, input: JsonElement): String = script(name, input) ?: formatJson(input)
 }
