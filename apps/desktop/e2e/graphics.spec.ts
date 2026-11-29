@@ -174,11 +174,11 @@ test.describe("a video's Thumbnail button", () => {
     await expect(page.getByText("The title reads at thumbnail size.")).toBeVisible();
 
     const stills = path.join(projects, "Launch thumbnail", "stills");
-    expect(fs.readdirSync(stills)).toEqual(["still-1.png", "still-2.png", "still-3.png", "still-4.png", "still-5.png", "still-6.png"]);
+    expect(fs.readdirSync(stills)).toEqual(["still-1.jpg", "still-2.jpg", "still-3.jpg", "still-4.jpg", "still-5.jpg", "still-6.jpg"]);
     const exported = fs
       .readFileSync(path.join(home, "resolve.json.log"), "utf8")
       .split("\n")
-      .filter((line) => line.includes("ExportCurrentFrameAsStill"));
+      .filter((line) => line.includes("ExportFrame"));
     expect(exported).toHaveLength(6);
     // A video project has the button; a graphic project doesn't.
     await expect(page.getByRole("button", { name: "Thumbnail", exact: true })).toHaveCount(0);

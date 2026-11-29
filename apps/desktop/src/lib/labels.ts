@@ -3,7 +3,7 @@ import { PARENT_KINDS, type ClipChange, type CollectionKind, type GraphicPreset,
 // Resolve's own MCP server, and Linker-Edit's, whose tools work in Resolve except the ones named here.
 const RESOLVE_PREFIX = "mcp__resolve__";
 const LINKER_PREFIX = "mcp__linker__";
-const NOT_RESOLVE = new Set(["transcribe", "study_media", "compare_cut", "save_brief", "add_lesson", "save_example", "read_skill"]);
+const NOT_RESOLVE = new Set(["transcribe", "study_media", "compare_cut", "find_retakes", "save_brief", "add_lesson", "save_example", "read_skill"]);
 /** Linker-Edit's tools that work in GIMP, as server/gimp/tools.ts names them. */
 export const GIMP_TOOLS = new Set(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_templates", "list_fonts"]);
 

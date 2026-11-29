@@ -3,6 +3,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Clapperboard from "@lucide/svelte/icons/clapperboard";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import Columns2 from "@lucide/svelte/icons/columns-2";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
@@ -11,6 +12,7 @@
   import Scissors from "@lucide/svelte/icons/scissors";
   import X from "@lucide/svelte/icons/x";
   import type { PlayableTimeline, PreviewState, ResolveStatus } from "#shared/protocol.ts";
+  import CompareView from "#lib/components/CompareView.svelte";
   import PlayerControls from "#lib/components/PlayerControls.svelte";
   import TimelinePlayer from "#lib/components/TimelinePlayer.svelte";
   import { useHost } from "#lib/hostContext.ts";
@@ -65,7 +67,12 @@
   let video: HTMLVideoElement | undefined = $state();
   // Making a timeline the main one renames two timelines in Resolve, so it takes a second click.
   let confirmApply = $state(false);
+  // Before and AI side by side at the playhead, while paused.
+  let compare = $state(false);
   const replaces = $derived(!target.commit ? (timeline?.replaces ?? null) : null);
+  const compareBlocked = $derived(
+    resolve.state !== "connected" ? "Connect Resolve to compare: it exports both pictures." : busy ? "Wait for the agent to finish to compare." : null,
+  );
 
   const rendered = $derived(preview.state === "ready" && timeline && preview.timeline.id === timeline.id ? preview : null);
   const renderingThis = $derived(preview.state === "rendering");
@@ -99,6 +106,7 @@
           playing = false;
           chosen = "cut";
           confirmApply = false;
+          compare = false;
         }
         timeline = body;
       })
@@ -237,6 +245,19 @@
             A new version of <span class="font-medium text-foreground">"{replaces.name}"</span>. Happy with it?
           {/if}
         </span>
+        <button
+          type="button"
+          class="flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors hover:bg-accent {compare ? 'bg-accent' : ''}"
+          aria-pressed={compare}
+          title={`This moment next to "${replaces.name}", as Resolve exports both`}
+          onclick={() => {
+            compare = !compare;
+            playing = false;
+          }}
+        >
+          <Columns2 class="size-3.5" />
+          Compare
+        </button>
         {#if confirmApply}
           <button type="button" class="h-7 rounded-md px-2 text-muted-foreground hover:bg-accent hover:text-foreground" onclick={() => (confirmApply = false)}>
             Cancel
@@ -335,6 +356,12 @@
             {/if}
           </div>
         {/if}
+        {#if compare && replaces && timeline}
+          <!-- Hidden while playing: playing shows the AI timeline, and pausing compares the moment it stopped at. -->
+          <div class="absolute inset-0 z-30 {playing ? 'hidden' : ''}">
+            <CompareView {projectId} {timeline} {replaces} {time} blocked={compareBlocked} />
+          </div>
+        {/if}
       </div>
       <PlayerControls
         {timeline}
@@ -383,6 +410,10 @@
       <span class="font-medium text-foreground/80">Full render</span> has Resolve render the exact picture as a small MP4;
       Resolve switches to the timeline while it renders and puts everything back after. Keys: Space play, ← → frame, ↑ ↓
       cut, F full screen.
+      {#if replaces}
+        <span class="font-medium text-foreground/80">Compare</span> shows Resolve's picture where playback stopped next to the
+        same moment of the footage in "{replaces.name}". That moment can be at another time in "{replaces.name}".
+      {/if}
     </p>
   </div>
 </aside>

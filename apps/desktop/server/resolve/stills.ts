@@ -11,7 +11,7 @@ export async function mainTimelineStills(connection: ResolveConnection, projectD
   const main = Object.fromEntries(Object.entries(readOrigins(projectDir)).map(([ai, origin]) => [ai, origin.id]));
   const taken = await connection.runScript<{ timeline: string; stills: { file: string; ok: boolean }[] }>(
     "timeline_stills",
-    { count, main, dir: dir.replaceAll("\\", "/") },
+    { count, main, size: 1920, dir: dir.replaceAll("\\", "/") },
     60,
   );
   return { timeline: taken.timeline, files: taken.stills.filter((still) => still.ok && fs.existsSync(still.file)).map((still) => path.resolve(still.file)) };

@@ -11,6 +11,9 @@ Work from the transcript's word times, not from the sentence times: the JSON fil
 ## What goes
 
 1. **False starts and retakes.** The same words twice, "sorry", "again", "let me say that again", a clap, a sentence that stops. Keep the last complete take, unless an earlier one is clearly better.
+   - Run `find_retakes` on the files before the rough cut. Each retake has a `drop` range to leave out, which ends where its `keep` take starts, and the words of both. Its cuts already sit in the pauses.
+   - Then read the transcript for what it can't find. Whisper sometimes writes a false start and its retake down as one take, and a clap has no words.
+   - When a file's cuts are on word times, it found no pauses: run it again with `threshold_db` at -25 for a noisy room.
 2. **Silences** that say nothing. `find_silences` finds them without transcribing.
 3. **Filler** ("um", "you know", "like", "eigenlijk") when it stands between two pauses. Filler that runs into the next word stays: cutting it sounds worse than keeping it.
 4. **Repeats.** Two sentences with one meaning: keep the clearer one.

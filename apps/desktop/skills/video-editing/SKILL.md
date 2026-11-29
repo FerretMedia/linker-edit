@@ -12,7 +12,7 @@ A cut is good when a viewer who knows nothing about the footage follows it and s
 
 - Read the brief: PROJECT.md and SCRIPT.md in the working folder, when they are there. Without PROJECT.md, write what the user and the footage say about the video under Brief in it. The user's rules say what the brand or series always does.
 - `import_media` what isn't in the media pool yet, sorted into bins, and list it (`list_media`).
-- `transcribe` everything with speech, in one call. Read it whole: most decisions come from what is said.
+- `transcribe` everything with speech, in one call. Read it whole: most decisions come from what is said. `find_retakes` on the same files lists the false starts and retakes to leave out.
 - `view_frames` on each clip you may use: the start, the middle and the end. Note what is in it and what is wrong with it: focus, glare, a hand in frame.
 - Write it under Footage in PROJECT.md, so the next chat doesn't look again.
 

@@ -2,6 +2,8 @@
 // server/resolve/scripts through Resolve's own MCP server. The rules are in the scripts, not only in the
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
+import { ANIMATION_NAMES, TITLE_CHANGES_SCHEMA, TITLE_STYLE_NAMES } from "./titles.ts";
+import { CAPTION_STYLE_NAMES, STYLE_CHANGES_SCHEMA } from "../overlay/style.ts";
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -180,6 +182,34 @@ const tools: ResolveTool[] = [
     inputSchema: {
       type: "object",
       properties: { timeline: timelineRef, name: { type: "string", description: 'Defaults to "<timeline> copy"; "AI - " is added.' } },
+    },
+  },
+  {
+    name: "reframe",
+    kind: "write",
+    description:
+      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        shape: { type: "string", enum: ["vertical", "square"], description: 'Defaults to "vertical".' },
+        name: { type: "string", description: 'For the copy. Defaults to "<timeline> <shape>"; "AI - " is added.' },
+        clips: {
+          type: "array",
+          description: "Clips to place by hand, by their id on timeline: where the subject is in the clip's own picture.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              x: { type: "number", minimum: 0, maximum: 1, description: "From the picture's left edge, 0 to 1: 0.5 is the middle." },
+              y: { type: "number", minimum: 0, maximum: 1, description: "From its top edge, 0 to 1. Defaults to 0.5." },
+            },
+            required: ["id", "x"],
+          },
+        },
+        smart_reframe: { type: "boolean", description: "Defaults to true. Off, clips not in clips stay centred." },
+      },
     },
   },
   {
@@ -374,7 +404,7 @@ const tools: ResolveTool[] = [
     name: "add_title",
     kind: "write",
     description:
-      "Adds a Fusion title (Text+ by default) with your text to an AI timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length; the result says where it went.",
+      "Adds a Fusion title (Text+ by default) with your text to an AI timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length and no animation; the result says where it went. For a lower third or title card at a length you choose, animated, use add_animated_title.",
     inputSchema: {
       type: "object",
       properties: {
@@ -386,6 +416,52 @@ const tools: ResolveTool[] = [
         font: { type: "string" },
       },
       required: ["text"],
+    },
+  },
+  {
+    name: "add_animated_title",
+    kind: "write",
+    description:
+      'Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length. It is a Fusion title from Linker-Edit\'s own templates, so the user can change its text, font and colors in Resolve\'s Inspector, and its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone\'s buttons don\'t cover. Styles: lower_third (left, low in the frame, a yellow bar beside it), title (big capitals in the middle). Animations: slide (each part rises into place from behind its own edge and drops away at the end), fade, typewriter (types in letter by letter, fades out). The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        text: { type: "string", description: "The name on a lower third, or the title's words." },
+        subtitle: { type: "string", description: "The smaller line under it: a lower third's role, or a line under a title." },
+        style: { type: "string", enum: TITLE_STYLE_NAMES, description: 'Defaults to "lower_third".' },
+        animation: { type: "string", enum: ANIMATION_NAMES, description: 'Defaults to "slide".' },
+        frame: { type: "integer", description: "The timeline frame it starts at." },
+        duration: {
+          type: "integer",
+          description: "In frames, the way in and out included. Defaults to enough to read it twice: about 2 seconds plus a third of a second per word, plus the animations.",
+        },
+        overrides: TITLE_CHANGES_SCHEMA,
+      },
+      required: ["text", "frame"],
+    },
+  },
+  {
+    name: "add_captions",
+    kind: "write",
+    description:
+      'Adds captions to an AI timeline. First as Resolve\'s own subtitles, which Resolve Studio makes from the timeline\'s audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no style and no overrides that is all, and tell_user in the result says what to tell the user. With a style or overrides, it also transcribes the speech on an audio track (cached), times the subtitles\' words by it, renders them in that look as a transparent overlay on a new top video track named "Captions", and turns the subtitle track off so they don\'t show twice. Overlay captions keep to the part of the frame a phone\'s buttons don\'t cover and never run across a cut. Styles: clean (two lines in sentence case, no animation), highlight (a few words in capitals, the word being said in yellow), pop (three big words in capitals, the word being said in green, each caption popping in), boxed (sentence case on a dark box). Only when the user or the rules ask for captions. The result lists each caption at its timeline frame, and fonts says which font each one became: a font that isn\'t installed falls back to another. To change an overlay, take the old clip off with remove_clips and call this again: it reads the subtitles as they are now.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        style: { type: "string", enum: CAPTION_STYLE_NAMES, description: "The overlay's look. Leave out, with overrides, for Resolve's own subtitles only." },
+        overrides: STYLE_CHANGES_SCHEMA,
+        track: { type: "integer", description: "The audio track with the speech, for timing an overlay. Defaults to 1." },
+        language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl", for the subtitles and the transcript. Leave out to detect it.' },
+        corrections: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: 'Words heard wrong, as heard → as written, one word each: {"farret": "Ferret"}. Names and numbers first. They are fixed on the subtitle track too.',
+        },
+        from_frame: { type: "integer", description: "Only captions from this timeline frame on. Resolve subtitles the whole timeline." },
+        to_frame: { type: "integer", description: "Only captions up to this timeline frame." },
+      },
     },
   },
   {

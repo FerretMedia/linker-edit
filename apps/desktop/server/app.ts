@@ -33,6 +33,7 @@ import { createCollections } from "./collections/collections.ts";
 import type { CollectionStore } from "./collections/store.ts";
 import { memoryCollectionStore } from "./collections/testing.ts";
 import { READ_SKILL, readSkill, type SkillRoot } from "./skills/skills.ts";
+import type { SkillsApi } from "./skills/sync.ts";
 import { ADD_LESSON, isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections/tools.ts";
 import { isStudyTool, type StudyService } from "./study/study.ts";
 import { browseFolders, expandHome } from "./folders.ts";
@@ -103,8 +104,12 @@ export interface AppOptions {
   prepareFolder?: (dir: string, rules: string) => void;
   /** Brands, sub-brands and series; kept in memory only without it. */
   collections?: CollectionStore;
-  /** Skills every project gets, most general first. */
+  /** Linker-Edit's skills, which every project gets. */
   skills?: SkillRoot[];
+  /** The folder of your own skills, which every project gets too. */
+  ownSkills?: string;
+  /** Linker's copy of your own skills and your brands', and where a skill changed on both sides keeps this computer's copy. */
+  linkerSkills?: { api: SkillsApi; bin: string };
   /** Your own templates' folder, under every brand's. */
   templates?: string;
   /** Runs one of Linker-Edit's own Resolve tools for an agent working in the project folder dir. */
@@ -260,10 +265,12 @@ export function createApp(options: AppOptions) {
   const collections = createCollections({
     store: options.collections ?? memoryCollectionStore(),
     skills: options.skills ?? [],
+    ownSkills: options.ownSkills,
     templates: options.templates,
     templateSummaries,
     projects: () => [...projects.values()].map((project) => project.saved),
     orgs: () => options.linker?.orgs() ?? null,
+    linkerSkills: options.linkerSkills && { ...options.linkerSkills, account: () => options.linker?.userId() ?? null },
     setCollection(projectId, collection, commitMessage) {
       const project = projects.get(projectId);
       if (!project) return;
@@ -723,6 +730,8 @@ export function createApp(options: AppOptions) {
       googleDrive: options.google?.status() ?? { state: "not_set_up" },
       collections: collections.summaries(),
       skills: collections.sharedSkills(),
+      ownSkills: collections.ownSkills(),
+      ownSkillsSync: collections.ownSkillsSync(),
       gimp: options.gimp?.status(),
       templates: ownTemplates(),
     } satisfies Partial<AppMeta>;
@@ -751,6 +760,7 @@ export function createApp(options: AppOptions) {
       context: entry?.thread.context ?? null,
       blocked: entry ? blockedFor(entry.thread, entry.projectId) : null,
       createsProjects: true,
+      skillsFromGit: true,
       opening,
       applying,
       reopen: previous && entry && project?.saved.link && !entry.thread.busy && isOpen(project) ? previous.link.name : null,
@@ -763,6 +773,8 @@ export function createApp(options: AppOptions) {
       googleDrive: shared.googleDrive,
       collections: shared.collections,
       skills: shared.skills,
+      ownSkills: shared.ownSkills,
+      ownSkillsSync: shared.ownSkillsSync,
       gimp: shared.gimp,
       templates: shared.templates,
     };
@@ -819,7 +831,11 @@ export function createApp(options: AppOptions) {
   options.linker?.onStatus(() => {
     collections.syncBrands();
     sendMeta();
+    void collections.syncSkills();
   });
+  void collections.syncSkills();
+  // Unref'd: it never keeps a server, or a test, from exiting.
+  setInterval(() => void collections.syncSkills(), 60_000).unref();
   options.google?.onStatus(sendMeta);
   options.driveSync?.onStatus(sendMeta);
   options.driveSync?.onChanged((projectId, files) => {
@@ -1256,7 +1272,7 @@ export function createApp(options: AppOptions) {
       const name = `${projectName(video.saved)} thumbnail`;
       const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection: placed && { id: placed.collection.id, name: placed.collection.name } });
       const stills = taken.files.map((file, index) => {
-        const still = path.join(saved.dir, "stills", `still-${index + 1}.png`);
+        const still = path.join(saved.dir, "stills", `still-${index + 1}${path.extname(file)}`);
         fs.mkdirSync(path.dirname(still), { recursive: true });
         fs.copyFileSync(file, still);
         return path.basename(still);
@@ -1954,6 +1970,21 @@ export function createApp(options: AppOptions) {
       case "browse_folders":
         if (typeof message.path === "string") void sendFolders(client, message.requestId, message.path);
         break;
+      case "import_skills":
+        void collections.importSkills(message.id ?? null, message.files).then((result) => send(client, { type: "skills_imported", requestId: message.requestId, result }));
+        break;
+      case "remove_skill":
+        void collections.removeSkill(message.id ?? null, message.name).then((refusal) => refusal && toast(client, refusal));
+        break;
+      case "import_skills_from_git":
+      case "update_skills_from_git": {
+        const { requestId } = message;
+        const id = message.id ?? null;
+        void (message.type === "import_skills_from_git" ? collections.importSkillsFromGit(id, message.url) : collections.updateSkillsFromGit(id)).then((result) =>
+          send(client, { type: "skills_imported", requestId, result }),
+        );
+        break;
+      }
       case "refresh_remote_access":
         void options.remote?.refresh();
         break;
@@ -2172,8 +2203,18 @@ export function createApp(options: AppOptions) {
       const replaces = timeline && !commit ? readOrigins(project.saved.dir)[timeline.id] : undefined;
       return timeline && replaces ? { ...timeline, replaces } : timeline;
     },
+    /** A picture of a timeline in the project open in Resolve, for comparing the AI version with the one it replaces. */
+    timelineStill: async (projectId: string | null, id: string, seconds: number) => {
+      const project = projectId ? projects.get(projectId) : undefined;
+      if (!project || !options.preview) throw new Error("There is nothing to show a picture of here.");
+      if (resolveBusy()) throw new Error("Resolve is busy with a turn, a render or an open. Compare when it's done.");
+      const refusal = projectRefusal(project);
+      if (refusal) throw new Error(refusal);
+      return options.preview.still(id, seconds);
+    },
     /** Resolve or an agent is at work: a graphic turn runs without Resolve. */
     busy: () => resolveBusy() || [...threads.values()].some(({ thread }) => thread.busy),
+    syncSkills: collections.syncSkills,
     /**
      * One of Linker-Edit's Resolve tools, called by an agent's "linker" MCP server. Only the thread with a
      * turn running may use Resolve, and in "ask" mode changes wait for the user, for every agent alike.
