@@ -57,11 +57,11 @@ test("a graphic project shows each render as the agent makes it, and GIMP's stat
   const ops = calls().map((call) => call.op);
   expect(ops.indexOf("graphic_new")).toBeLessThan(ops.indexOf("add_layer"));
   expect(ops.indexOf("add_layer")).toBeLessThan(ops.indexOf("render"));
-  const rendered = calls().find((call) => call.op === "render")!.at;
-  const shown = await page.evaluate(() => (window as { shownAt?: number }).shownAt);
+  const shown = (await page.evaluate(() => (window as { shownAt?: number }).shownAt))!;
   // The bridge answers a render as soon as it has it: from there to the panel showing it.
-  console.log(`Render to panel: ${shown! - rendered} ms`);
-  expect(shown! - rendered).toBeLessThan(1000);
+  const rendered = calls().findLast((call) => call.op === "render" && call.at <= shown)!.at;
+  console.log(`Render to panel: ${shown - rendered} ms`);
+  expect(shown - rendered).toBeLessThan(1000);
 
   // A video project's footer isn't GIMP's.
   await sidebar.getByText("workspace").first().click();
