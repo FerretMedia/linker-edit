@@ -1,7 +1,7 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import type { AgentStatus, Provider } from "#shared/protocol.ts";
+  import { isAgentInstalling, type AgentStatus, type Provider } from "#shared/protocol.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import { agentStatusLine } from "#lib/settings.ts";
   import ProviderIcon from "./ProviderIcon.svelte";
@@ -24,15 +24,18 @@
   const choices = $derived(
     (agents ? agents.map((agent) => agent.provider) : DEFAULT_PROVIDERS).map((value) => {
       const agent = agents?.find((each) => each.provider === value);
+      const installing = isAgentInstalling(agent?.install);
       // A signed-out one can still be picked: a message checks again, in case it signed in since.
-      const reason = agent && agent.state !== "ready" && agent.state !== "checking" ? agentStatusLine(agent).title : null;
-      const unavailable = agent?.state === "disabled" || agent?.state === "not_installed";
+      const reason = agent && (installing || (agent.state !== "ready" && agent.state !== "checking")) ? agentStatusLine(agent).title : null;
+      const unavailable = agent?.state === "disabled" || agent?.state === "not_installed" || installing;
       const tooltip =
         agent?.state === "disabled"
           ? `${PROVIDER_LABEL[value]} is off in Settings → Agents`
-          : agent?.state === "not_installed"
-            ? `${PROVIDER_LABEL[value]} isn't installed`
-            : undefined;
+          : installing
+            ? `${PROVIDER_LABEL[value]} is installing`
+            : agent?.state === "not_installed"
+              ? `${PROVIDER_LABEL[value]} isn't installed`
+              : undefined;
       return { value, unavailable, reason, tooltip };
     }),
   );

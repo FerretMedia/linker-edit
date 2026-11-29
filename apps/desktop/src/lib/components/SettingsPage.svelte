@@ -17,7 +17,7 @@
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, isAgentInstalling, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
@@ -92,7 +92,7 @@
       ? app.agents.map((agent) => ({
           value: agent.provider,
           label: PROVIDER_LABEL[agent.provider],
-          disabled: agent.state === "disabled" || agent.state === "not_installed",
+          disabled: agent.state === "disabled" || agent.state === "not_installed" || isAgentInstalling(agent.install),
         }))
       : [
           { value: "claude" as const, label: PROVIDER_LABEL.claude },
