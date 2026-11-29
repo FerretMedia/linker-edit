@@ -508,7 +508,7 @@
       }}
       onAddProject={() => (dialog = { kind: "add" })}
       onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
-      onSettings={() => openSettings()}
+      onSettings={openSettings}
       onBrands={openBrands}
       onUsage={() => (location.hash = "#usage")}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
