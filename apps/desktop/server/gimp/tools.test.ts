@@ -277,7 +277,8 @@ describe.skipIf(!realGimp)(`graphic tools in ${gimpLabel}`, { timeout: 120_000 }
     await ok("export", { name: "photo" });
     photo = path.join(tempDir(), "photo.png");
     fs.copyFileSync(file("exports", "photo.png"), photo);
-  });
+    // It starts this suite's second GIMP, which the default 10 s for a hook doesn't always cover beside the other tests.
+  }, 120_000);
 
   async function thumbnail(name: string) {
     await ok("graphic_new", { name, preset: "youtube_thumbnail", background: "#1a3d7c" });
