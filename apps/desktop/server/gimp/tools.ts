@@ -8,7 +8,7 @@ import { cachedInfo, renderInfo } from "../templates/previews.ts";
 import { findTemplate, type Template } from "../templates/templates.ts";
 import type { BridgeArgs, BridgeOp, GimpWorker } from "./worker.ts";
 
-interface Property {
+export interface Property {
   type: "string" | "number" | "integer" | "boolean" | "object";
   description?: string;
   enum?: readonly string[];
@@ -52,25 +52,28 @@ interface Answer {
   images?: string[];
 }
 
-export interface GraphicTool {
+/** An agent's tool for a program it works in, run with that program's context. */
+export interface Tool<Context> {
   name: string;
   description: string;
   inputSchema: InputSchema;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean };
-  run: (input: Input, context: GraphicContext) => Promise<Answer>;
+  run: (input: Input, context: Context) => Promise<Answer>;
 }
 
-const COLOR = "^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8})$";
+export type GraphicTool = Tool<GraphicContext>;
+
+export const COLOR = "^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8})$";
 
 const name: Property = { type: "string", description: 'The graphic, by name: "thumbnail" is graphics/thumbnail.xcf.' };
 const layer: Property = { type: "string", description: "The layer's name, as graphic_layers lists it." };
-const color = (description: string): Property => ({ type: "string", pattern: COLOR, description: `${description} Like "#ffffff".` });
-const px = (description: string): Property => ({ type: "integer", minimum: -20_000, maximum: 20_000, description });
-const size = (description: string): Property => ({ type: "integer", minimum: 1, maximum: 20_000, description });
-const below: Property = { type: "string", description: "Put it right under this layer, like a shape behind a title." };
+export const color = (description: string): Property => ({ type: "string", pattern: COLOR, description: `${description} Like "#ffffff".` });
+export const px = (description: string): Property => ({ type: "integer", minimum: -20_000, maximum: 20_000, description });
+export const size = (description: string): Property => ({ type: "integer", minimum: 1, maximum: 20_000, description });
+export const below: Property = { type: "string", description: "Put it right under this layer, like a shape behind a title." };
 
 /** A file name the tools make, which stays inside its folder. */
-function plainName(value: string, what: string): string {
+export function plainName(value: string, what: string): string {
   const trimmed = value.trim();
   if (!trimmed || /[<>:"/\\|?*\u0000-\u001f]/.test(trimmed) || trimmed.startsWith(".") || trimmed.endsWith(".")) {
     throw new Error(`${what} "${value}" isn't a plain file name: no folders, and no < > : " / \\ | ? *.`);
@@ -99,7 +102,7 @@ export function existingGraphic(place: GraphicPlace, graphic: string): string {
 }
 
 /** A file the agent names to read: absolute, or relative to the project folder and inside it. */
-function inputFile(projectDir: string, file: string): string {
+export function inputFile(projectDir: string, file: string): string {
   const resolved = path.resolve(projectDir, file);
   if (!path.isAbsolute(file)) {
     const relative = path.relative(projectDir, resolved);
@@ -123,12 +126,12 @@ function templateFile(value: string, { projectDir, templates }: GraphicProject):
 const SHOWN_TEMPLATES = 8;
 
 /** Where a tool writes: in the project's folder of that kind, made when missing. */
-function outputFile(projectDir: string, folder: "renders" | "exports", file: string): string {
+export function outputFile(projectDir: string, folder: "renders" | "exports", file: string): string {
   fs.mkdirSync(path.join(projectDir, folder), { recursive: true });
   return path.join(projectDir, folder, file);
 }
 
-const shown = (projectDir: string, file: string) => path.relative(projectDir, file).split(path.sep).join("/");
+export const shown = (projectDir: string, file: string) => path.relative(projectDir, file).split(path.sep).join("/");
 
 /** Runs the tool's own op on its graphic, with the graphic's path in place of its name. */
 function onGraphic(op: BridgeOp, extra: (input: Input, projectDir: string) => BridgeArgs = () => ({})) {
@@ -492,12 +495,14 @@ function withoutNulls(input: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null));
 }
 
-export async function runGraphicTool(
+/** Runs one of tools with input checked against its schema; what it answers, or why it failed, for the agent. */
+export async function runTool<Context>(
+  all: readonly Tool<Context>[],
   toolName: string,
   input: Record<string, unknown>,
-  context: GraphicContext,
+  context: Context,
 ): Promise<{ text: string; isError: boolean; images?: string[] }> {
-  const tool = tools.find((candidate) => candidate.name === toolName);
+  const tool = all.find((candidate) => candidate.name === toolName);
   if (!tool) return { text: `There is no graphic tool called ${toolName}.`, isError: true };
   const parsed = withoutNulls(input);
   const problem = mismatch(tool.inputSchema, parsed, toolName);
@@ -509,3 +514,5 @@ export async function runGraphicTool(
     return { text: error instanceof Error ? error.message : String(error), isError: true };
   }
 }
+
+export const runGraphicTool = (toolName: string, input: Record<string, unknown>, context: GraphicContext) => runTool(tools, toolName, input, context);
