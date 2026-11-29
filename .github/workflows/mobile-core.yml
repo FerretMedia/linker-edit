@@ -1,0 +1,74 @@
+name: Mobile core
+
+# The Kotlin core of the mobile apps (packages/mobile-core). Its tests run on the JVM; the iOS framework builds only on macOS.
+on:
+  pull_request:
+    paths:
+      - "packages/mobile-core/**"
+      - "gradle/**"
+      - "gradlew*"
+      - "settings.gradle.kts"
+      - ".github/workflows/mobile-core.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/mobile-core/**"
+      - "gradle/**"
+      - "gradlew*"
+      - "settings.gradle.kts"
+      - ".github/workflows/mobile-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  jvm:
+    name: Test (JVM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: ./gradlew :mobile-core:jvmTest
+
+  xcframework:
+    name: Build LinkerEditCore.xcframework
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # The same Xcode as ipad.yml: the newest 26 on the runner. SKIE compiles Swift into the framework with it.
+      - name: Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          test -n "$xcode"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: ./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework
+
+      # SKIE ran if the framework carries a Swift module next to the Objective-C header.
+      - name: Check the framework
+        run: |
+          xcf=packages/mobile-core/build/XCFrameworks/release/LinkerEditCore.xcframework
+          ls "$xcf"
+          for slice in ios-arm64 ios-arm64-simulator; do
+            test -f "$xcf/$slice/LinkerEditCore.framework/Headers/LinkerEditCore.h"
+            ls -d "$xcf/$slice/LinkerEditCore.framework/Modules/LinkerEditCore.swiftmodule"
+          done
+          grep -n "RetryPolicy" "$xcf/ios-arm64/LinkerEditCore.framework/Headers/LinkerEditCore.h" | head -5
