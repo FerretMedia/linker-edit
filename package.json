@@ -19,6 +19,7 @@
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w apps/desktop",
     "test:live": "npm run test:live -w apps/desktop",
+    "test:gimp": "npm run test:gimp -w apps/desktop",
     "record-fixture": "npm run record-fixture -w apps/desktop"
   },
   "allowScripts": {
