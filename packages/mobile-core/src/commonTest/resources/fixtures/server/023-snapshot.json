@@ -5,6 +5,7 @@
       {
         "id": "project-1",
         "name": "Interview",
+        "kind": "video",
         "dir": "/work",
         "link": {
           "kind": "local",
@@ -29,7 +30,7 @@
             "createdAt": "2026-11-17T09:00:00.000Z",
             "pinnedAt": null,
             "settledAt": null,
-            "unsettledAt": null,
+            "unsettledAt": "2026-11-17T09:00:00.000Z",
             "snoozedUntil": null,
             "snoozedAt": null,
             "lastReadAt": null,
@@ -40,11 +41,13 @@
             "waiting": false
           }
         ],
-        "setup": false
+        "setup": false,
+        "autonomous": false
       },
       {
         "id": "project-2",
         "name": "Promo",
+        "kind": "video",
         "dir": "/promo",
         "link": {
           "kind": "local",
@@ -63,7 +66,7 @@
             "updatedAt": "2026-11-17T09:00:00.000Z",
             "createdAt": "2026-11-17T09:00:00.000Z",
             "pinnedAt": null,
-            "settledAt": null,
+            "settledAt": "2026-11-17T09:00:00.000Z",
             "unsettledAt": null,
             "snoozedUntil": null,
             "snoozedAt": null,
@@ -75,7 +78,8 @@
             "waiting": false
           }
         ],
-        "setup": false
+        "setup": false,
+        "autonomous": false
       }
     ],
     "threadId": "thread-2",
@@ -83,6 +87,7 @@
     "provider": "claude",
     "defaultProvider": "claude",
     "approvalMode": "ask",
+    "autoSettleAfterDays": 7,
     "busy": false,
     "approvals": [],
     "resolve": {
@@ -110,8 +115,11 @@
       "message": "Resolve has \"Interview\" open, not this project's \"Promo\". Open \"Promo\" in Resolve to continue.",
       "canOpen": false
     },
+    "createsProjects": true,
+    "skillsFromGit": true,
     "opening": null,
     "applying": null,
+    "reopen": null,
     "transcription": {
       "state": "idle"
     },
@@ -138,7 +146,17 @@
       "state": "signed_out",
       "problem": null
     },
+    "googleDrive": {
+      "state": "not_set_up"
+    },
     "collections": [],
+    "skills": [],
+    "ownSkills": [],
+    "ownSkillsSync": {
+      "state": "local",
+      "text": "On this computer only. Sign in to Linker to sync them",
+      "skipped": []
+    },
     "items": []
   }
 }
