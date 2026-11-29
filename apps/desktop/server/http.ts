@@ -8,6 +8,7 @@ import * as zlib from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type Computer, type Hello, type LinkedComputer } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
+import type { FigmaBridge } from "./figma/bridge.ts";
 import type { LinkerService } from "./linker.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
 import type { ConnectService } from "./connect/connect.ts";
@@ -275,6 +276,7 @@ export function createServer(
   linker?: LinkerRoutes,
   connect?: ConnectRoutes,
   google?: GoogleRoutes,
+  figma?: Pick<FigmaBridge, "upgrade">,
 ): http.Server {
   const gate = remote.gate;
   const connectHost = () => connect?.host() ?? null;
@@ -721,6 +723,13 @@ export function createServer(
           console.error(error);
           socket.destroy();
         });
+      return;
+    }
+    // Linker-Edit's Figma plugin on this computer, whose window has no origin; its token is checked next.
+    if ((req.url ?? "/").split("?")[0] === "/figma") {
+      const origin = req.headers.origin;
+      if (!figma || sourceOf(req) !== "local" || (origin !== undefined && origin !== "null")) socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      else figma.upgrade(req, socket, head);
       return;
     }
     if ((req.url ?? "/").split("?")[0] !== "/ws") {
