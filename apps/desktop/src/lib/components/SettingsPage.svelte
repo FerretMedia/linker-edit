@@ -17,12 +17,13 @@
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, isAgentInstalling, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, isAgentInstalling, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
+  import { startsWith } from "#lib/models.ts";
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { sidebarPrefs } from "#lib/sidebarPrefs.svelte.ts";
   import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
@@ -87,16 +88,17 @@
   }
 
   const status = $derived(resolveStatusLine(app.resolve));
+  // Each agent with the model and effort its new threads start with, set in its detail above.
   const startWithOptions = $derived(
     app.agents
       ? app.agents.map((agent) => ({
           value: agent.provider,
-          label: PROVIDER_LABEL[agent.provider],
+          label: startsWith(agent),
           disabled: agent.state === "disabled" || agent.state === "not_installed" || isAgentInstalling(agent.install),
         }))
       : [
-          { value: "claude" as const, label: PROVIDER_LABEL.claude },
-          { value: "codex" as const, label: PROVIDER_LABEL.codex },
+          { value: "claude" as const, label: PROVIDER_LABEL.claude, disabled: false },
+          { value: "codex" as const, label: PROVIDER_LABEL.codex, disabled: false },
         ],
   );
 
@@ -357,13 +359,18 @@
           {/if}
 
           <SettingsGroup title="New threads">
-            <SettingsRow label="Start with" description="You can switch agents in any thread, even mid-chat.">
-              <Segmented
-                label="New threads start with"
-                options={startWithOptions}
+            <SettingsRow label="Start with" description="You can switch agent and model in any thread, even mid-chat.">
+              <!-- A select, not segments like Approvals: each option names a model and effort too. -->
+              <select
+                class="h-8 max-w-64 rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary"
+                aria-label="New threads start with"
                 value={app.defaultProvider}
-                onChange={(provider) => send({ type: "set_default_provider", provider })}
-              />
+                onchange={(event) => send({ type: "set_default_provider", provider: event.currentTarget.value as Provider })}
+              >
+                {#each startWithOptions as option (option.value)}
+                  <option value={option.value} disabled={option.disabled}>{option.label}</option>
+                {/each}
+              </select>
             </SettingsRow>
             <SettingsRow
               label="Approvals"
