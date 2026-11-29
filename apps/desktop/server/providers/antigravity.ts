@@ -215,6 +215,47 @@ function deadline(ms: number): { promise: Promise<never>; clear: () => void } {
   return { promise, clear: () => clearTimeout(timer) };
 }
 
+const acpProbeEnv = (): NodeJS.ProcessEnv => ({
+  ...process.env,
+  SSH_CONNECTION: process.env.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
+  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+});
+
+export interface VerifyAntigravityOptions {
+  spawnAcp?: SpawnAcp;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Starts an Antigravity binary and runs ACP `initialize` to prove it executes on this computer without opening a
+ * browser or checking sign-in. Returns the reported agent version when present.
+ */
+export async function verifyAntigravityBinary(
+  executablePath: string,
+  version: string,
+  options: VerifyAntigravityOptions = {},
+): Promise<string | null> {
+  if (options.signal?.aborted) throw options.signal.reason ?? new Error("Aborted");
+  const spawnAcp = options.spawnAcp ?? defaultSpawnAcp;
+  const client = createAcpClient(spawnAcp(executablePath, ["acp", "--disable-telemetry"], { env: acpProbeEnv() }));
+  const timeout = deadline(options.timeoutMs ?? CLI_TIMEOUT_MS);
+  const onAbort = () => client.close();
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const init = (await Promise.race([
+      client.request("initialize", initializeParams(version)),
+      timeout.promise,
+    ])) as AcpInitializeResult | undefined;
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error("Aborted");
+    return typeof init?.agentInfo?.version === "string" ? init.agentInfo.version : null;
+  } finally {
+    options.signal?.removeEventListener("abort", onAbort);
+    timeout.clear();
+    client.close();
+  }
+}
+
 export interface ProbeAntigravityOptions extends ResolveAntigravityOptions {
   spawnAcp?: SpawnAcp;
   timeoutMs?: number;
@@ -242,15 +283,7 @@ export async function probeAntigravity(
 
   const signIn = antigravitySignInCommand(binary, options.platform);
   const spawnAcp = options.spawnAcp ?? defaultSpawnAcp;
-  const client = createAcpClient(
-    spawnAcp(binary.path, ["acp", "--disable-telemetry"], {
-      env: {
-        ...process.env,
-        SSH_CONNECTION: process.env.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
-        AGY_CLI_DISABLE_AUTO_UPDATE: "true",
-      },
-    }),
-  );
+  const client = createAcpClient(spawnAcp(binary.path, ["acp", "--disable-telemetry"], { env: acpProbeEnv() }));
   const timeout = deadline(options.timeoutMs ?? CLI_TIMEOUT_MS);
   let agentVersion: string | null = null;
   try {
