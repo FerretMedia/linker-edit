@@ -324,9 +324,11 @@ describe("brands, sub-brands and series", () => {
     };
 
     const graphic = listed("graphic");
+    expect(graphic).toContain("thumbnails");
     expect(graphic).not.toContain("color-grading");
     const video = listed("video");
     expect(video).toContain("color-grading");
+    expect(video).not.toContain("thumbnails");
     for (const both of [graphic, video]) expect(both).toContain("brand-voice");
     expect(listed("setup")).toEqual([]);
   });
