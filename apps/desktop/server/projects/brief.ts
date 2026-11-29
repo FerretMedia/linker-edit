@@ -41,6 +41,11 @@ export function briefRefusal(dir: string, brief: VideoBrief): string | null {
   return null;
 }
 
+/** The video's title, the heading writeBrief starts PROJECT.md with; null when PROJECT.md doesn't start with one. */
+export function videoTitle(dir: string): string | null {
+  return readProjectFile(dir).trimStart().match(/^# (.+)/)?.[1]?.trim() || null;
+}
+
 /** Writes PROJECT.md, and SCRIPT.md when there is a script. Returns why it couldn't, or null. */
 export function writeBrief(dir: string, brief: VideoBrief): string | null {
   const refusal = briefRefusal(dir, brief);

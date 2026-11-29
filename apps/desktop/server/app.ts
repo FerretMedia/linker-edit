@@ -36,7 +36,7 @@ import { READ_SKILL, readSkill, type SkillRoot } from "./skills/skills.ts";
 import { ADD_LESSON, isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections/tools.ts";
 import { isStudyTool, type StudyService } from "./study/study.ts";
 import { browseFolders, expandHome } from "./folders.ts";
-import { briefRefusal, parseBrief, writeBrief } from "./projects/brief.ts";
+import { briefRefusal, parseBrief, videoTitle, writeBrief } from "./projects/brief.ts";
 import { renderAt } from "./history/graphics.ts";
 import type { History, ProjectCheck } from "./history/history.ts";
 import { checkFolder, cleanFolder, cleanTags, keepLibrary, newFolder, projectFolders, withProjectFolders } from "./library/folders.ts";
@@ -73,7 +73,7 @@ import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
 import { createTemplatePreviews } from "./templates/previews.ts";
 import { backupTemplate, restoreTemplate, templateBackups } from "./templates/backups.ts";
-import { addTemplate, findTemplate, listTemplates, removeTemplate, templatesIn, type TemplateRoot } from "./templates/templates.ts";
+import { addTemplate, findTemplate, listTemplates, removeTemplate, templatesIn, thumbnailTemplate, type TemplateRoot } from "./templates/templates.ts";
 
 export interface AppOptions {
   version: string;
@@ -95,6 +95,8 @@ export interface AppOptions {
   histories?: Partial<Record<WorksIn, (dir: string, checkProject: ProjectCheck) => History>>;
   /** Renders timelines through Resolve for the preview panel. */
   preview?: PreviewRenderer;
+  /** Takes count stills spread over the main timeline of the video project in projectDir, as PNGs in dir. */
+  timelineStills?: (projectDir: string, dir: string, count: number) => Promise<{ timeline: string; files: string[] }>;
   /** Lists and opens Resolve projects; without it projects can only follow what Resolve has open. */
   resolveProjects?: ResolveProjects;
   /** Gets a project folder ready for agents, such as its AGENTS.md with the project's rules. */
@@ -182,6 +184,9 @@ interface ProjectState {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** How many stills of the video a thumbnail starts with. */
+const THUMBNAIL_STILLS = 6;
+
 /** Your own templates' place in a preview's address, where a brand's, sub-brand's or series' has its id. */
 const OWN_TEMPLATES = "own";
 
@@ -229,6 +234,8 @@ export function createApp(options: AppOptions) {
   let creating: string | null = null;
   // The project whose AI timeline is becoming its main one.
   let applying: string | null = null;
+  // The video project whose thumbnail's stills Resolve is taking.
+  let stilling: string | null = null;
   // Agents' Resolve tool calls still running. A stopped turn ends before a render it started has wound
   // down, and Resolve stays taken until it has.
   let toolCalls = 0;
@@ -287,7 +294,8 @@ export function createApp(options: AppOptions) {
     if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
-  const resolveBusy = () => turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || toolCalls > 0;
+  const resolveBusy = () =>
+    turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || stilling !== null || toolCalls > 0;
 
   /** Writes the project's rules where agents read them; again before each turn, so they are never stale. */
   function prepareFolder(saved: SavedProject) {
@@ -681,6 +689,7 @@ export function createApp(options: AppOptions) {
     if (creating) return { message: `Making "${creating}" in Resolve…`, canOpen: false };
     if (reopening) return { message: `Opening "${reopening}" in Resolve…`, canOpen: false };
     if (applying) return { message: "Making the AI timeline the main one…", canOpen: false };
+    if (stilling) return { message: "Taking stills for a thumbnail in Resolve…", canOpen: false };
     if (previewJob) return { message: "Resolve is rendering a preview. Send when it's done, or stop it in the preview panel.", canOpen: false };
     const owner = turnOwner ? threads.get(turnOwner) : undefined;
     if (owner) {
@@ -1197,6 +1206,92 @@ export function createApp(options: AppOptions) {
     if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
     if (clients.has(client)) select(client, defaultThread(state.saved.id));
     publishGraphic(state.saved.id);
+  }
+
+  /** Why Resolve can't take stills of a video project's timeline now; null when it can. */
+  function stillsRefusal(project: ProjectState): string | null {
+    const { link } = project.saved;
+    if (!link) return "This project isn't linked to a Resolve project yet. Send it a message while its project is open in Resolve, which links it, then make the thumbnail.";
+    if (isOpen(project)) return null;
+    const open = openProject(resolve);
+    const now = resolve.state === "not_running" ? "Resolve isn't running." : open ? `Resolve has "${open.name}" open.` : `Resolve doesn't have "${link.name}" open.`;
+    return `${now} The thumbnail starts from stills of the video: open "${link.name}" in Resolve, then make the thumbnail.`;
+  }
+
+  /**
+   * Thumbnail: a graphic project for a video's YouTube thumbnail, in the video's brand, sub-brand or series and from its
+   * thumbnail template when there is one. Its agent starts at once, with the video's title and stills of its main
+   * timeline. Taking them needs the video open in Resolve; without them nothing is made, since a graphic's agent can't
+   * reach Resolve to take them.
+   */
+  async function makeThumbnail(client: Client, projectId: string) {
+    const video = projects.get(projectId);
+    const { gimp, timelineStills } = options;
+    if (!video || video.saved.kind !== "video" || !gimp || !timelineStills) return;
+    const placed = video.saved.collection ? collections.place(video.saved.collection.id) : null;
+    if (placed && "refusal" in placed) return toast(client, placed.refusal);
+    if (gimp.status().state !== "found" && (await gimp.check()).state !== "found") {
+      return toast(client, `GIMP isn't installed on ${os.hostname()}. Get GIMP 3.2 or newer at ${GIMP_DOWNLOAD_URL}, then make the thumbnail.`);
+    }
+    if (resolveBusy()) return toast(client, "Resolve is busy with a turn, a render or an open. Make the thumbnail when it's done.");
+    stilling = projectId;
+    sendMeta();
+    const temp = path.join(os.tmpdir(), `linker-edit-stills-${randomUUID()}`);
+    try {
+      let taken: { timeline: string; files: string[] };
+      try {
+        fs.mkdirSync(temp);
+        await refreshResolve();
+        const refusal = stillsRefusal(video);
+        if (refusal) return toast(client, refusal);
+        taken = await timelineStills(video.saved.dir, temp, THUMBNAIL_STILLS);
+        if (!taken.files.length) return toast(client, `Resolve exported no stills of "${taken.timeline}", so no thumbnail was made.`);
+      } catch (error) {
+        return toast(client, `Couldn't take stills in Resolve, so no thumbnail was made: ${errorText(error)}`);
+      } finally {
+        stilling = null;
+        sendMeta();
+      }
+      const template = thumbnailTemplate(collections.templateRoots(placed?.collection.id ?? null));
+      const name = `${projectName(video.saved)} thumbnail`;
+      const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection: placed && { id: placed.collection.id, name: placed.collection.name } });
+      const stills = taken.files.map((file, index) => {
+        const still = path.join(saved.dir, "stills", `still-${index + 1}.png`);
+        fs.mkdirSync(path.dirname(still), { recursive: true });
+        fs.copyFileSync(file, still);
+        return path.basename(still);
+      });
+      let problem: string | null = null;
+      if (template) {
+        try {
+          copyGraphic(saved.dir, template.file);
+        } catch (error) {
+          problem = errorText(error);
+        }
+      } else {
+        toast(client, `Making "${name}" in GIMP…`, "info");
+        const made = await gimp.run("graphic_new", { name: folderName(name), preset: "youtube_thumbnail" }, { projectDir: saved.dir, templates: [] });
+        if (made.isError) problem = made.text;
+      }
+      const state = addProject(saved);
+      if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
+      const thread = newThread(state.saved.id);
+      if (clients.has(client)) select(client, thread.id);
+      publishGraphic(state.saved.id);
+      const graphic = template ? `graphics/${path.basename(template.file)}, a copy of the template "${template.name}"` : `graphics/${folderName(name)}.xcf, a blank YouTube thumbnail`;
+      thread.send(
+        [
+          `Make the YouTube thumbnail for the video "${videoTitle(video.saved.dir) ?? projectName(video.saved)}".`,
+          `${stills.length} stills from its timeline "${taken.timeline}" are in stills/, in the order they come in the video: ${stills.join(", ")}. Look at them, and build the thumbnail around the one that sells the video best.`,
+          `Work on ${graphic}.`,
+        ].join("\n\n"),
+        false,
+      );
+    } catch (error) {
+      toast(client, `Couldn't make the thumbnail: ${errorText(error)}`);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
   }
 
   /** collectionId is the brand, sub-brand or series it goes in, checked before anything is added. */
@@ -1822,6 +1917,9 @@ export function createApp(options: AppOptions) {
         break;
       case "open_in_resolve":
         void openInResolve(client, message.projectId);
+        break;
+      case "make_thumbnail":
+        void makeThumbnail(client, message.projectId);
         break;
       case "load_graphic":
         if (current) publishGraphic(current.projectId, client);

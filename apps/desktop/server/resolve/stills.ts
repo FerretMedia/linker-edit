@@ -1,0 +1,18 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { ResolveConnection } from "./connection.ts";
+import { readOrigins } from "./versions.ts";
+
+/**
+ * count stills spread over a video project's main timeline, as PNGs in dir, in the order they come in the video. The
+ * main timeline is the one Resolve has open or, when that's an AI timeline, the one it's a new version of.
+ */
+export async function mainTimelineStills(connection: ResolveConnection, projectDir: string, dir: string, count: number): Promise<{ timeline: string; files: string[] }> {
+  const main = Object.fromEntries(Object.entries(readOrigins(projectDir)).map(([ai, origin]) => [ai, origin.id]));
+  const taken = await connection.runScript<{ timeline: string; stills: { file: string; ok: boolean }[] }>(
+    "timeline_stills",
+    { count, main, dir: dir.replaceAll("\\", "/") },
+    60,
+  );
+  return { timeline: taken.timeline, files: taken.stills.filter((still) => still.ok && fs.existsSync(still.file)).map((still) => path.resolve(still.file)) };
+}

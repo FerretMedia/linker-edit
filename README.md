@@ -12,7 +12,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 
 - **Chat with Claude or Codex** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
-- **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works.
+- **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
 - **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
 - **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
 - **You decide what becomes the real edit.** When you're happy with an AI version of a timeline, click **Use as main timeline** in the preview. It takes your timeline's name, and your old one stays next to it as `<name> (before AI …)`.
@@ -225,6 +225,15 @@ A template is a GIMP file of yours that graphics start from: its text layers hol
 - In **Add project**, the Graphic form shows the templates of the brand or series you pick, with their previews, above the sizes. The agent finds them too: `list_templates` gives it each one's size, layers and preview, and it starts a graphic from one by name.
 - **Edit** on a template opens the template itself as a graphic project, `<name> template`, in its brand, sub-brand or series. There the agent's changes and your saves in **Open in GIMP** go into the template, not a copy, and it can't make other graphics. Before each turn there, and before Open in GIMP, Linker-Edit copies the template into the project's `backups/` folder, unless it's unchanged since the last copy. The Graphic panel lists these **earlier versions**; **Put back** restores one, after copying the template as it is, so putting back can be undone too.
 - **Remove** deletes a template's file from the list's folder. Graphics already made from it keep their copy.
+
+### A video's thumbnail
+
+**Thumbnail**, at the top of a video project, starts its YouTube thumbnail in one click. Linker-Edit takes 6 stills of the video in Resolve and makes a graphic project, `<video> thumbnail`, in the video's brand, sub-brand or series, with the stills in its `stills/` folder. Its agent starts at once, with the video's title and the stills.
+
+- The stills are spread evenly over the video's main timeline. That's the timeline open in Resolve, or, when an AI timeline is open, the timeline it's a new version of. Taking them holds Resolve for a few seconds, like a preview render, so it waits until no thread is working in Resolve. Resolve's timeline, playhead and page are put back after.
+- The video has to be open in Resolve. When it isn't, or Resolve isn't running, nothing is made and Linker-Edit says what to open. A graphic's agent can't reach Resolve to take the stills later.
+- It starts from the template with "thumbnail" in its name, from the most specific folder that has one: the series', sub-brand's, brand's, then Your own. Without one, it starts from a blank 1280×720 graphic.
+- The title is the heading of the video's `PROJECT.md`, which **New video** writes from its brief, or else the project's name.
 
 ## Edit history
 

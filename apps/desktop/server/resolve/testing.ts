@@ -10,7 +10,7 @@ export const hasPython = spawnSync(PYTHON, ["--version"]).status === 0;
 
 // Plays the part of Resolve's run_script: sets `resolve` and `project` from a stand-in scripting module,
 // runs the script and prints {"result": …} or {"error": traceback}, as Resolve's MCP server answers.
-const RUNNER = String.raw`
+export const SCRIPT_RUNNER = String.raw`
 import json, sys, traceback
 import DaVinciResolveScript as d
 resolve = d.scriptapp("Resolve")
@@ -35,7 +35,7 @@ export function pythonConnection(module: string, env: Record<string, string> = {
       throw new Error("pythonConnection only runs scripts.");
     },
     runScript: async <T>(name: string, args?: unknown) => {
-      const run = spawnSync(PYTHON, ["-c", RUNNER], {
+      const run = spawnSync(PYTHON, ["-c", SCRIPT_RUNNER], {
         input: scriptSource(name, args),
         encoding: "utf8",
         env: { ...process.env, PYTHONPATH: dir, PYTHONIOENCODING: "utf-8", ...env },

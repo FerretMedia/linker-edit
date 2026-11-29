@@ -30,6 +30,7 @@ import { replayQuery } from "./providers/replay.ts";
 import { createRemoteAccess } from "./remote.ts";
 import { createResolveConnection } from "./resolve/connection.ts";
 import { runResolveTool } from "./resolve/run.ts";
+import { mainTimelineStills } from "./resolve/stills.ts";
 import { createResolveProjects } from "./resolveProjects.ts";
 import { checkResolve } from "./resolveStatus.ts";
 import { prepareWorkspace } from "./rules.ts";
@@ -61,8 +62,13 @@ const gimp = createGimp(
 );
 void gimp.check();
 
-// The one connection to Resolve, through the MCP server Resolve Studio comes with.
-const resolve = createResolveConnection({ command: config.resolveMcp.command });
+// The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
+// puts a stand-in in its place, with the project in the state file it names.
+const resolve = createResolveConnection(
+  process.env.LINKER_EDIT_FAKE_RESOLVE
+    ? { command: process.execPath, args: [path.join(APP_ROOT, "server", "resolve", "fixtures", "fakeResolveMcp.mjs")] }
+    : { command: config.resolveMcp.command },
+);
 process.on("exit", () => resolve.close());
 
 const remote = createRemoteAccess({ port: config.port, servePort: config.tailscalePort });
@@ -132,6 +138,7 @@ const app = createApp({
     gimp: createGraphicHistory,
   },
   preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve }),
+  timelineStills: (projectDir, dir, count) => mainTimelineStills(resolve, projectDir, dir, count),
   resolveProjects: createResolveProjects(resolve),
   resolveTools: (tool, input, dir, signal) => runResolveTool(resolve, tool, input, { dir, signal }),
   // A replayed turn never touches Resolve, so there is nothing to back up.

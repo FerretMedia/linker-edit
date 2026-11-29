@@ -705,6 +705,8 @@ export type ClientMessage =
   | { type: "remove_project"; projectId: string }
   /** Saves the project open in Resolve, then opens this one. */
   | { type: "open_in_resolve"; projectId: string }
+  /** A graphic project for the video's YouTube thumbnail, with stills of its main timeline from Resolve, and its agent at work. */
+  | { type: "make_thumbnail"; projectId: string }
   /** The open graphic project's newest graphic; while its panel is open, the server sends it again after each change. */
   | { type: "load_graphic" }
   /** Opens graphics/<name>.xcf in the user's own GIMP, on the server's computer. */
