@@ -8,12 +8,14 @@
   import ImageIcon from "@lucide/svelte/icons/image";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
-  import { GRAPHIC_PRESETS, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
+  import { PROJECT_KINDS } from "#shared/project-kind.ts";
+  import { GRAPHIC_PRESETS, type AppState, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
   import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
   import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { MachineConnection } from "#lib/machines.svelte.ts";
+  import { rolesOf } from "#lib/roles.ts";
   import Dialog from "./Dialog.svelte";
   import FolderPicker from "./FolderPicker.svelte";
   import PathField from "./PathField.svelte";
@@ -118,13 +120,23 @@
     onClose();
   }
 
-  // A video in Resolve, or a graphic in GIMP. An older server makes no graphics.
+  // A video in Resolve, a graphic in GIMP, or a graphic design in Figma, as the computer's roles say. An older server makes no graphics or designs.
   const KINDS = [
-    { value: "video", label: "Video in Resolve" },
-    { value: "graphic", label: "Graphic in GIMP" },
+    { value: "video", label: "Video", title: "Edited in Resolve" },
+    { value: "graphic", label: "Graphic", title: "Made in GIMP" },
+    { value: "design", label: "Graphic design", title: "Made in Figma" },
   ] as const;
-  let kind = $state<(typeof KINDS)[number]["value"]>("video");
-  const makesGraphics = $derived(server?.state?.gimp !== undefined);
+  const figma = $derived(server?.state?.figma);
+  /** The kinds of project a computer takes; none on a manager only. */
+  const kindsOn = (state: AppState | null | undefined) =>
+    KINDS.filter(
+      (entry) =>
+        (!state || rolesOf(state).includes(PROJECT_KINDS[entry.value].role)) &&
+        (entry.value === "video" || (entry.value === "graphic" ? state?.gimp !== undefined : state?.figma !== undefined)),
+    );
+  const kinds = $derived(kindsOn(server?.state));
+  let picked = $state<(typeof KINDS)[number]["value"]>("video");
+  const kind = $derived(kinds.some((entry) => entry.value === picked) ? picked : (kinds[0]?.value ?? null));
   const gimp = $derived(server?.state?.gimp ?? { state: "checking" as const });
   let graphicName = $state("");
   let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
@@ -157,6 +169,16 @@
     if (picked && untrack(() => !graphicName.trim())) graphicName = picked;
   });
 
+  let designName = $state("");
+  /** The Figma file picked, by id; "" for the next one the plugin runs in, and null for the first one running now. */
+  let designFile = $state<string | null>(null);
+  const figmaFiles = $derived(figma?.state === "connected" ? figma.files : []);
+  const pickedFile = $derived(designFile ?? figmaFiles[0]?.file ?? "");
+  function addDesign() {
+    const name = designName.trim();
+    if (name) add({ kind: "design", name, file: pickedFile || null });
+  }
+
   function addGraphic() {
     if (!canAddGraphic) return;
     const name = graphicName.trim();
@@ -175,13 +197,15 @@
           <button
             type="button"
             class="flex h-11 w-full items-center gap-3 rounded-lg border px-3 text-left transition-colors hover:bg-accent disabled:opacity-50 disabled:hover:bg-transparent"
-            disabled={entry.status !== "connected"}
+            disabled={entry.status !== "connected" || kindsOn(entry.server.state).length === 0}
             onclick={() => choose(entry.id)}
           >
             <Monitor class="size-4 shrink-0 text-muted-foreground" />
             <span class="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
             {#if entry.status !== "connected"}
               <span class="shrink-0 text-2xs text-muted-foreground">{STATUS[entry.status]}</span>
+            {:else if kindsOn(entry.server.state).length === 0}
+              <span class="shrink-0 text-2xs text-muted-foreground">Manager only</span>
             {:else if entry.machine.via === "this"}
               <span class="shrink-0 text-2xs text-muted-foreground">This computer</span>
             {/if}
@@ -235,10 +259,58 @@
         {/if}
       </div>
     {/if}
-    {#if makesGraphics}
-      <Segmented label="Kind of project" options={KINDS} value={kind} onChange={(value) => (kind = value)} />
+    {#if kinds.length > 1 && kind}
+      <Segmented label="Kind of project" options={kinds} value={kind} onChange={(value) => (picked = value)} />
     {/if}
-    {#if kind === "graphic" && makesGraphics}
+    {#if !kind}
+      <p class="text-sm text-muted-foreground">
+        {machine.name} is a manager only, so it holds no projects. Add the project on another computer, or turn on Video editor or Graphics
+        editor in its Settings, General.
+      </p>
+    {:else if kind === "design" && figma}
+      <form
+        class="flex flex-col gap-3"
+        onsubmit={(event) => {
+          event.preventDefault();
+          addDesign();
+        }}
+      >
+        <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+          Name
+          <input class={field} maxlength="120" placeholder="Channel art" bind:value={designName} />
+        </label>
+        {#if figmaFiles.length}
+          <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+            Figma file
+            <select class={field} value={pickedFile} onchange={(event) => (designFile = event.currentTarget.value)}>
+              {#each figmaFiles as file (file.file)}
+                <option value={file.file}>{file.name}</option>
+              {/each}
+              <option value="">The next file I run the plugin in</option>
+            </select>
+          </label>
+        {/if}
+        <div class="flex items-center gap-3">
+          <p class="flex-1 text-xs text-muted-foreground">
+            {#if pickedFile}
+              The agent works in {figmaFiles.find((file) => file.file === pickedFile)?.name}, through Linker-Edit's plugin in Figma on {machine.name}.
+            {:else if figma.state === "no_plugin"}
+              Linker-Edit's plugin isn't running in Figma on {machine.name}. The project takes the first file you run it in: Settings › Figma
+              shows how to set it up.
+            {:else}
+              The project takes the next file you run Linker-Edit's plugin in.
+            {/if}
+          </p>
+          <button
+            type="submit"
+            class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+            disabled={!designName.trim()}
+          >
+            Add
+          </button>
+        </div>
+      </form>
+    {:else if kind === "graphic"}
       <form
         class="flex flex-col gap-3"
         onsubmit={(event) => {

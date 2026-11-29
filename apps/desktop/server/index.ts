@@ -2,6 +2,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { releaseName } from "#shared/release-name.ts";
 import type { DesktopToServer } from "#shared/protocol.ts";
+import { PROJECT_KINDS, type WorksIn } from "#shared/project-kind.ts";
 import { createApp } from "./app.ts";
 import { createAppUpdates } from "./appUpdate.ts";
 import { fileCollectionStore } from "./collections/store.ts";
@@ -9,6 +10,8 @@ import { APP_ROOT, loadConfigOrExit } from "./config.ts";
 import { createGoogleAuth } from "./drive/auth.ts";
 import { createDriveClient } from "./drive/client.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
+import { createFigmaBridge, type FigmaBridge } from "./figma/bridge.ts";
+import { writeFigmaPlugin } from "./figma/plugin.ts";
 import { createGimp } from "./gimp/gimp.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import { createHistory, readResolveSnapshot } from "./history/history.ts";
@@ -17,6 +20,7 @@ import { fileLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";
 import { ffmpegProbe } from "./library/scan.ts";
 import { createLinker } from "./linker.ts";
+import { createLinkerRelay } from "./linkerTools.ts";
 import { createLinkerSkills } from "./skills/linkerSkills.ts";
 import { prepareCloudflared } from "./connect/cloudflared.ts";
 import { createConnect } from "./connect/connect.ts";
@@ -46,9 +50,14 @@ import { createUsage } from "./usage/summary.ts";
 const config = loadConfigOrExit();
 
 // Set to a recorded Claude turn (JSONL) to replay it instead of calling Claude: free turns for UI work. Graphic
-// projects replay LINKER_EDIT_REPLAY_GRAPHIC when it's set.
+// projects replay LINKER_EDIT_REPLAY_GRAPHIC and graphic design projects LINKER_EDIT_REPLAY_DESIGN when they're set.
 const replay = process.env.LINKER_EDIT_REPLAY;
 if (replay) console.log(`Replaying ${replay} instead of calling Claude`);
+const replays: Record<WorksIn, string | undefined> = {
+  resolve: replay,
+  gimp: process.env.LINKER_EDIT_REPLAY_GRAPHIC ?? replay,
+  figma: process.env.LINKER_EDIT_REPLAY_DESIGN ?? replay,
+};
 
 // GIMP for graphic projects. LINKER_EDIT_FAKE_GIMP, for tests, puts the stand-in bridge in its place, which logs every
 // call to the file it names.
@@ -61,7 +70,16 @@ const gimp = createGimp(
       }
     : {},
 );
-void gimp.check();
+
+// Figma for graphic design projects: the files Linker-Edit's plugin runs in, and the plugin's folder the user imports
+// in Figma, written for this port.
+const figmaPlugin = path.join(path.dirname(config.configFile), "figma-plugin");
+let figma: FigmaBridge | undefined;
+try {
+  figma = createFigmaBridge({ token: writeFigmaPlugin(figmaPlugin, { port: config.port, version: VERSION }) });
+} catch (error) {
+  console.error(`Couldn't write Linker-Edit's Figma plugin to ${figmaPlugin}:`, error);
+}
 
 // The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
 // puts a stand-in in its place, with the project in the state file it names.
@@ -128,7 +146,7 @@ const app = createApp({
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
   createSession: (provider, approvalMode, dir, resumeId, rules, scope) => {
     const projectConfig = { ...config, workspaceDir: dir };
-    const replayed = scope.kind === "graphic" ? (process.env.LINKER_EDIT_REPLAY_GRAPHIC ?? replay) : replay;
+    const replayed = replays[PROJECT_KINDS[scope.kind].worksIn];
     return provider === "codex"
       ? createCodexSession(projectConfig, approvalMode, resumeId, scope)
       : createClaudeSession(projectConfig, approvalMode, { runQuery: replayed ? replayQuery(replayed) : undefined, resumeId, rules, scope });
@@ -158,6 +176,7 @@ const app = createApp({
   }),
   remote,
   linker,
+  linkerTools: createLinkerRelay({ accessToken: linker.accessToken, mcpUrl: config.linker.mcpUrl }),
   google,
   driveSync,
   connect,
@@ -170,6 +189,7 @@ const app = createApp({
   appUpdates,
   library: createLibrary({ store: fileLibraryStore(config.libraryFile), cacheDir: config.libraryCacheDir, probe: ffmpegProbe(findFfmpeg) }),
   gimp,
+  ...(figma ? { figma: { bridge: figma, folder: figmaPlugin } } : {}),
   usage: createUsage({ ratesFile: path.join(path.dirname(config.libraryCacheDir), "usage-model-rates.json"), version: VERSION }),
   storage: createStorage({ dataDir: path.dirname(config.configFile), file: path.join(path.dirname(config.configFile), "storage.json") }),
 });
@@ -179,7 +199,7 @@ export const server = createServer(app, path.join(APP_ROOT, "build"), config.api
   ...connect,
   sessions: connectSessions,
   webOrigins,
-}, google);
+}, google, figma);
 
 server.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code === "EADDRINUSE") {

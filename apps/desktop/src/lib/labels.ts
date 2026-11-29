@@ -3,16 +3,32 @@ import { PARENT_KINDS, type ClipChange, type CollectionKind, type GraphicPreset,
 // Resolve's own MCP server, and Linker-Edit's, whose tools work in Resolve except the ones named here.
 const RESOLVE_PREFIX = "mcp__resolve__";
 const LINKER_PREFIX = "mcp__linker__";
+/** Linker's own tools, as server/rules.ts names their server. */
+const LINKER_ACCOUNT_PREFIX = "mcp__linker_cool__";
 const NOT_RESOLVE = new Set(["transcribe", "study_media", "compare_cut", "find_retakes", "save_brief", "add_lesson", "save_example", "read_skill"]);
-/** Linker-Edit's tools that work in GIMP, as server/gimp/tools.ts names them. */
-export const GIMP_TOOLS = new Set(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_templates", "list_fonts"]);
+/** Linker-Edit's tools that work in GIMP or Figma, as server/gimp/tools.ts and server/figma/tools.ts name them. */
+export const GRAPHIC_TOOLS = new Set([
+  "graphic_new",
+  "graphic_layers",
+  "set_text",
+  "place_image",
+  "set_layer",
+  "add_layer",
+  "delete_layer",
+  "layer_effect",
+  "render",
+  "export",
+  "list_templates",
+  "list_fonts",
+  "figma_run",
+]);
 
 export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
 
-export const isGimpTool = (name: string) => name.startsWith(LINKER_PREFIX) && GIMP_TOOLS.has(name.slice(LINKER_PREFIX.length));
+export const isGraphicTool = (name: string) => name.startsWith(LINKER_PREFIX) && GRAPHIC_TOOLS.has(name.slice(LINKER_PREFIX.length));
 
 export const isResolveTool = (name: string) =>
-  name.startsWith(RESOLVE_PREFIX) || (name.startsWith(LINKER_PREFIX) && !NOT_RESOLVE.has(name.slice(LINKER_PREFIX.length)) && !isGimpTool(name));
+  name.startsWith(RESOLVE_PREFIX) || (name.startsWith(LINKER_PREFIX) && !NOT_RESOLVE.has(name.slice(LINKER_PREFIX.length)) && !isGraphicTool(name));
 
 export const GRAPHIC_PRESET_LABEL: Record<GraphicPreset, string> = {
   youtube_thumbnail: "YouTube thumbnail",
@@ -75,7 +91,7 @@ const isScript = (name: string, input: unknown): input is { script: string } =>
 
 /** "mcp__linker__create_timeline" → "create_timeline"; other tools keep their name. */
 export function toolLabel(name: string, _input: unknown): string {
-  return name.startsWith(RESOLVE_PREFIX) || name.startsWith(LINKER_PREFIX) ? name.slice(name.indexOf("__", 5) + 2) : name;
+  return [RESOLVE_PREFIX, LINKER_PREFIX, LINKER_ACCOUNT_PREFIX].some((prefix) => name.startsWith(prefix)) ? name.slice(name.indexOf("__", 5) + 2) : name;
 }
 
 /** The one-line detail shown after a tool's label. */
@@ -85,7 +101,7 @@ export function toolSummary(name: string, input: unknown): string {
     return input.script.split("\n").find((line) => line.trim() && !line.trim().startsWith("#"))?.trim() ?? "";
   }
   const record = input as Record<string, unknown>;
-  if (isResolveTool(name) || isGimpTool(name)) return compactJson(record);
+  if (isResolveTool(name) || isGraphicTool(name) || name.startsWith(LINKER_ACCOUNT_PREFIX)) return compactJson(record);
   for (const key of ["command", "file_path", "path", "pattern", "query", "url", "description"]) {
     if (typeof record[key] === "string") return record[key];
   }

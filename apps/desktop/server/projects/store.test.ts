@@ -130,6 +130,11 @@ describe("fileProjectStore", () => {
     const file = path.join(graphic.dir, "linker-edit.json");
     expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ version: 2, name: "Thumbnail", kind: "graphic", resolve: null });
     expect(open().load()[1]!.project).toEqual(graphic);
+    // A graphic design keeps its Figma file there too, for a teammate's copy.
+    const figma = { file: "f1", name: "Channel art", key: null };
+    const design = open().create({ name: "Banner", kind: "design", link: null, local: {}, figma });
+    expect(JSON.parse(fs.readFileSync(path.join(design.dir, "linker-edit.json"), "utf8"))).toEqual({ version: 2, name: "Banner", kind: "design", resolve: null, figma });
+    expect(open().load()[2]!.project).toEqual(design);
 
     // What a Linker-Edit from before graphics does with version 2, which it doesn't know: the file reads as nothing.
     fs.writeFileSync(file, JSON.stringify({ version: 3, name: "Thumbnail", kind: "graphic", resolve: null }));

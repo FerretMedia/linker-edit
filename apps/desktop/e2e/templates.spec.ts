@@ -68,7 +68,7 @@ test("templates are dropped or picked into Your own and a brand, start a graphic
   // Add project, Graphic, in the brand: its template and Your own's other one, one click away.
   await page.getByRole("button", { name: "Back" }).click();
   await openAddProject(page);
-  await page.getByRole("radio", { name: "Graphic in GIMP" }).click();
+  await page.getByRole("radio", { name: "Graphic", exact: true }).click();
   await page.getByRole("combobox", { name: "Brand" }).selectOption({ label: "Ferret Media" });
   const templates = page.getByRole("radiogroup", { name: "Start from a template" });
   await expect(templates.getByRole("radio")).toHaveText(["Episode card", "Episode story"]);
