@@ -17,6 +17,13 @@ function write(file: string, bytes: number) {
   fs.writeFileSync(path.join(dir, file), Buffer.alloc(bytes));
 }
 
+/** Dates every folder under dir a minute back, as if nothing had changed in them for a while. */
+function settle(folder = dir) {
+  const minuteAgo = new Date(Date.now() - 60_000);
+  fs.utimesSync(folder, minuteAgo, minuteAgo);
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) settle(path.join(folder, entry.name));
+}
+
 const MEASURED_AT = new Date("2026-11-26T10:00:00.000Z");
 
 describe("measuring this computer", () => {
@@ -54,6 +61,7 @@ describe("the folder walk", () => {
     write("a.mov", 1000);
     write("media/b.mov", 2500);
     write("media/proxies/c.mov", 0);
+    settle();
     const first = walkFolder(dir, new Map(), 0);
     expect(first.size).toEqual({ bytes: 3500, files: 3, listed: 3, reused: 0 });
 
@@ -69,6 +77,15 @@ describe("the folder walk", () => {
 
     // A listing kept too long is read again, for disks that leave a folder's mtime alone.
     expect(walkFolder(dir, changed.listings, 2000 + 10 * 60_000).size).toMatchObject({ listed: 3, reused: 0 });
+  });
+
+  it("reads a folder that had only just changed again, as a file added in the same clock tick leaves its mtime alone", () => {
+    write("media/a.mov", 1000);
+    const first = walkFolder(dir, new Map(), 0);
+    expect(first.size).toMatchObject({ files: 1, listed: 2 });
+    write("media/b.mov", 40);
+    // Whether or not media's mtime moved, its listing from a moment ago isn't trusted.
+    expect(walkFolder(dir, first.listings, 1000).size).toEqual({ bytes: 1040, files: 2, listed: 2, reused: 0 });
   });
 });
 
