@@ -1,4 +1,4 @@
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 /// Projects with their threads, as the desktop sidebar lists them; picking one opens it on the host too.
@@ -7,29 +7,29 @@ struct SidebarView: View {
 
     private var selection: Binding<String?> {
         Binding(
-            get: { model.store.state?.meta.threadId },
+            get: { model.state?.meta.threadId },
             set: { threadId in
-                guard let threadId, threadId != model.store.state?.meta.threadId else { return }
-                model.send(.selectThread(threadId: threadId))
+                guard let threadId, threadId != model.state?.meta.threadId else { return }
+                model.send(ClientMessageSelectThread(threadId: threadId))
             }
         )
     }
 
     var body: some View {
         List(selection: selection) {
-            if let meta = model.store.state?.meta {
+            if let meta = model.state?.meta {
                 if meta.projects.isEmpty {
                     Text("No projects yet. Add one in Linker-Edit on the computer.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(meta.projects.filter { !$0.archived || $0.threads.contains { !$0.archived } }) { project in
+                ForEach(meta.projects.filter { !$0.archived || $0.threads.contains { !$0.archived } }, id: \.id) { project in
                     Section {
-                        ForEach(project.threads.filter { !$0.archived && $0.settledAt == nil }) { thread in
+                        ForEach(project.threads.filter { !$0.archived && $0.settledAt == nil }, id: \.id) { thread in
                             ThreadRow(thread: thread).tag(thread.id)
                         }
                     } header: {
-                        ProjectHeader(project: project) { model.send(.newThread(projectId: project.id)) }
+                        ProjectHeader(project: project) { model.send(ClientMessageNewThread(projectId: project.id)) }
                     }
                 }
             } else {
@@ -40,7 +40,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle(model.store.state?.meta.computer.nilIfEmpty ?? model.endpoint?.displayName ?? "Linker-Edit")
+        .navigationTitle(model.state?.meta.computer.nilIfEmpty ?? model.endpoint?.displayName ?? "Linker-Edit")
         .safeAreaBar(edge: .bottom) { HostFooter() }
     }
 }

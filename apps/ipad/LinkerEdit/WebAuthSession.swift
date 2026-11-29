@@ -1,38 +1,40 @@
 import AuthenticationServices
-import LinkerEditKit
+import LinkerEditCore
 import UIKit
 
 /// Linker's sign-in page in ASWebAuthenticationSession, which hands back the linkeredit:// address it ends on.
-final class WebAuthSession: WebAuthenticator, @unchecked Sendable {
+final class WebAuthSession: NSObject, WebAuthenticator {
     /// Kept while the sheet is up.
     private var current: ASWebAuthenticationSession?
     private var anchor: WindowAnchor?
 
-    func authenticate(url: URL, callbackScheme: String) async throws -> URL {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-            Task { @MainActor in
-                self.start(url: url, callbackScheme: callbackScheme, continuation: continuation)
-            }
+    /// The core's WebAuthenticator.authenticate, which SKIE leaves to Swift in its callback form. Answers nil when
+    /// the person closes the sheet.
+    func __authenticate(url: String, callbackScheme: String, completionHandler: @escaping (String?, Error?) -> Void) {
+        Task { @MainActor in
+            self.start(url: url, callbackScheme: callbackScheme, completionHandler: completionHandler)
         }
     }
 
     @MainActor
-    private func start(url: URL, callbackScheme: String, continuation: CheckedContinuation<URL, Error>) {
+    private func start(url: String, callbackScheme: String, completionHandler: @escaping (String?, Error?) -> Void) {
         var finished = false
-        let finish = { (result: Result<URL, Error>) in
+        let finish = { (callback: String?, error: Error?) in
             guard !finished else { return }
             finished = true
             self.current = nil
             self.anchor = nil
-            continuation.resume(with: result)
+            completionHandler(callback, error)
         }
-        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { callback, error in
-            if let callback {
-                finish(.success(callback))
-            } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
-                finish(.failure(ConnectError.cancelled))
+        guard let page = URL(string: url) else {
+            finish(nil, Self.problem("Couldn't open Linker's sign-in."))
+            return
+        }
+        let session = ASWebAuthenticationSession(url: page, callbackURLScheme: callbackScheme) { callback, error in
+            if let error, (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
+                finish(nil, error)
             } else {
-                finish(.failure(error ?? ConnectError.cancelled))
+                finish(callback?.absoluteString, nil)
             }
         }
         let anchor = WindowAnchor()
@@ -40,8 +42,12 @@ final class WebAuthSession: WebAuthenticator, @unchecked Sendable {
         current = session
         self.anchor = anchor
         if !session.start() {
-            finish(.failure(ConnectError.badResponse("Couldn't open Linker's sign-in.")))
+            finish(nil, Self.problem("Couldn't open Linker's sign-in."))
         }
+    }
+
+    private static func problem(_ text: String) -> NSError {
+        NSError(domain: "LinkerEdit", code: 0, userInfo: [NSLocalizedDescriptionKey: text])
     }
 }
 

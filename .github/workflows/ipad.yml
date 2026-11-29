@@ -1,19 +1,26 @@
 name: iPad
 
-# The native iPad app (apps/ipad) builds only on macOS, so this is where its Swift is compiled and tested.
+# The native iPad app (apps/ipad) builds only on macOS, so this is where its Swift is compiled and tested, on the
+# Kotlin core (packages/mobile-core) built into LinkerEditCore.xcframework.
 on:
   pull_request:
     paths:
       - "apps/ipad/**"
-      # The Swift fixture test reads these until M3 moves the app onto the Kotlin core.
-      - "packages/mobile-core/src/commonTest/resources/fixtures/**"
+      # The app's logic is the Kotlin core.
+      - "packages/mobile-core/build.gradle.kts"
+      - "packages/mobile-core/src/commonMain/**"
+      - "packages/mobile-core/src/iosMain/**"
+      - "gradle/**"
       - ".github/workflows/ipad.yml"
   push:
     branches: [main]
     paths:
       - "apps/ipad/**"
-      # The Swift fixture test reads these until M3 moves the app onto the Kotlin core.
-      - "packages/mobile-core/src/commonTest/resources/fixtures/**"
+      # The app's logic is the Kotlin core.
+      - "packages/mobile-core/build.gradle.kts"
+      - "packages/mobile-core/src/commonMain/**"
+      - "packages/mobile-core/src/iosMain/**"
+      - "gradle/**"
       - ".github/workflows/ipad.yml"
   workflow_dispatch:
 
@@ -43,6 +50,15 @@ jobs:
           sudo xcode-select -s "$xcode"
           xcodebuild -version
           swift --version
+
+      # The same JDK as mobile-core.yml. SKIE compiles Swift into the framework with the Xcode above.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build LinkerEditCore.xcframework
+        run: ./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework
 
       - name: Generate the Xcode project
         working-directory: apps/ipad
@@ -85,18 +101,6 @@ jobs:
           curl --silent --fail --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$LINKER_EDIT_PORT/api/hello" \
             || { cat "$RUNNER_TEMP/server.log"; exit 1; }
 
-      - name: Test LinkerEditKit
-        working-directory: apps/ipad/Packages/LinkerEditKit
-        env:
-          TEST_RUNNER_LINKER_EDIT_URL: http://127.0.0.1:${{ env.LINKER_EDIT_PORT }}
-        run: |
-          xcodebuild test -quiet \
-            -scheme LinkerEditKit \
-            -destination "id=${{ steps.simulator.outputs.udid }}" \
-            -parallel-testing-enabled NO \
-            -resultBundlePath "$RUNNER_TEMP/LinkerEditKit.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
-
       - name: Test the app (UI tests)
         working-directory: apps/ipad
         env:
@@ -112,11 +116,9 @@ jobs:
       # Every test must have run: the ones against the real server skip themselves without it.
       - name: Test summary
         run: |
-          for result in LinkerEditKit LinkerEdit; do
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$result.xcresult" --compact > "$RUNNER_TEMP/$result-summary.json"
-            jq -c '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/$result-summary.json"
-            jq -e '.failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/$result-summary.json" > /dev/null
-          done
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/LinkerEdit.xcresult" --compact > "$RUNNER_TEMP/summary.json"
+          jq -c '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
+          jq -e '.failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/summary.json" > /dev/null
 
       - name: Collect screenshots
         if: always()
