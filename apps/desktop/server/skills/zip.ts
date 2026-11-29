@@ -46,7 +46,8 @@ function entries(zip: Uint8Array): Entry[] {
     if (!fits(at, 46) || u32(at) !== ENTRY) throw new Error("It's damaged.");
     const nameLength = u16(at + 28);
     const path = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength));
-    if (!path.endsWith("/")) found.push({ path, flags: u16(at + 8), method: u16(at + 10), packedSize: u32(at + 20), size: u32(at + 24), local: u32(at + 42) });
+    // Windows PowerShell and .NET end a folder's entry with a backslash.
+    if (!/[/\\]$/.test(path)) found.push({ path, flags: u16(at + 8), method: u16(at + 10), packedSize: u32(at + 20), size: u32(at + 24), local: u32(at + 42) });
     at += 46 + nameLength + u16(at + 30) + u16(at + 32);
   }
   return found;
