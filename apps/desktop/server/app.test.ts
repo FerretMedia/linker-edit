@@ -771,6 +771,7 @@ const EARLIER_CUT: HistoryEntry = {
   changes: [],
   thread: null,
   timelines: [],
+  graphics: [],
 };
 
 describe("app edit history", () => {

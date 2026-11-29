@@ -43,8 +43,13 @@ export interface Saved {
 }
 
 export interface History {
-  /** Saves Resolve's open project. Without a turn the change is the user's own. Null when nothing changed. */
+  /** Saves what the project works on: Resolve's open project, or its graphics. Without a turn the change is the user's own. Null when nothing changed. */
   record(turn?: AgentTurn): Promise<Saved | null>;
+  /**
+   * A graphic project's history puts back the graphics a save changed, as they were in it, as a new save: its hash, and
+   * the graphics. Null when they are as in it already. A video's has none: its agent rebuilds timelines (restore_timeline).
+   */
+  restore?(commit: string): Promise<{ commit: string; graphics: string[] } | null>;
   /** The last few saves, for an agent starting a new chat. Empty when there is no history yet. */
   recentContext(): Promise<string>;
   /** The newest saves, for the history panel. */
@@ -177,6 +182,7 @@ function parseEntry([commit = "", date = "", author = "", email = "", body = ""]
     changes: section(body, "Changes"),
     thread,
     timelines: [],
+    graphics: [],
   };
 }
 

@@ -261,6 +261,11 @@ export interface HistoryEntry {
   /** The Linker-Edit thread the agent's turn ran in; null for other saves. */
   thread: string | null;
   timelines: TimelineStrip[];
+  /**
+   * In a graphic project: the graphics the save changed, by name. Each one's render in it is at
+   * /graphic/<project id>/<commit>/<name>.png.
+   */
+  graphics: string[];
 }
 
 export type MediaKind = "video" | "image" | "audio" | "unsupported" | "missing";
