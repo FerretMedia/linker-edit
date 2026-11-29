@@ -2,8 +2,9 @@
 // Protocol details follow T3 Code's Antigravity ACP integration (MIT, see NOTICE).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import * as os from "node:os";
 import * as readline from "node:readline";
-import type { ApprovalMode, ToolStatus } from "../../shared/protocol.ts";
+import type { AgentModel, ApprovalMode, ModelChoice, ToolStatus } from "../../shared/protocol.ts";
 import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import type { AppConfig } from "../config.ts";
 import { EDITING_RULES, LINKER_MCP_NAME } from "../rules.ts";
@@ -34,6 +35,7 @@ export interface AntigravityProbe {
   account: { email?: string; plan?: string } | null;
   message?: string;
   signIn?: string;
+  models?: AgentModel[];
 }
 
 export class AcpRpcError extends Error {
@@ -215,6 +217,107 @@ function deadline(ms: number): { promise: Promise<never>; clear: () => void } {
   return { promise, clear: () => clearTimeout(timer) };
 }
 
+const acpProbeEnv = (): NodeJS.ProcessEnv => ({
+  ...process.env,
+  SSH_CONNECTION: process.env.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
+  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+});
+
+/** A select option of an ACP session's configOptions, its grouped choices flattened, as T3 Code reads them. */
+interface AcpSelect {
+  id: string;
+  currentValue?: string;
+  choices: { value: string; name: string }[];
+}
+
+function acpSelect(configOptions: unknown, match: (option: Record<string, unknown>) => boolean): AcpSelect | undefined {
+  const option = Array.isArray(configOptions) ? configOptions.find((each) => isRecord(each) && each.type === "select" && match(each)) : undefined;
+  if (!isRecord(option) || typeof option.id !== "string") return undefined;
+  const entries = (Array.isArray(option.options) ? option.options : []).flatMap((entry: unknown) =>
+    isRecord(entry) && Array.isArray(entry.options) ? entry.options : [entry],
+  );
+  const choices = entries.flatMap((entry: unknown) =>
+    isRecord(entry) && typeof entry.value === "string" && entry.value.trim()
+      ? [{ value: entry.value, name: typeof entry.name === "string" && entry.name.trim() ? entry.name : entry.value }]
+      : [],
+  );
+  return { id: option.id, ...(typeof option.currentValue === "string" ? { currentValue: option.currentValue } : {}), choices };
+}
+
+const modelSelect = (configOptions: unknown) => acpSelect(configOptions, (option) => option.id === "model" || option.category === "model");
+/** Antigravity 1.4 and later report a model's thinking as its own option, and only for the session's model. */
+const thoughtSelect = (configOptions: unknown) => acpSelect(configOptions, (option) => option.category === "thought_level");
+const configOptionsOf = (answer: unknown) => (isRecord(answer) && Array.isArray(answer.configOptions) ? answer.configOptions : undefined);
+
+/**
+ * Antigravity's models, from a session that is never prompted, so reading them costs nothing. A model's thought
+ * levels show only while it is the session's model, so each one is picked in turn, as T3 Code does.
+ */
+export async function antigravityModels(acp: Pick<AcpClient, "request">, cwd: string): Promise<AgentModel[]> {
+  const created = await acp.request("session/new", { cwd, mcpServers: [] });
+  const sessionId = isRecord(created) ? created.sessionId : undefined;
+  const model = modelSelect(configOptionsOf(created));
+  if (typeof sessionId !== "string" || !model) return [];
+  const levels = new Map<string, AcpSelect | undefined>();
+  if (model.currentValue) levels.set(model.currentValue, thoughtSelect(configOptionsOf(created)));
+  for (const { value } of model.choices) {
+    if (levels.has(value)) continue;
+    const answer = await acp.request("session/set_config_option", { sessionId, configId: model.id, value }).catch(() => undefined);
+    levels.set(value, thoughtSelect(configOptionsOf(answer)));
+  }
+  const seen = new Set<string>();
+  return model.choices.flatMap(({ value, name }) => {
+    if (seen.has(value)) return [];
+    seen.add(value);
+    const thought = levels.get(value);
+    const efforts = thought?.choices.map((choice) => choice.value) ?? [];
+    return [
+      {
+        id: value,
+        name,
+        efforts,
+        ...(thought?.currentValue && efforts.includes(thought.currentValue) ? { defaultEffort: thought.currentValue } : {}),
+        ...(value === model.currentValue ? { isDefault: true } : {}),
+      },
+    ];
+  });
+}
+
+export interface VerifyAntigravityOptions {
+  spawnAcp?: SpawnAcp;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Starts an Antigravity binary and runs ACP `initialize` to prove it executes on this computer without opening a
+ * browser or checking sign-in. Returns the reported agent version when present.
+ */
+export async function verifyAntigravityBinary(
+  executablePath: string,
+  version: string,
+  options: VerifyAntigravityOptions = {},
+): Promise<string | null> {
+  if (options.signal?.aborted) throw options.signal.reason ?? new Error("Aborted");
+  const spawnAcp = options.spawnAcp ?? defaultSpawnAcp;
+  const client = createAcpClient(spawnAcp(executablePath, ["acp", "--disable-telemetry"], { env: acpProbeEnv() }));
+  const timeout = deadline(options.timeoutMs ?? CLI_TIMEOUT_MS);
+  const onAbort = () => client.close();
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const init = (await Promise.race([
+      client.request("initialize", initializeParams(version)),
+      timeout.promise,
+    ])) as AcpInitializeResult | undefined;
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error("Aborted");
+    return typeof init?.agentInfo?.version === "string" ? init.agentInfo.version : null;
+  } finally {
+    options.signal?.removeEventListener("abort", onAbort);
+    timeout.clear();
+    client.close();
+  }
+}
+
 export interface ProbeAntigravityOptions extends ResolveAntigravityOptions {
   spawnAcp?: SpawnAcp;
   timeoutMs?: number;
@@ -242,15 +345,7 @@ export async function probeAntigravity(
 
   const signIn = antigravitySignInCommand(binary, options.platform);
   const spawnAcp = options.spawnAcp ?? defaultSpawnAcp;
-  const client = createAcpClient(
-    spawnAcp(binary.path, ["acp", "--disable-telemetry"], {
-      env: {
-        ...process.env,
-        SSH_CONNECTION: process.env.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
-        AGY_CLI_DISABLE_AUTO_UPDATE: "true",
-      },
-    }),
-  );
+  const client = createAcpClient(spawnAcp(binary.path, ["acp", "--disable-telemetry"], { env: acpProbeEnv() }));
   const timeout = deadline(options.timeoutMs ?? CLI_TIMEOUT_MS);
   let agentVersion: string | null = null;
   try {
@@ -260,13 +355,15 @@ export async function probeAntigravity(
         agentVersion = typeof init?.agentInfo?.version === "string" ? init.agentInfo.version : null;
         try {
           await client.request("authenticate", { methodId: "oauth-personal" });
-          return { state: "ready", version: agentVersion, account: null, signIn };
         } catch (error) {
           if (isAntigravitySignInError(error)) {
             return { state: "signed_out", version: agentVersion, account: null, signIn, message: `Run "${signIn}" in a terminal, then check again.` };
           }
           return { state: "error", version: agentVersion, account: null, signIn, message: errorText(error) };
         }
+        // Only a signed-in Antigravity lists its models; the last good list stays when it can't.
+        const models = await antigravityModels(client, os.tmpdir()).catch(() => []);
+        return { state: "ready", version: agentVersion, account: null, signIn, ...(models.length ? { models } : {}) };
       })(),
       timeout.promise,
     ]);
@@ -425,6 +522,8 @@ function selectPermissionOption(options: unknown, kinds: readonly string[]): { o
 
 export interface AntigravitySessionOptions extends ResolveAntigravityOptions {
   resumeId?: string;
+  /** The model and effort, read before each turn; the session's own without it. */
+  choice?: () => ModelChoice;
   rules?: () => string;
   scope?: AgentScope;
   spawnAcp?: SpawnAcp;
@@ -473,6 +572,9 @@ export function createAntigravitySession(
   let supportsSystemPromptAppend = false;
   let supportsResume = false;
   let activeTurn: ActiveTurn | null = null;
+  // The open session's configOptions, and what this session set in it.
+  let configOptions: unknown;
+  let applied: ModelChoice = {};
 
   function handleSessionUpdate(params: unknown) {
     const turn = activeTurn;
@@ -633,12 +735,14 @@ export function createAntigravitySession(
       signal.addEventListener("abort", abortOpen, { once: true });
       try {
         if (sessionId && supportsResume) {
-          await opening.request("session/resume", {
-            sessionId,
-            cwd: config.workspaceDir,
-            mcpServers,
-            ...(meta ? { _meta: meta } : {}),
-          });
+          configOptions = configOptionsOf(
+            await opening.request("session/resume", {
+              sessionId,
+              cwd: config.workspaceDir,
+              mcpServers,
+              ...(meta ? { _meta: meta } : {}),
+            }),
+          );
           activeSessionId = sessionId;
         } else {
           const created = (await opening.request("session/new", {
@@ -649,15 +753,38 @@ export function createAntigravitySession(
           if (typeof created?.sessionId !== "string" || !created.sessionId) {
             throw new Error("Antigravity started a session without a sessionId.");
           }
+          configOptions = configOptionsOf(created);
           sessionId = created.sessionId;
           activeSessionId = sessionId;
         }
+        applied = {};
       } finally {
         signal.removeEventListener("abort", abortOpen);
       }
     }
 
     return { acp: client, id: activeSessionId };
+  }
+
+  /**
+   * Puts the session on the chosen model and effort before a turn. A resumed session comes back on its default, so
+   * it is set again then; a model Antigravity no longer lists is still asked for, and its refusal shows.
+   */
+  async function applyChoice(acp: AcpClient, id: string) {
+    const { model, effort } = options.choice?.() ?? {};
+    const set = async (configId: string, value: string) => {
+      const answer = await acp.request("session/set_config_option", { sessionId: id, configId, value });
+      configOptions = configOptionsOf(answer) ?? configOptions;
+    };
+    if (model !== undefined && model !== (applied.model ?? modelSelect(configOptions)?.currentValue)) {
+      await set(modelSelect(configOptions)?.id ?? "model", model);
+      applied = { model };
+    }
+    const thought = thoughtSelect(configOptions);
+    if (effort !== undefined && thought && effort !== (applied.effort ?? thought.currentValue)) {
+      await set(thought.id, effort);
+      applied = { ...applied, effort };
+    }
   }
 
   return {
@@ -668,6 +795,7 @@ export function createAntigravitySession(
       let id: string;
       try {
         ({ acp, id } = await ensureSession(signal));
+        await applyChoice(acp, id);
       } catch (error) {
         if (signal.aborted) return;
         throw error;

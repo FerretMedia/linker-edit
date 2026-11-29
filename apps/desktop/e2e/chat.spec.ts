@@ -24,10 +24,23 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   // The recorded turn ends with about 45K of Claude's 1M-token window in use.
   await expect(page.getByRole("button", { name: "Context: 4% used" })).toBeVisible();
 
-  // A new thread starts empty; the first one is still there to go back to.
+  // The thread's next message goes to the model and effort picked in the composer.
+  const model = page.getByTitle("Agent and model");
+  const effort = page.getByTitle(/^Effort/);
+  await expect(model).toHaveText("Opus 5.5");
+  await model.click();
+  await page.getByRole("menuitemradio", { name: "Fable 5.2" }).click();
+  await effort.click();
+  await page.getByRole("menuitemradio", { name: "Max" }).click();
+  await expect(model).toHaveText("Fable 5.2");
+  await expect(effort).toHaveText("Max");
+
+  // A new thread starts empty, on the agent's default model; the first one is still there to go back to.
   const sidebar = page.getByRole("navigation");
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await expect(page.getByText("What are we editing?")).toBeVisible();
+  await expect(model).toHaveText("Opus 5.5");
   await sidebar.getByRole("button", { name: /Check whether Resolve is reachable/ }).click();
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();
+  await expect(effort).toHaveText("Max");
 });

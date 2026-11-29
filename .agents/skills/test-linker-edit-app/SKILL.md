@@ -50,7 +50,8 @@ Open `http://127.0.0.1:4380`. With `LINKER_EDIT_REPLAY`, a sent message plays a
 recorded Claude turn: free, and it never reaches Resolve. Settings → Agents
 asks this computer's Claude Code, Codex and Antigravity who is signed in; to show
 another state, set `LINKER_EDIT_FAKE_AGENTS` to a JSON file of answers, read again
-with each **Check again**, as `playwright.config.ts` writes one. Rebuild after each
+with each **Check again**, as `playwright.config.ts` writes one. An answer's
+`models` fill the composer's model menu and the agent's Model and Effort rows. Rebuild after each
 change to `src/`; restart the server after a change to `server/`.
 
 To work with real Resolve data or a real agent, ask the developer first and use

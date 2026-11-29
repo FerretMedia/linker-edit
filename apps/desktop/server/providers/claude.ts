@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ApprovalMode } from "../../shared/protocol.ts";
+import type { EffortLevel, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ApprovalMode, ModelChoice } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
 import { EDITING_RULES, LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
@@ -40,6 +40,8 @@ export interface ClaudeSessionOptions {
   rules?: () => string;
   /** The thread and its project's kind; a video project's tools without it. */
   scope?: AgentScope;
+  /** The model and effort, read when each turn starts; Claude Code's own without it. */
+  choice?: () => ModelChoice;
 }
 
 export const CONTEXT_OVERFLOW_NOTICE =
@@ -76,7 +78,7 @@ const userClaudeFiles = () => `${(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.
 export function createClaudeSession(
   config: AppConfig,
   approvalMode: () => ApprovalMode,
-  { runQuery = query, resumeId, now = Date.now, rules = () => EDITING_RULES, scope }: ClaudeSessionOptions = {},
+  { runQuery = query, resumeId, now = Date.now, rules = () => EDITING_RULES, scope, choice = () => ({}) }: ClaudeSessionOptions = {},
 ): ProviderSession {
   const inResolve = PROJECT_KINDS[scope?.kind ?? "video"].worksIn === "resolve";
   let sessionId = resumeId;
@@ -167,11 +169,15 @@ export function createClaudeSession(
     if (signal.aborted) stop();
     signal.addEventListener("abort", stop, { once: true });
 
+    // Resuming on another model or effort keeps the conversation.
+    const { model: chosen, effort } = choice();
     const run = runQuery({
       prompt: text,
       options: {
         cwd: config.workspaceDir,
         resume: sessionId,
+        ...(chosen === undefined ? {} : { model: chosen }),
+        ...(effort === undefined ? {} : { effort: effort as EffortLevel }),
         abortController,
         systemPrompt: { type: "preset", preset: "claude_code", append: rules() },
         mcpServers: {

@@ -20,6 +20,7 @@ import type {
   LibraryView,
   LinkerConnect,
   LocalLink,
+  ModelChoice,
   PreviewState,
   ProjectKind,
   ProjectSidebarChanges,
@@ -59,7 +60,8 @@ import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type Drive
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROGRAM_NAME, PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
-import { AGENTS, createAgents, isProvider, type AgentProbe } from "./providers/agents.ts";
+import { AGENTS, createAgents, isProvider, modelChoice, type AgentProbe } from "./providers/agents.ts";
+import type { AgentInstaller } from "./providers/antigravity-install.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
@@ -89,7 +91,7 @@ export interface AppOptions {
   store: ProjectStore;
   /**
    * resumeId continues a conversation from before a restart; dir is the project's working folder, and scope the
-   * thread and its project's kind. rules gives the agent's rules for the project as they are when a turn starts.
+   * thread and its project's kind. rules and choice, the thread's model and effort, are read when a turn starts.
    */
   createSession: (
     provider: Provider,
@@ -98,10 +100,13 @@ export interface AppOptions {
     resumeId: string | undefined,
     rules: () => string,
     scope: AgentScope,
+    choice: () => ModelChoice,
   ) => ProviderSession;
   checkResolve: () => Promise<ResolveCheck>;
   /** Asks an agent's CLI whether it works and is signed in; without it, every agent is taken to work. */
   probeAgent?: (provider: Provider) => Promise<AgentProbe>;
+  /** Managed on-demand installers for non-bundled agents (e.g. Antigravity). */
+  agentInstallers?: Partial<Record<Provider, AgentInstaller>>;
   /** Each project's edit history in its folder, by the program the project works in; saving is off without one. */
   histories?: Partial<Record<WorksIn, (dir: string, checkProject: ProjectCheck) => History>>;
   /** Renders timelines through Resolve for the preview panel. */
@@ -263,8 +268,14 @@ export function createApp(options: AppOptions) {
   let toolCalls = 0;
   // New threads start with the agent picked last, or one that's on while it's off.
   let lastProvider: Provider = options.settings?.load().defaultProvider ?? "claude";
-  const agents = createAgents({ probe: options.probeAgent, settings: options.settings, changed: () => sendMeta() });
-  const startingProvider = () => (agents.enabled(lastProvider) && agents.state(lastProvider) !== "not_installed" ? lastProvider : agents.fallback());
+  const agents = createAgents({
+    probe: options.probeAgent,
+    installers: options.agentInstallers,
+    settings: options.settings,
+    changed: () => sendMeta(),
+  });
+  const startingProvider = () =>
+    agents.enabled(lastProvider) && agents.state(lastProvider) !== "not_installed" && !agents.installing(lastProvider) ? lastProvider : agents.fallback();
   const watch = createResolveWatch();
   /**
    * The running turn looks at another project, read only; back is where Resolve goes after it, and opened says the
@@ -357,11 +368,16 @@ export function createApp(options: AppOptions) {
     const project = projects.get(projectId)!;
     const thread = createThread(saved, {
       approvalMode: () => approvalMode,
-      createSession: (provider, resumeId) =>
-        options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved), {
-          thread: saved.id,
-          kind: project.saved.kind,
-        }),
+      createSession: (provider, choice, resumeId) =>
+        options.createSession(
+          provider,
+          () => approvalMode,
+          project.saved.dir,
+          resumeId,
+          () => collections.rulesFor(project.saved),
+          { thread: saved.id, kind: project.saved.kind },
+          choice,
+        ),
       history: () => project.history,
       backup: () => (options.backupProject ? options.backupProject(project.saved.dir) : Promise.resolve(null)),
       changeRefusal: async () => (visit ? VISIT_REFUSAL : PROJECT_KINDS[project.saved.kind].ownsResolveProject ? midTurnRefusal(project) : SETUP_REFUSAL),
@@ -422,15 +438,17 @@ export function createApp(options: AppOptions) {
   function newThread(projectId: string): Thread {
     // An untouched new thread is reused rather than piling up.
     const empty = projectThreads(projectId).find((thread) => thread.empty && !thread.archived && !thread.busy);
+    const provider = startingProvider();
     if (empty) {
-      empty.setProvider(startingProvider());
+      empty.select(provider, agents.newThreads(provider));
       return empty;
     }
     const now = new Date().toISOString();
     return addThread(projectId, {
       id: randomUUID(),
       title: DEFAULT_TITLE,
-      provider: startingProvider(),
+      provider,
+      ...agents.newThreads(provider),
       resumeId: null,
       items: [],
       context: null,
@@ -775,6 +793,8 @@ export function createApp(options: AppOptions) {
       threadId: entry ? threadId : null,
       projectId: entry?.projectId ?? null,
       provider: entry?.thread.provider ?? startingProvider(),
+      model: entry?.thread.choice.model ?? null,
+      effort: entry?.thread.choice.effort ?? null,
       defaultProvider: startingProvider(),
       agents: shared.agents,
       approvalMode,
@@ -2004,21 +2024,52 @@ export function createApp(options: AppOptions) {
         current?.thread.stop();
         break;
       case "set_provider":
-      case "set_default_provider":
+      case "set_default_provider": {
         if (!isProvider(message.provider)) break;
         if (!agents.enabled(message.provider)) {
           toast(client, `${AGENTS[message.provider].label} is turned off in Settings → Agents.`);
+          break;
+        }
+        if (agents.installing(message.provider)) {
+          toast(client, `${AGENTS[message.provider].label} is installing. Wait for it to finish.`);
           break;
         }
         if (agents.state(message.provider) === "not_installed") {
           toast(client, `${AGENTS[message.provider].label} isn't installed. Install it in Settings → Agents.`);
           break;
         }
+        if (message.type === "set_provider" && current) {
+          const asked = modelChoice(message);
+          if (!asked) break;
+          const { thread } = current;
+          // What runs even when the CLI no longer lists it: the thread's own, or what another agent's new threads start with.
+          const kept = message.provider === thread.provider ? thread.choice : agents.newThreads(message.provider);
+          const choice = asked.model === undefined && asked.effort === undefined ? kept : asked;
+          const refusal = agents.choiceRefusal(message.provider, choice, kept);
+          if (refusal) {
+            toast(client, refusal);
+            break;
+          }
+          thread.select(message.provider, choice);
+        }
         lastProvider = message.provider;
         options.settings?.save({ defaultProvider: lastProvider });
-        if (message.type === "set_provider") current?.thread.setProvider(message.provider);
         sendMeta();
         break;
+      }
+      case "set_agent_defaults": {
+        const choice = isProvider(message.provider) && modelChoice(message);
+        if (!choice) break;
+        const refusal = agents.setNewThreads(message.provider, choice);
+        if (refusal) toast(client, refusal);
+        break;
+      }
+      case "set_model_hidden": {
+        if (!isProvider(message.provider) || typeof message.model !== "string" || typeof message.hidden !== "boolean") break;
+        const refusal = agents.setModelHidden(message.provider, message.model, message.hidden);
+        if (refusal) toast(client, refusal);
+        break;
+      }
       case "check_agents":
         agents.check();
         break;
@@ -2028,6 +2079,20 @@ export function createApp(options: AppOptions) {
         if (refusal) toast(client, refusal);
         break;
       }
+      case "install_agent": {
+        if (!isProvider(message.provider)) break;
+        const refusal = agents.install(message.provider);
+        if (refusal) toast(client, refusal);
+        break;
+      }
+      case "cancel_agent_install":
+        if (isProvider(message.provider)) agents.cancelInstall(message.provider);
+        break;
+      case "remove_agent_install":
+        if (isProvider(message.provider)) {
+          void agents.removeInstall(message.provider).then((refusal) => refusal && toast(client, refusal));
+        }
+        break;
       case "set_approval_mode":
         // Anything but "ask" would let every call run.
         if (message.mode !== "ask" && message.mode !== "auto") break;
