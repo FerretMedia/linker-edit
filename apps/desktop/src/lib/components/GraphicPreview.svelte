@@ -2,9 +2,9 @@
   // A graphic project's panel: the agent's latest render of its newest graphic, and Open in GIMP to finish it by hand.
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Image from "@lucide/svelte/icons/image";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import X from "@lucide/svelte/icons/x";
   import type { GimpStatus, GraphicView } from "#shared/protocol.ts";
+  import GimpOutdatedNote from "#lib/components/GimpOutdatedNote.svelte";
   import { useHost } from "#lib/hostContext.ts";
 
   let {
@@ -63,13 +63,7 @@
         <p class="rounded-md border border-dashed px-3 py-8 text-center text-xs text-muted-foreground">No render yet. Each render the agent makes shows here.</p>
       {/if}
       {#if graphic.outdatedInGimp}
-        <p class="flex gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
-          <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-          <span>
-            The agent changed this graphic after you opened it in GIMP, and GIMP still shows the version from before. Saving there would undo
-            the agent's change: use File › Revert in GIMP first, or open it again from here.
-          </span>
-        </p>
+        <GimpOutdatedNote />
       {/if}
       <div class="flex items-center gap-3">
         <button
