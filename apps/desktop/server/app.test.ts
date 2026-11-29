@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
 import type { AppState, ClientMessage, DriveSync, GraphicView, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
@@ -8,10 +9,14 @@ import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import type { Gimp } from "./gimp/gimp.ts";
+import type { GraphicProject } from "./gimp/tools.ts";
+import { fileCollectionStore } from "./collections/store.ts";
+import { linkerWithOrgs } from "./collections/testing.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
+import { writeBrief } from "./projects/brief.ts";
 import { fileProjectStore, NEW_THREAD_SIDEBAR, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import type { PreviewEvent, PreviewRenderer } from "./preview/preview.ts";
@@ -82,7 +87,10 @@ function connected(project: string | null, projectId: string | null = null): Res
 const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
-  Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills">
+  Pick<
+    AppOptions,
+    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker"
+  >
 > & {
   store?: S;
   /** Every video project's. */
@@ -131,6 +139,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
       gimp: options.graphicHistory ? createGraphicHistory : undefined,
     },
     preview: options.preview,
+    timelineStills: options.timelineStills,
     resolveProjects: options.resolveProjects,
     resolveTools: options.resolveTools,
     backupProject: options.backupProject,
@@ -140,6 +149,9 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     gimp: options.gimp,
     driveSync: options.driveSync,
     skills: options.skills,
+    collections: options.collections,
+    templates: options.templates,
+    linker: options.linker,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -1664,23 +1676,32 @@ describe("graphic projects", () => {
   /** A GIMP that says what it was asked to run and to open, and saves a render when asked for one. */
   function fakeGimp(installed = true) {
     const runs: string[] = [];
+    const inputs: Record<string, unknown>[] = [];
     const opened: string[] = [];
+    const projects: GraphicProject[] = [];
     const gimp: Gimp = {
       status: () => (installed ? { state: "found", console: "gimp-console-3.exe", app: "gimp-3.exe", version: "3.2.8" } : { state: "not_installed", download: GIMP_DOWNLOAD_URL }),
       check: async () => gimp.status(),
       onStatus: () => {},
-      run: async (tool, input, dir) => {
+      run: async (tool, input, project) => {
+        const dir = project.projectDir;
         runs.push(`${tool} in ${dir}`);
+        inputs.push(input);
+        projects.push(project);
         if (tool === "render") {
           fs.mkdirSync(path.join(dir, "renders"), { recursive: true });
           fs.writeFileSync(path.join(dir, "renders", `${String(input.name)}.png`), "png");
         }
         return { text: "{}", isError: false };
       },
+      preview: async ({ out }) => {
+        fs.writeFileSync(out, "png");
+        return { width: 1280, height: 720, layers: [] };
+      },
       open: (file) => void opened.push(file),
       close: () => {},
     };
-    return { gimp, runs, opened };
+    return { gimp, runs, inputs, opened, projects };
   }
 
   it("runs a graphic turn while a video turn has Resolve, with GIMP's tools and not Resolve's", async () => {
@@ -1813,15 +1834,128 @@ describe("graphic projects", () => {
     expect(client.graphics.at(-1)).toMatchObject({ outdatedInGimp: false });
   });
 
+  it("starts a graphic from a template of its brand or Your own, which stays byte for byte as it was, and lists them all with previews", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-template-app-"));
+    const own = path.join(home, "templates");
+    const { gimp, projects: called } = fakeGimp();
+    const harness = setupWith(
+      {
+        store: fileProjectStore({ root: path.join(home, "projects"), legacyDir: path.join(home, "workspace") }),
+        collections: fileCollectionStore({ root: home }),
+        templates: own,
+        linker: linkerWithOrgs([{ id: "org_ferret", name: "Ferret Media", imageUrl: null }]),
+        gimp,
+      },
+      async () => {
+        await harness.app.graphicTool("list_templates", {}, harness.client.state.threadId);
+      },
+    );
+    const { app, client, send, turnDone } = harness;
+    const brand = client.state.collections.find((collection) => collection.name === "Ferret Media")!;
+    const brandDir = path.join(home, "collections", "ferret-media", "templates");
+    const drop = (collectionId: string | null, name: string, text: string) => app.addTemplate(collectionId, name, Readable.from([Buffer.from(text)]));
+    expect(await drop(null, "Thumbnail.xcf", "your own")).toEqual({ name: "Thumbnail", replaced: false });
+    await drop(null, "Story.xcf", "story");
+    await drop(brand.id, "Thumbnail.xcf", "the brand's");
+    await expect(drop("gone", "Thumbnail.xcf", "")).rejects.toThrow("is gone");
+    const before = fs.readFileSync(path.join(brandDir, "Thumbnail.xcf"));
+
+    // GIMP renders each preview behind the list, which then shows it.
+    const listed = (state: AppState) => [...(state.templates ?? []), ...state.collections.flatMap((collection) => collection.templates ?? [])];
+    await client.until((state) => listed(state).length === 3 && listed(state).every((template) => template.preview));
+    expect(client.state.templates).toEqual([
+      { name: "Story", file: path.join(own, "Story.xcf"), preview: { url: expect.stringMatching(/^\/template\/own\/Story\.png\?v=\d+-5$/), width: 1280, height: 720 } },
+      { name: "Thumbnail", file: path.join(own, "Thumbnail.xcf"), preview: expect.objectContaining({ url: expect.stringMatching(/^\/template\/own\/Thumbnail\.png/) }) },
+    ]);
+    expect(client.state.collections.find((collection) => collection.id === brand.id)!.templates).toEqual([
+      { name: "Thumbnail", file: path.join(brandDir, "Thumbnail.xcf"), preview: expect.objectContaining({ url: expect.stringMatching(new RegExp(`^/template/${brand.id}/Thumbnail\.png`)) }) },
+    ]);
+    expect(app.templatePreview("own", "Story")).toBe(path.join(own, ".previews", "Story.png"));
+    expect(app.templatePreview(brand.id, "Story")).toBeNull();
+    expect(app.templatePreview("own", "../Story")).toBeNull();
+
+    send({ type: "add_project", source: { kind: "graphic", name: "Episode 12", from: { template: "thumbnail" } }, collectionId: brand.id });
+    const project = client.state.projects.find((candidate) => candidate.kind === "graphic")!;
+    expect(project).toMatchObject({ name: "Episode 12" });
+    expect(fs.readFileSync(path.join(project.dir, "graphics", "Thumbnail.xcf"), "utf8")).toBe("the brand's");
+    expect(fs.readFileSync(path.join(brandDir, "Thumbnail.xcf")).equals(before)).toBe(true);
+    // Its agent's templates are Your own with the brand's on top.
+    send({ type: "send", text: "which templates are there?" });
+    await turnDone();
+    expect(called.at(-1)!.templates.map((template) => [template.name, template.root.label])).toEqual([
+      ["Story", "Your own"],
+      ["Thumbnail", 'Brand "Ferret Media"'],
+    ]);
+
+    send({ type: "add_project", source: { kind: "graphic", name: "Short", from: { template: "Banner" } } });
+    expect(client.toasts.at(-1)).toBe('There is no template "Banner" for it any more.');
+    send({ type: "remove_template", collectionId: null, name: "Story" });
+    expect(client.state.templates!.map((template) => template.name)).toEqual(["Thumbnail"]);
+    expect(fs.readdirSync(own)).toEqual([".previews", "Thumbnail.xcf"]);
+  });
+
+  it("edits a template itself in a project of its own, copying it before each turn so a change can be put back", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-edit-template-"));
+    const { gimp, runs, projects: called } = fakeGimp();
+    const harness = setupWith(
+      {
+        store: fileProjectStore({ root: path.join(home, "projects"), legacyDir: path.join(home, "workspace") }),
+        collections: fileCollectionStore({ root: home }),
+        templates: path.join(home, "templates"),
+        linker: linkerWithOrgs([{ id: "org_ferret", name: "Ferret Media", imageUrl: null }]),
+        gimp,
+      },
+      async () => {
+        await harness.app.graphicTool("set_text", { name: "Thumbnail", layer: "{title}", color: "#ff0000" }, harness.client.state.threadId);
+        // GIMP saves the change into the template.
+        fs.writeFileSync(template, "red title");
+      },
+    );
+    const { app, client, send, turnDone } = harness;
+    const brand = client.state.collections.find((collection) => collection.name === "Ferret Media")!;
+    await app.addTemplate(brand.id, "Thumbnail.xcf", Readable.from([Buffer.from("white title")]));
+    const template = path.join(home, "collections", "ferret-media", "templates", "Thumbnail.xcf");
+
+    send({ type: "edit_template", collectionId: brand.id, name: "Thumbnail" });
+    const project = client.state.projects.find((candidate) => candidate.id === client.state.projectId)!;
+    expect(project).toMatchObject({ name: "Thumbnail template", kind: "graphic" });
+    expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ kind: "graphic", template, collection: { id: brand.id } });
+    expect(client.graphics.at(-1)).toEqual({ name: "Thumbnail", render: null, outdatedInGimp: false, template: { file: template, backups: [] } });
+
+    send({ type: "send", text: "make the title red" });
+    await turnDone();
+    expect(called.at(-1)).toMatchObject({ projectDir: project.dir, template });
+    expect(fs.readFileSync(template, "utf8")).toBe("red title");
+    const [before] = client.graphics.at(-1)!.template!.backups;
+    expect(fs.readFileSync(path.join(project.dir, "backups", before!.name), "utf8")).toBe("white title");
+
+    runs.length = 0;
+    send({ type: "restore_template", projectId: project.id, backup: before!.name });
+    await client.until(() => client.graphics.at(-1)!.template!.backups.length === 2);
+    expect(fs.readFileSync(template, "utf8")).toBe("white title");
+    // The red one is kept too, so putting back is undone the same way, and the panel shows the template as it is now.
+    expect(fs.readFileSync(path.join(project.dir, "backups", client.graphics.at(-1)!.template!.backups[0]!.name), "utf8")).toBe("red title");
+    expect(runs).toEqual([`render in ${project.dir}`]);
+
+    // Editing it again opens the same project.
+    send({ type: "new_thread", projectId: client.state.projects.find((candidate) => candidate.kind === "video")!.id });
+    expect(client.state.projectId).not.toBe(project.id);
+    send({ type: "edit_template", collectionId: brand.id, name: "Thumbnail" });
+    expect(client.state.projectId).toBe(project.id);
+    expect(client.state.projects.filter((candidate) => candidate.kind === "graphic")).toHaveLength(1);
+    send({ type: "edit_template", collectionId: brand.id, name: "Banner" });
+    expect(client.toasts.at(-1)).toBe('There is no template "Banner" any more.');
+  });
+
   it("saves a version after each graphic turn, restores one as a new version, and says GIMP shows an older one", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-versions-"));
     const source = path.join(home, "Thumb.xcf");
     fs.writeFileSync(source, "gimp xcf blank");
     const { gimp, opened } = fakeGimp();
     const run = gimp.run;
-    gimp.run = async (tool, input, dir) => {
-      if (tool === "set_text") fs.writeFileSync(path.join(dir, "graphics", "Thumb.xcf"), `gimp xcf ${String(input.text)}`);
-      return run(tool, input, dir);
+    gimp.run = async (tool, input, project) => {
+      if (tool === "set_text") fs.writeFileSync(path.join(project.projectDir, "graphics", "Thumb.xcf"), `gimp xcf ${String(input.text)}`);
+      return run(tool, input, project);
     };
     const titled = (text: string): Script => async (sink) => {
       const input = { name: "Thumb", layer: "title", text };
@@ -1891,6 +2025,119 @@ describe("graphic projects", () => {
     await onB.until((state) => state.items.length > 0 && !state.busy);
     expect(onB.graphics).toMatchObject([{ name: "Thumb", render: { url: expect.stringMatching(/^\/graphic\/b\/Thumb\.png/) } }]);
     expect(client.graphics).toEqual([]);
+  });
+
+  describe("a video's thumbnail", () => {
+    const LAUNCH = { kind: "local", name: "Launch", projectId: "launch-id" } as const;
+
+    /**
+     * A video project linked to the Resolve project "Launch", started from a brief, in a series of the brand Ferret
+     * Media, and a Resolve whose stills are PNGs saying which of count they are.
+     */
+    function thumbnailHarness(resolve: () => ResolveCheck = () => connected("Launch", "launch-id"), ...scripts: Script[]) {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-thumbnail-"));
+      const video = path.join(home, "workspace");
+      fs.mkdirSync(video);
+      fs.writeFileSync(path.join(video, "linker-edit.json"), JSON.stringify({ version: 1, name: "Launch", resolve: LAUNCH }));
+      expect(writeBrief(video, { title: "How we cut the launch", footage: home, concept: "", script: "" })).toBeNull();
+      const fakes = fakeGimp();
+      const stills: { projectDir: string; count: number; blocked: string | undefined }[] = [];
+      const harness = setupWith(
+        {
+          store: fileProjectStore({ root: path.join(home, "projects"), legacyDir: video }),
+          collections: fileCollectionStore({ root: home }),
+          templates: path.join(home, "templates"),
+          linker: linkerWithOrgs([{ id: "org_ferret", name: "Ferret Media", imageUrl: null }]),
+          gimp: fakes.gimp,
+          checkResolve: async () => resolve(),
+          timelineStills: async (projectDir, dir, count) => {
+            stills.push({ projectDir, count, blocked: harness.client.state.blocked?.message });
+            const files = Array.from({ length: count }, (_, n) => path.join(dir, `frame-${n}.png`));
+            for (const [n, file] of files.entries()) fs.writeFileSync(file, `still ${n + 1} of ${count}`);
+            return { timeline: "Edit", files };
+          },
+        },
+        ...(scripts.length ? scripts : [async () => {}]),
+      );
+      const brand = harness.client.state.collections.find((collection) => collection.name === "Ferret Media")!;
+      harness.send({ type: "create_collection", kind: "series", name: "Weekly", parentId: brand.id });
+      const series = harness.client.state.collections.find((collection) => collection.name === "Weekly")!;
+      harness.send({ type: "move_project", projectId: harness.client.state.projectId!, collectionId: series.id });
+      const thumbnail = () => harness.client.state.projects.find((project) => project.kind === "graphic");
+      return { ...harness, ...fakes, home, brand, series, stills, thumbnail, videoId: harness.client.state.projectId! };
+    }
+
+    it("is a graphic project in the video's series, from its thumbnail template, whose agent starts with the brief's title and 6 stills", async () => {
+      const { app, client, send, home, brand, series, stills, thumbnail, videoId, prompts, scopes, dirs, runs, turnDone } = thumbnailHarness();
+      const drop = (collectionId: string | null, name: string) => app.addTemplate(collectionId, name, Readable.from([Buffer.from(`${collectionId ?? "own"}: ${name}`)]));
+      await drop(null, "YouTube thumbnail.xcf");
+      await drop(brand.id, "Thumbnail.xcf");
+      await drop(series.id, "Weekly thumbnail.xcf");
+      await drop(series.id, "Banner.xcf");
+      const template = path.join(home, "collections", "weekly", "templates", "Weekly thumbnail.xcf");
+
+      send({ type: "make_thumbnail", projectId: videoId });
+      await client.until((state) => state.projectId === thumbnail()?.id && state.items.length > 0);
+      await turnDone();
+      const project = thumbnail()!;
+      expect(project).toMatchObject({ name: "Launch thumbnail", link: null });
+      expect(client.state.collections.find((collection) => collection.id === series.id)!.projectIds).toContain(project.id);
+      // Resolve was taken for the stills, and free again after.
+      expect(stills).toEqual([{ projectDir: path.join(home, "workspace"), count: 6, blocked: "Taking stills for a thumbnail in Resolve…" }]);
+      expect(app.busy()).toBe(false);
+      expect(fs.readdirSync(path.join(project.dir, "stills"))).toEqual(["still-1.png", "still-2.png", "still-3.png", "still-4.png", "still-5.png", "still-6.png"]);
+      expect(fs.readFileSync(path.join(project.dir, "stills", "still-6.png"), "utf8")).toBe("still 6 of 6");
+      // The series' template, copied: the template stays as it was, and GIMP made nothing.
+      expect(fs.readFileSync(path.join(project.dir, "graphics", "Weekly thumbnail.xcf"), "utf8")).toBe(`${series.id}: Weekly thumbnail.xcf`);
+      expect(fs.readFileSync(template, "utf8")).toBe(`${series.id}: Weekly thumbnail.xcf`);
+      expect(runs).toEqual([]);
+      expect(scopes.at(-1)).toMatchObject({ kind: "graphic" });
+      expect(dirs.at(-1)).toBe(project.dir);
+      expect(prompts).toEqual([
+        'Make the YouTube thumbnail for the video "How we cut the launch".\n\n' +
+          '6 stills from its timeline "Edit" are in stills/, in the order they come in the video: still-1.png, still-2.png, still-3.png, still-4.png, still-5.png, still-6.png. Look at them, and build the thumbnail around the one that sells the video best.\n\n' +
+          'Work on graphics/Weekly thumbnail.xcf, a copy of the template "Weekly thumbnail".',
+      ]);
+    });
+
+    it("is a blank YouTube thumbnail made in GIMP when no template has thumbnail in its name", async () => {
+      const { client, send, thumbnail, videoId, prompts, runs, inputs, turnDone } = thumbnailHarness();
+      send({ type: "make_thumbnail", projectId: videoId });
+      await client.until((state) => state.projectId === thumbnail()?.id && state.items.length > 0);
+      await turnDone();
+      expect(runs).toEqual([`graphic_new in ${thumbnail()!.dir}`]);
+      expect(inputs).toEqual([{ name: "Launch thumbnail", preset: "youtube_thumbnail" }]);
+      expect(prompts[0]).toMatch(/\n\nWork on graphics\/Launch thumbnail\.xcf, a blank YouTube thumbnail\.$/);
+    });
+
+    it("isn't made without the video open in Resolve, or while Resolve is busy, and says why", async () => {
+      let resolve: ResolveCheck = { state: "not_running" };
+      const { open, opened } = gate();
+      const started = gate();
+      const { client, send, stills, thumbnail, videoId, app, allDone } = thumbnailHarness(
+        () => resolve,
+        () => (started.open(), opened),
+      );
+      const refusal = async () => {
+        const before = client.toasts.length;
+        send({ type: "make_thumbnail", projectId: videoId });
+        await client.until(() => client.toasts.length > before);
+        return client.toasts.at(-1);
+      };
+      expect(await refusal()).toBe('Resolve isn\'t running. The thumbnail starts from stills of the video: open "Launch" in Resolve, then make the thumbnail.');
+      resolve = connected("Pilot", "pilot-id");
+      expect(await refusal()).toBe('Resolve has "Pilot" open. The thumbnail starts from stills of the video: open "Launch" in Resolve, then make the thumbnail.');
+      expect(app.busy()).toBe(false);
+      // A turn in the video holds Resolve.
+      resolve = connected("Launch", "launch-id");
+      send({ type: "send", text: "cut it" });
+      await started.opened;
+      expect(await refusal()).toBe("Resolve is busy with a turn, a render or an open. Make the thumbnail when it's done.");
+      expect(stills).toEqual([]);
+      expect(thumbnail()).toBeUndefined();
+      open();
+      await allDone();
+    });
   });
 
   it("makes a blank graphic at a preset size in GIMP, and says where to get GIMP when it isn't installed", async () => {

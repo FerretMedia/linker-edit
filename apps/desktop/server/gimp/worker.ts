@@ -24,6 +24,8 @@ export type BridgeOp =
   | "layer_effect"
   | "render"
   | "export"
+  /** A template's preview; it reads `file` and is never a working file. */
+  | "preview"
   | "list_fonts";
 
 /** An op's arguments. `xcf`, when there, is the absolute path of the working file the op reads or changes. */

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeBridge, gimpLabel, killProcess, pngPixel, pngSize, realGimp, requests } from "./testing.ts";
 import { copyGraphic, GRAPHIC_TOOLS, latestGraphic, renderFile, runGraphicTool, type GraphicContext } from "./tools.ts";
 import { createGimpWorker, type BridgeCommand } from "./worker.ts";
+import { listTemplates } from "../templates/templates.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -23,7 +24,7 @@ function project(command: (log: string) => BridgeCommand) {
   beforeAll(() => {
     const projectDir = tempDir();
     state.log = path.join(tempDir(), "requests.jsonl");
-    state.context = { projectDir, gimp: createGimpWorker({ command: command(state.log) }) };
+    state.context = { projectDir, templates: [], gimp: createGimpWorker({ command: command(state.log) }) };
   });
   afterAll(() => state.context.gimp.close());
   const tool = (name: string, input: Record<string, unknown>) => runGraphicTool(name, input, state.context);
@@ -135,11 +136,69 @@ describe("graphic tools on a stand-in bridge", () => {
     expect(setText).toMatchObject({ op: "set_text", args: { xcf: file("graphics", "shape.xcf"), layer: "{title}", text: "NEW", fit: "shrink", box: { width: 300, height: 100 } } });
     expect(Object.keys(setText!.args).sort()).toEqual(["box", "fit", "layer", "text", "xcf"]);
   });
+
+  it("lists the templates with their size, layers and preview, and starts a graphic from one by name, leaving it byte for byte as it was", async () => {
+    const own = tempDir();
+    const series = tempDir();
+    const put = (dir: string, name: string, text: string) => {
+      fs.writeFileSync(path.join(dir, `${name}.xcf`), JSON.stringify({ width: 1280, height: 720, layers: [{ name: "{title}", kind: "text", x: 0, y: 0, width: 600, height: 100, text }] }));
+    };
+    put(own, "Thumbnail", "YOURS");
+    put(own, "Story", "STORY");
+    put(series, "Thumbnail", "SERIES");
+    const templates = listTemplates([
+      { collectionId: null, label: "Your own", dir: own },
+      { collectionId: "weekly", label: 'Series "Weekly"', dir: series },
+    ]);
+    const context: GraphicContext = { ...state.context, templates };
+
+    const listed = await runGraphicTool("list_templates", {}, context);
+    expect(listed.isError, listed.text).toBe(false);
+    expect(JSON.parse(listed.text)).toEqual({
+      templates: [
+        { name: "Story", from: "Your own", width: 1280, height: 720, layers: [{ name: "{title}", kind: "text", text: "STORY" }], preview: path.join(own, ".previews", "Story.png") },
+        { name: "Thumbnail", from: 'Series "Weekly"', width: 1280, height: 720, layers: [{ name: "{title}", kind: "text", text: "SERIES" }], preview: path.join(series, ".previews", "Thumbnail.png") },
+      ],
+    });
+    expect(listed.images).toEqual([path.join(own, ".previews", "Story.png"), path.join(series, ".previews", "Thumbnail.png")]);
+
+    const before = fs.readFileSync(path.join(series, "Thumbnail.xcf"));
+    const made = await runGraphicTool("graphic_new", { name: "ep12", template: "thumbnail" }, context);
+    expect(JSON.parse(made.text)).toMatchObject({ file: "graphics/ep12.xcf", layers: [{ text: "SERIES" }] });
+    expect((await runGraphicTool("set_text", { name: "ep12", layer: "{title}", text: "EPISODE 12" }, context)).isError).toBe(false);
+    expect(fs.readFileSync(path.join(series, "Thumbnail.xcf")).equals(before)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(file("graphics", "ep12.xcf"), "utf8")).layers[0].text).toBe("EPISODE 12");
+    expect(await runGraphicTool("graphic_new", { name: "ep13", template: "Banner" }, context)).toEqual({
+      text: 'There is no template named "Banner". list_templates lists them.',
+      isError: true,
+    });
+    expect(JSON.parse((await runGraphicTool("list_templates", {}, { ...context, templates: [] })).text)).toMatchObject({ templates: [], note: expect.stringContaining("Brands page") });
+  });
+
+  it("changes the template itself in a project that edits it, and nothing else", async () => {
+    const template = path.join(tempDir(), "Thumbnail.xcf");
+    fs.writeFileSync(template, JSON.stringify({ width: 1280, height: 720, layers: [{ name: "{title}", kind: "text", x: 0, y: 0, width: 600, height: 100, text: "TITLE" }] }));
+    const projectDir = tempDir();
+    const context: GraphicContext = { ...state.context, projectDir, template };
+
+    expect((await runGraphicTool("set_text", { name: "thumbnail", layer: "{title}", text: "NEW TITLE" }, context)).isError).toBe(false);
+    expect(JSON.parse(fs.readFileSync(template, "utf8")).layers[0].text).toBe("NEW TITLE");
+    expect(JSON.parse((await runGraphicTool("render", { name: "Thumbnail" }, context)).text)).toMatchObject({ file: "renders/Thumbnail.png" });
+    expect(fs.existsSync(path.join(projectDir, "renders", "Thumbnail.png"))).toBe(true);
+    expect(fs.readdirSync(path.dirname(template))).toEqual(["Thumbnail.xcf"]);
+    expect(await runGraphicTool("graphic_layers", { name: "Story" }, context)).toEqual({ text: 'This project changes the template "Thumbnail" and no other graphic.', isError: true });
+    expect(await runGraphicTool("graphic_new", { name: "Story", preset: "story" }, context)).toEqual({
+      text: 'This project changes the template "Thumbnail". New graphics are made in a graphic project of their own.',
+      isError: true,
+    });
+    expect(latestGraphic(context)).toEqual({ name: "Thumbnail", renderedMs: expect.any(Number) });
+  });
 });
 
 describe("graphic tool input", () => {
   const context: GraphicContext = {
     projectDir: os.tmpdir(),
+    templates: [],
     gimp: { call: () => Promise.reject(new Error("GIMP must not be called.")), pid: () => null, close: () => {} },
   };
   const tool = (name: string, input: Record<string, unknown>) => runGraphicTool(name, input, context);
@@ -164,7 +223,7 @@ describe("graphic tool input", () => {
 
   it("lists every tool the plan names, once, as MCP tools", () => {
     const names = GRAPHIC_TOOLS.map((tool) => tool.name);
-    expect(names).toEqual(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_fonts"]);
+    expect(names).toEqual(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_templates", "list_fonts"]);
     for (const { inputSchema } of GRAPHIC_TOOLS) expect(inputSchema.type).toBe("object");
     expect(JSON.parse(JSON.stringify(GRAPHIC_TOOLS[0]))).toEqual(expect.objectContaining({ name: "graphic_new", annotations: { readOnlyHint: false, destructiveHint: false } }));
   });
@@ -186,7 +245,7 @@ describe("a graphic project's files", () => {
 
   it("knows the graphic rendered last, else the one saved last", () => {
     const projectDir = tempDir();
-    expect(latestGraphic(projectDir)).toBeNull();
+    expect(latestGraphic({ projectDir })).toBeNull();
     const write = (file: string, secondsAgo: number) => {
       fs.mkdirSync(path.dirname(path.join(projectDir, file)), { recursive: true });
       fs.writeFileSync(path.join(projectDir, file), "");
@@ -195,9 +254,9 @@ describe("a graphic project's files", () => {
     };
     write("graphics/square.xcf", 30);
     write("graphics/thumb.xcf", 20);
-    expect(latestGraphic(projectDir)).toEqual({ name: "thumb", renderedMs: null });
+    expect(latestGraphic({ projectDir })).toEqual({ name: "thumb", renderedMs: null });
     write("renders/square.png", 10);
-    expect(latestGraphic(projectDir)).toEqual({ name: "square", renderedMs: fs.statSync(path.join(projectDir, "renders", "square.png")).mtimeMs });
+    expect(latestGraphic({ projectDir })).toEqual({ name: "square", renderedMs: fs.statSync(path.join(projectDir, "renders", "square.png")).mtimeMs });
     expect(renderFile(projectDir, "../escape")).toBeNull();
   });
 });

@@ -5,9 +5,11 @@
   import FilePlus from "@lucide/svelte/icons/file-plus-2";
   import FolderInput from "@lucide/svelte/icons/folder-input";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
+  import ImageIcon from "@lucide/svelte/icons/image";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
   import { GRAPHIC_PRESETS, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
+  import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
   import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
@@ -125,9 +127,29 @@
   const makesGraphics = $derived(server?.state?.gimp !== undefined);
   const gimp = $derived(server?.state?.gimp ?? { state: "checking" as const });
   let graphicName = $state("");
-  let start = $state<GraphicPreset | "file">("youtube_thumbnail");
+  let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
   let graphicFile = $state("");
-  const canAddGraphic = $derived(!!graphicName.trim() && (start === "file" ? !!graphicFile : gimp.state === "found"));
+  // The templates of where it goes, stacked on Your own: a more specific one of the same name wins. An older server has none.
+  const place = $derived(collections.find((entry) => entry.id === (placeId || rootId)));
+  const templates = $derived(
+    server?.state?.templates ? stackTemplates([server.state.templates, ...(place ? lineage(collections, place).map((entry) => entry.templates ?? []) : [])]) : null,
+  );
+  let templateName = $state("");
+  const template = $derived(start === "template" ? templates?.find((entry) => entry.name === templateName) : undefined);
+  const canAddGraphic = $derived(
+    !!graphicName.trim() && (start === "file" ? !!graphicFile : start === "template" ? !!template : gimp.state === "found"),
+  );
+
+  $effect(() => {
+    // Another brand or series may not have the template picked.
+    if (start === "template" && !template) untrack(() => (start = "youtube_thumbnail"));
+  });
+
+  function pickTemplate(name: string) {
+    start = "template";
+    templateName = name;
+    if (!graphicName.trim()) graphicName = name;
+  }
 
   $effect(() => {
     // A graphic started from a file is named after it, until the user names it.
@@ -138,7 +160,7 @@
   function addGraphic() {
     if (!canAddGraphic) return;
     const name = graphicName.trim();
-    add({ kind: "graphic", name, from: start === "file" ? { file: graphicFile } : { preset: start } });
+    add({ kind: "graphic", name, from: start === "file" ? { file: graphicFile } : start === "template" ? { template: templateName } : { preset: start } });
   }
 
   const field = "h-8 w-full rounded-md border bg-transparent px-2.5 text-sm text-foreground outline-none focus:border-primary";
@@ -228,8 +250,37 @@
           Name
           <input class={field} maxlength="120" placeholder="Episode 12 thumbnail" bind:value={graphicName} />
         </label>
+        {#if templates?.length}
+          <div class="flex flex-col gap-1 text-xs text-muted-foreground">
+            <span id="graphic-templates">Start from a template</span>
+            <div class="grid max-h-56 grid-cols-3 gap-1.5 overflow-y-auto" role="radiogroup" aria-labelledby="graphic-templates">
+              {#each templates as entry (entry.name)}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={start === "template" && templateName === entry.name}
+                  class="flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors {start === 'template' &&
+                  templateName === entry.name
+                    ? 'border-primary bg-primary/10'
+                    : 'hover:bg-accent'}"
+                  title={entry.file}
+                  onclick={() => pickTemplate(entry.name)}
+                >
+                  <span class="relative flex aspect-video items-center justify-center bg-muted">
+                    {#if entry.preview}
+                      <img src={machine.host.url(entry.preview.url)} alt="" class="absolute inset-0 size-full object-contain" loading="lazy" />
+                    {:else}
+                      <ImageIcon class="size-4" />
+                    {/if}
+                  </span>
+                  <span class="truncate px-1.5 py-1 text-xs text-foreground">{entry.name}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <div class="flex flex-col gap-1 text-xs text-muted-foreground">
-          <span id="graphic-start">Start from</span>
+          <span id="graphic-start">{templates?.length ? "Or start from" : "Start from"}</span>
           <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-labelledby="graphic-start">
             {#each [...(Object.keys(GRAPHIC_PRESETS) as GraphicPreset[]), "file" as const] as option (option)}
               <button
@@ -243,11 +294,17 @@
               >
                 <span class="text-sm text-foreground">{option === "file" ? "A GIMP file" : GRAPHIC_PRESET_LABEL[option]}</span>
                 <span class="text-2xs text-muted-foreground">
-                  {option === "file" ? "Your template, copied in" : GRAPHIC_PRESETS[option].join("×")}
+                  {option === "file" ? "Any .xcf, copied in" : GRAPHIC_PRESETS[option].join("×")}
                 </span>
               </button>
             {/each}
           </div>
+          {#if templates && !templates.length}
+            <p class="text-2xs">
+              No templates for {place?.name ?? "graphics outside a brand"} yet. Add your GIMP files to it, or to Your own, on the Brands page,
+              and new graphics can start from them.
+            </p>
+          {/if}
         </div>
         {#if start === "file"}
           <PathField
@@ -261,7 +318,9 @@
         {/if}
         <div class="flex items-center gap-3">
           <p class="flex-1 text-xs text-muted-foreground">
-            {#if start === "file"}
+            {#if start === "template"}
+              A copy of {templateName} goes in the project's graphics/ folder, and the template stays as it is.
+            {:else if start === "file"}
               A copy goes in the project's graphics/ folder, and your file stays as it is.
             {:else if gimp.state === "not_installed"}
               GIMP isn't installed on {machine.name}. <a class="text-primary hover:underline" href={gimp.download} target="_blank" rel="noreferrer"

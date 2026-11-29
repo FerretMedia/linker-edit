@@ -83,6 +83,12 @@ const ops: Record<string, { changes?: boolean; run: (args: Args) => unknown }> =
       return { file: a.out, width: 1, height: 1, ...(a.small ? { small: { file: a.small, width: 1, height: 1 } } : {}) };
     },
   },
+  preview: {
+    run: (a) => {
+      fs.writeFileSync(a.out as string, PNG);
+      return JSON.parse(fs.readFileSync(a.file as string, "utf8")) as Graphic;
+    },
+  },
   list_fonts: { run: () => ["Sans-serif", "Sans-serif Bold"] },
   sleep: { run: (a) => new Promise((resolve) => setTimeout(() => resolve(null), a.ms as number)) },
 };

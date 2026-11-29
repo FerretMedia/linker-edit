@@ -6,6 +6,7 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import User from "@lucide/svelte/icons/user";
   import type { AppMeta, ClientMessage, CollectionKind, CollectionSummary } from "#shared/protocol.ts";
   import { parentOptions, roots, subtree } from "#lib/brands.ts";
   import type { Host } from "#lib/host.ts";
@@ -14,9 +15,12 @@
   import CollectionEditor from "./CollectionEditor.svelte";
   import CollectionIcon from "./CollectionIcon.svelte";
   import LinkerAccountRow from "./LinkerAccount.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
+  import TemplatesList from "./TemplatesList.svelte";
 
   // Every brand (a Linker org) with its sub-brands, series and projects, and the brief of the one picked. Laid out
-  // like the settings page: the brands on the left, the one open on the right.
+  // like the settings page: the brands on the left, the one open on the right. Above them, Your own: what is yours in
+  // every brand, such as templates.
   let {
     app,
     host,
@@ -45,6 +49,7 @@
   });
 
   const LOOSE = "loose";
+  const OWN = "own";
   const signedIn = $derived(app.linker.state === "signed_in");
   const brands = $derived(app.collections.filter((collection) => collection.kind === "brand"));
   /** Sub-brands and series from before brands, in none until they are moved. */
@@ -53,6 +58,7 @@
   let picked = $state<string | null>(null);
   /** The brand open on the right, or LOOSE; the first brand the person is in until one is picked. */
   const view = $derived.by(() => {
+    if (picked === OWN && app.templates) return OWN;
     if (picked === LOOSE && loose.length) return LOOSE;
     if (picked && brands.some((brand) => brand.id === picked)) return picked;
     return (brands.find((brand) => brand.org?.member) ?? brands[0])?.id ?? (loose.length ? LOOSE : null);
@@ -150,6 +156,19 @@
       </ul>
     {/if}
     <ul class="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
+      {#if app.templates}
+        <li class="shrink-0 md:mb-2 md:border-b md:pb-2">
+          <button
+            type="button"
+            class="{navItem} {view === OWN ? navActive : navIdle}"
+            aria-current={view === OWN ? "page" : undefined}
+            onclick={() => pick(OWN)}
+          >
+            <User class="size-4 shrink-0" />
+            <span class="min-w-0 flex-1 truncate">Your own</span>
+          </button>
+        </li>
+      {/if}
       {#each brands as entry (entry.id)}
         <li class="shrink-0">
           <button
@@ -185,7 +204,9 @@
 
   <main class="flex min-h-0 min-w-0 flex-1 flex-col">
     <header class="title-bar flex h-13 shrink-0 items-center gap-2 border-b px-5 md:px-8">
-      <h1 class="min-w-0 flex-1 truncate text-sm font-medium">{brand?.name ?? (view === LOOSE ? NOT_IN_A_BRAND : COLLECTION_LABEL.brand.many)}</h1>
+      <h1 class="min-w-0 flex-1 truncate text-sm font-medium">
+        {view === OWN ? "Your own" : (brand?.name ?? (view === LOOSE ? NOT_IN_A_BRAND : COLLECTION_LABEL.brand.many))}
+      </h1>
       {#if signedIn}
         <button
           type="button"
@@ -201,7 +222,19 @@
 
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8">
-        {#if !signedIn}
+        {#if view === OWN && app.templates}
+          <SettingsGroup title="Your own" description="Yours in every {COLLECTION_LABEL.brand.lower}, on {app.computer}.">
+            <TemplatesList
+              templates={app.templates}
+              collectionId={null}
+              description="Any new graphic can start from these. A {COLLECTION_LABEL.brand.lower}'s, {COLLECTION_LABEL.subbrand.lower}'s or {COLLECTION_LABEL.series.lower}'s template of the same name takes its place there."
+              {host}
+              gimp={app.gimp}
+              onEdit={(name) => send({ type: "edit_template", collectionId: null, name })}
+              onRemove={(name) => send({ type: "remove_template", collectionId: null, name })}
+            />
+          </SettingsGroup>
+        {:else if !signedIn}
           <section class="flex flex-col gap-2 rounded-xl border bg-card p-4">
             <h2 class="text-sm font-medium">Your brands are your Linker orgs</h2>
             <p class="text-xs text-muted-foreground">
@@ -355,6 +388,10 @@
               onRemoveExample={(name) => send({ type: "remove_example", id: selected.id, name })}
               onSaveSkill={(skill) => send({ type: "save_skill", id: selected.id, ...skill })}
               onRemoveSkill={(name) => send({ type: "remove_skill", id: selected.id, name })}
+              {host}
+              gimp={app.gimp}
+              onEditTemplate={(name) => send({ type: "edit_template", collectionId: selected.id, name })}
+              onRemoveTemplate={(name) => send({ type: "remove_template", collectionId: selected.id, name })}
               onDelete={() => {
                 send({ type: "delete_collection", id: selected.id });
                 selectedId = null;

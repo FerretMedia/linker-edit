@@ -1,5 +1,6 @@
 <script lang="ts">
-  // A graphic project's panel: the agent's latest render of its newest graphic, and Open in GIMP to finish it by hand.
+  // A graphic project's panel: the agent's latest render of its newest graphic, and Open in GIMP to finish it by hand. In
+  // a project that changes a template itself, also the template's earlier versions, to put one back.
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Image from "@lucide/svelte/icons/image";
   import X from "@lucide/svelte/icons/x";
@@ -12,6 +13,7 @@
     gimp,
     computer,
     onOpen,
+    onRestore,
     onClose,
   }: {
     /** Undefined while it loads. */
@@ -20,11 +22,19 @@
     /** Where GIMP opens: the server's computer. */
     computer: string;
     onOpen: (name: string) => void;
+    /** Puts back a copy of the template, by its file name in backups/. */
+    onRestore: (backup: string) => void;
     onClose: () => void;
   } = $props();
   const host = useHost();
 
   const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+  function putBack(backup: { name: string; savedAt: string }) {
+    const when = day.format(new Date(backup.savedAt));
+    if (confirm(`Put the template back as it was at ${when}? The template as it is now is kept as a copy too.`)) onRestore(backup.name);
+  }
 </script>
 
 <aside class="flex w-[24rem] shrink-0 flex-col border-l bg-sidebar">
@@ -48,7 +58,7 @@
       <p class="py-6 text-center text-xs text-muted-foreground">No graphic yet. The agent makes one in graphics/ when you ask for it.</p>
     {:else}
       <div class="flex items-baseline gap-2">
-        <p class="min-w-0 flex-1 truncate font-mono text-xs" title="graphics/{graphic.name}.xcf">{graphic.name}.xcf</p>
+        <p class="min-w-0 flex-1 truncate font-mono text-xs" title={graphic.template?.file ?? `graphics/${graphic.name}.xcf`}>{graphic.name}.xcf</p>
         {#if graphic.render}
           <p class="shrink-0 text-2xs text-muted-foreground">Rendered {time.format(new Date(graphic.render.renderedAt))}</p>
         {/if}
@@ -61,6 +71,29 @@
         />
       {:else}
         <p class="rounded-md border border-dashed px-3 py-8 text-center text-xs text-muted-foreground">No render yet. Each render the agent makes shows here.</p>
+      {/if}
+      {#if graphic.template}
+        <div class="flex flex-col gap-2 rounded-lg border px-3 py-2.5">
+          <p class="text-xs text-muted-foreground">
+            This is the template itself: what changes here, new graphics made from it start from.
+            <span class="block truncate font-mono text-2xs" title={graphic.template.file}>{graphic.template.file}</span>
+          </p>
+          {#if graphic.template.backups.length}
+            <p class="text-xs font-medium">Earlier versions</p>
+            <ul class="flex flex-col gap-1" aria-label="Earlier versions of the template">
+              {#each graphic.template.backups.slice(0, 10) as backup (backup.name)}
+                <li class="flex items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">As it was at {day.format(new Date(backup.savedAt))}</span>
+                  <button type="button" class="h-7 shrink-0 rounded-md border px-2 text-xs transition-colors hover:bg-accent" onclick={() => putBack(backup)}>
+                    Put back
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="text-2xs text-muted-foreground">Before each turn here, and before you open it in GIMP, the template is copied, so a change can be put back.</p>
+          {/if}
+        </div>
       {/if}
       {#if graphic.outdatedInGimp}
         <GimpOutdatedNote />

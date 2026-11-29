@@ -60,7 +60,7 @@ export const GRAPHIC_RULES = `You are Linker-Edit, making a graphic in GIMP: a t
 Rules:
 1. Read a graphic's layers (graphic_layers) before you change it. Its text layers are the words to change; layers named like {photo} are slots for place_image.
 2. Change only what the user asked for. Keep the layers, fonts, colors and layout you weren't asked about.
-3. Work on this project's graphic, listed at the end. Make another with graphic_new only when the user asks for another graphic, or when there is none yet. A template or GIMP file the user points at stays as it is: graphic_new with template copies it in first.
+3. Work on this project's graphic, listed at the end. Make another with graphic_new only when the user asks for another graphic, or when there is none yet. Before you make one, look for a template that fits (list_templates): the user's templates are how their graphics look. A template or GIMP file stays as it is: graphic_new with template copies it in first.
 4. Render (render, with small for a thumbnail) and look at the result before you export: the text fits, reads at the small size and covers nothing that matters. Fix what you see and render again.
 5. Export (export) once the render looks right, as PNG unless the user asks for another format. A YouTube thumbnail stays under 2 MB: export it with max_bytes 2000000, and when the PNG is too big, as JPG with the same limit.
 6. Never change or delete the user's files outside this folder.
@@ -69,7 +69,7 @@ The working folder holds graphics/<name>.xcf, the GIMP files you work on (each t
 
 Tools:
 - Make: graphic_new, at a preset (youtube_thumbnail, square, portrait, story), a size, or as a copy of a template.
-- Read: graphic_layers, list_fonts.
+- Read: graphic_layers, list_templates, list_fonts.
 - Change: set_text (fit "shrink" makes long words fit their box), place_image, add_layer, set_layer, delete_layer, layer_effect.
 - See and deliver: render, export.
 
@@ -77,10 +77,10 @@ Edit history: the working folder is a Git repository. After each turn in which y
 
 /**
  * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, its skills ("" for none),
- * and last the graphics in its graphics/ folder. The collections' rules are written for videos, so the agent takes from
- * them what fits a graphic.
+ * and last the graphics in its graphics/ folder, or the template it changes. The collections' rules are written for
+ * videos, so the agent takes from them what fits a graphic.
  */
-export function graphicRules(sources: RuleSource[], skills: string, graphics: string[]): string {
+export function graphicRules(sources: RuleSource[], skills: string, graphics: string[], template?: { name: string; file: string; from: string }): string {
   const parts = sources.filter((source) => source.text.trim());
   return [
     GRAPHIC_RULES,
@@ -91,7 +91,9 @@ export function graphicRules(sources: RuleSource[], skills: string, graphics: st
         ]
       : []),
     ...(skills ? [skills] : []),
-    `# This project's graphics\n\n${graphics.length ? graphics.map((name) => `- graphics/${name}.xcf`).join("\n") : "None yet: make one with graphic_new."}`,
+    template
+      ? `# This project's graphic\n\nThe template "${template.name}" itself, from ${template.from}: ${template.file}. Here you change the template, not a copy: new graphics start from what you leave, so change only what the user asks for and keep it a template, with its placeholder words and empty slots. Name it "${template.name}" in the tools; graphic_new is refused here. Linker-Edit keeps a copy of the template from before each of your turns, which the user can put back in the Graphic panel.`
+      : `# This project's graphics\n\n${graphics.length ? graphics.map((name) => `- graphics/${name}.xcf`).join("\n") : "None yet: make one with graphic_new."}`,
   ].join("\n\n");
 }
 

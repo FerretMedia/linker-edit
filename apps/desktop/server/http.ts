@@ -206,7 +206,7 @@ const CORS = {
 
 /** Routes a <video>, <img> or <audio> plays from, which take a media ticket (?t=) instead of a header. */
 const isMediaRoute = (urlPath: string) =>
-  ["/preview/", "/media/", "/library/", "/graphic/"].some((prefix) => urlPath.startsWith(prefix)) || urlPath === "/api/timeline";
+  ["/preview/", "/media/", "/library/", "/graphic/", "/template/"].some((prefix) => urlPath.startsWith(prefix)) || urlPath === "/api/timeline";
 
 /** The session in Sec-WebSocket-Protocol: exactly "linker-edit" and "bearer.<session>"; null for anything else. */
 export function subprotocolSession(header: string | undefined): string | null {
@@ -528,6 +528,19 @@ export function createServer(
       }
       return;
     }
+    // A GIMP file dropped or picked on a Templates list, copied in as it arrives. Any web page can POST to localhost,
+    // so on this computer only its own pages may.
+    if (urlPath === "/api/templates") {
+      if (req.method !== "POST" || (source === "local" && !isAllowedOrigin(req.headers.origin, req.headers.host))) {
+        json(403, { error: "Not allowed." });
+        return;
+      }
+      app.addTemplate(query.get("collection") || null, query.get("name") ?? "", req).then(
+        (added) => json(200, added),
+        (error: unknown) => json(400, { error: error instanceof Error ? error.message : String(error) }),
+      );
+      return;
+    }
     if (urlPath === "/api/transcribe") {
       handleAgentCall(apiToken, req, res, (body) => transcribe(app, body));
       return;
@@ -614,6 +627,14 @@ export function createServer(
       }
       const render = name !== null && rest.length === 0 ? app.graphicRender(projectId, name) : null;
       if (render) sendFile(req, res, render, "image/png");
+      else res.writeHead(404).end();
+      return;
+    }
+    // /template/<collection id, or "own">/<name>.png: a template's preview.
+    if (urlPath.startsWith("/template/")) {
+      const [owner = "", file = "", ...rest] = urlPath.slice("/template/".length).split("/");
+      const preview = rest.length === 0 && file.endsWith(".png") ? app.templatePreview(owner, file.slice(0, -".png".length)) : null;
+      if (preview) sendFile(req, res, preview, "image/png");
       else res.writeHead(404).end();
       return;
     }

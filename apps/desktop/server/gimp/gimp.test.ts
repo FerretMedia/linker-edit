@@ -17,13 +17,13 @@ describe("GIMP for graphic projects", () => {
     expect(gimp.status()).toEqual({ state: "checking" });
     expect(await gimp.check()).toEqual(installed);
 
-    const refused = await gimp.run("graphic_new", { name: "thumb", preset: "youtube_thumbnail" }, dir);
+    const refused = await gimp.run("graphic_new", { name: "thumb", preset: "youtube_thumbnail" }, { projectDir: dir, templates: [] });
     expect(refused).toMatchObject({ isError: true, text: expect.stringContaining(GIMP_DOWNLOAD_URL) });
     expect(() => gimp.open(path.join(dir, "graphics", "thumb.xcf"))).toThrow(GIMP_DOWNLOAD_URL);
     expect(requests(log)).toEqual([]);
 
     installed = { state: "found", console: "gimp-console-3.exe", app: "gimp-3.exe", version: "3.2.8" };
-    const made = await gimp.run("graphic_new", { name: "thumb", preset: "youtube_thumbnail" }, dir).finally(() => gimp.close());
+    const made = await gimp.run("graphic_new", { name: "thumb", preset: "youtube_thumbnail" }, { projectDir: dir, templates: [] }).finally(() => gimp.close());
     expect(made.isError, made.text).toBe(false);
     expect(gimp.status()).toEqual(installed);
     expect(requests(log).map((request) => request.op)).toEqual(["graphic_new"]);

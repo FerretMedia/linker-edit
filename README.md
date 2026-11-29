@@ -12,7 +12,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 
 - **Chat with Claude or Codex** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
-- **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works.
+- **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
 - **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
 - **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
 - **You decide what becomes the real edit.** When you're happy with an AI version of a timeline, click **Use as main timeline** in the preview. It takes your timeline's name, and your old one stays next to it as `<name> (before AI …)`.
@@ -207,7 +207,7 @@ Each project folder has a `linker-edit.json` that says which Resolve project it 
 
 ## Graphics in GIMP
 
-A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic in GIMP**, name it, and start from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920) or from **a GIMP file**, such as one of your templates. The file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
+A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic in GIMP**, name it, and start from one of your [templates](#templates), from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920), or from **a GIMP file** anywhere on the computer. A template or file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
 
 - The agent works with Linker-Edit's own GIMP tools, in a GIMP it starts in the background without a window. It reads the layers first, changes the words in text layers, puts photos into slot layers named like `{photo}`, adds text and shapes, renders to look at its work, and exports. It gets none of the Resolve tools, and a graphic thread never waits for Resolve: it runs while another thread edits a video.
 - **The Graphic panel** shows the agent's latest render, and the next one as soon as it's made. `graphics/<name>.xcf` is the GIMP file, `renders/` holds the latest look at each graphic, and `exports/` the files to upload.
@@ -215,6 +215,25 @@ A project can be a **graphic** instead of a video: a YouTube thumbnail, a social
 - **History** lists a version of the graphics after each turn that changed them, and one for what you saved in GIMP before the next turn, each with its render. **Restore** puts a version back as a new version, so restoring the one before it undoes the restore. It waits while the agent works. The versions are Git commits of `graphics/` and `renders/` in the project's folder.
 - In a graphic project, the status at the bottom of the sidebar is GIMP's instead of Resolve's, with a link to gimp.org when it isn't installed. Click it to look for GIMP again.
 - In Supervised mode each change to a graphic shows Allow/Deny.
+
+### Templates
+
+A template is a GIMP file of yours that graphics start from: its text layers hold the words to change, and layers named like `{photo}` are slots for pictures. **Your own** templates, at the top of the **Brands** page, are for every graphic. Each brand, sub-brand and series has its own **Templates** too, and a project gets them stacked like skills: Your own, then its brand's, sub-brand's and series'. A template of the same name further down takes the place of the one above.
+
+- **Add one** by dropping GIMP files (`.xcf`) on a Templates list, or with **Add templates**. Each is copied in, and your file stays where it is. One with the name of a template that's there replaces it once you agree. They're kept in `templates/` next to your settings (`~/LinkerEdit/templates/`), and in each brand's, sub-brand's or series' `collections/<name>/templates/`.
+- Each template shows a **preview** GIMP renders, kept in `.previews/` next to it and made again when the file changes. Without GIMP there are no previews, but the templates still work.
+- In **Add project**, the Graphic form shows the templates of the brand or series you pick, with their previews, above the sizes. The agent finds them too: `list_templates` gives it each one's size, layers and preview, and it starts a graphic from one by name.
+- **Edit** on a template opens the template itself as a graphic project, `<name> template`, in its brand, sub-brand or series. There the agent's changes and your saves in **Open in GIMP** go into the template, not a copy, and it can't make other graphics. Before each turn there, and before Open in GIMP, Linker-Edit copies the template into the project's `backups/` folder, unless it's unchanged since the last copy. The Graphic panel lists these **earlier versions**; **Put back** restores one, after copying the template as it is, so putting back can be undone too.
+- **Remove** deletes a template's file from the list's folder. Graphics already made from it keep their copy.
+
+### A video's thumbnail
+
+**Thumbnail**, at the top of a video project, starts its YouTube thumbnail in one click. Linker-Edit takes 6 stills of the video in Resolve and makes a graphic project, `<video> thumbnail`, in the video's brand, sub-brand or series, with the stills in its `stills/` folder. Its agent starts at once, with the video's title and the stills.
+
+- The stills are spread evenly over the video's main timeline. That's the timeline open in Resolve, or, when an AI timeline is open, the timeline it's a new version of. Taking them holds Resolve for a few seconds, like a preview render, so it waits until no thread is working in Resolve. Resolve's timeline, playhead and page are put back after.
+- The video has to be open in Resolve. When it isn't, or Resolve isn't running, nothing is made and Linker-Edit says what to open. A graphic's agent can't reach Resolve to take the stills later.
+- It starts from the template with "thumbnail" in its name, from the most specific folder that has one: the series', sub-brand's, brand's, then Your own. Without one, it starts from a blank 1280×720 graphic.
+- The title is the heading of the video's `PROJECT.md`, which **New video** writes from its brief, or else the project's name.
 
 ## Edit history
 

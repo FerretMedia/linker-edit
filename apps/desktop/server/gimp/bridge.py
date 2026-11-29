@@ -566,6 +566,24 @@ def op_export(a):
         copy.delete()
 
 
+def op_preview(a):
+    """A template's look for lists, at most size pixels wide and high, and its layers.
+
+    Read from disk into an image of its own and closed again, so it never stands in for a working file."""
+    img = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, gfile(a["file"]))
+    try:
+        result = tree(img, a["file"])
+        img.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+        k = min(1.0, a["size"] / img.get_width(), a["size"] / img.get_height())
+        if k < 1:
+            Gimp.context_set_interpolation(Gimp.InterpolationType.NOHALO)
+            img.scale(max(1, round(img.get_width() * k)), max(1, round(img.get_height() * k)))
+        Gimp.file_save(Gimp.RunMode.NONINTERACTIVE, img, gfile(a["out"]), None)
+        return result
+    finally:
+        img.delete()
+
+
 def op_list_fonts(a):
     query = a.get("query", "").lower()
     return sorted(f.get_name() for f in Gimp.fonts_get_list("") if query in f.get_name().lower())
@@ -584,6 +602,7 @@ OPS = {
     "layer_effect": (op_layer_effect, True),
     "render": (op_render, False),
     "export": (op_export, False),
+    "preview": (op_preview, False),
     "list_fonts": (op_list_fonts, False),
 }
 

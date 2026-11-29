@@ -148,8 +148,11 @@ export type ProjectSource =
   | { kind: "cloud"; name: string }
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
   | { kind: "folder"; dir: string }
-  /** A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer, which stays as it is. */
-  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } };
+  /**
+   * A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer or of a template
+   * of the brand, sub-brand or series it goes in (or Your own), by name. What it's copied from stays as it is.
+   */
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } };
 
 /** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
 export const GRAPHIC_PRESETS = {
@@ -179,6 +182,16 @@ export type GimpStatus =
       tooOld?: string;
     };
 
+/** A GIMP file new graphics start from: one of Your own templates, or a brand's, sub-brand's or series'. */
+export interface TemplateSummary {
+  /** Its file name without .xcf, which Add project and the agent know it by. */
+  name: string;
+  /** Where it is, on the server's computer. */
+  file: string;
+  /** Its preview, which the server serves, and the template's size; null until GIMP has rendered it. */
+  preview: { url: string; width: number; height: number } | null;
+}
+
 /** A graphic project's newest graphic, for its panel. */
 export interface GraphicView {
   /** graphics/<name>.xcf. */
@@ -190,6 +203,11 @@ export interface GraphicView {
    * doesn't load a file again by itself, so saving there would undo that change.
    */
   outdatedInGimp: boolean;
+  /**
+   * Only in a project that changes a template itself (Edit template): the template's file, and its copies from before
+   * each turn and each Open in GIMP, newest first, to put one back.
+   */
+  template?: { file: string; backups: { name: string; savedAt: string }[] };
 }
 
 /** One folder in a FolderListing. */
@@ -635,6 +653,8 @@ export interface AppMeta {
   skills?: { name: string; description: string; kind?: ProjectKind }[];
   /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
   gimp?: GimpStatus;
+  /** Your own templates, under every brand's. Missing from older servers, which have none. */
+  templates?: TemplateSummary[];
 }
 
 export interface AppState extends AppMeta {
@@ -685,6 +705,8 @@ export type ClientMessage =
   | { type: "remove_project"; projectId: string }
   /** Saves the project open in Resolve, then opens this one. */
   | { type: "open_in_resolve"; projectId: string }
+  /** A graphic project for the video's YouTube thumbnail, with stills of its main timeline from Resolve, and its agent at work. */
+  | { type: "make_thumbnail"; projectId: string }
   /** The open graphic project's newest graphic; while its panel is open, the server sends it again after each change. */
   | { type: "load_graphic" }
   /** Opens graphics/<name>.xcf in the user's own GIMP, on the server's computer. */
@@ -693,6 +715,12 @@ export type ClientMessage =
   | { type: "restore_version"; projectId: string; commit: string }
   /** Looks for GIMP again, as after the user installed it. */
   | { type: "refresh_gimp" }
+  /** Deletes a template: one of Your own for a null collectionId. A template comes in by POST /api/templates. */
+  | { type: "remove_template"; collectionId: string | null; name: string }
+  /** Opens a graphic project that changes the template itself, made on first use, and selects its thread. */
+  | { type: "edit_template"; collectionId: string | null; name: string }
+  /** In such a project, puts one of the template's copies back; the template as it was is copied first. */
+  | { type: "restore_template"; projectId: string; backup: string }
   | { type: "load_library" }
   /** Lists the folders in path on the server's computer; an empty path is the home folder. */
   | { type: "browse_folders"; requestId: number; path: string }
@@ -955,6 +983,8 @@ export interface CollectionSummary {
   examples: { name: string; file: string }[];
   /** Its own skills, by name. A skill of the same name as Linker-Edit's adds to it. Missing from older servers. */
   skills?: SavedSkill[];
+  /** Its own templates; one of the same name as one above it takes that one's place. Missing from older servers. */
+  templates?: TemplateSummary[];
   /** The project that holds its setup threads; null until "Set up with AI" was used. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */

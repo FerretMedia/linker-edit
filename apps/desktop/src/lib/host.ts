@@ -31,7 +31,7 @@ export async function helloAt(origin: string, timeoutMs: number, fetchFn: typeof
 
 const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]"];
 /** `<video>`, `<img>` and `<audio>` can't send headers, so these take the media ticket in the address instead. */
-const MEDIA = /^\/(preview|media|library|graphic)\/|^\/api\/timeline(\?|$)/;
+const MEDIA = /^\/(preview|media|library|graphic|template)\/|^\/api\/timeline(\?|$)/;
 
 interface WebHost {
   base: string;

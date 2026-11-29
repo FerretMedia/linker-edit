@@ -16,6 +16,7 @@ import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import { createSessions } from "./connect/sessions.ts";
 import { byteRange, createServer, isAllowedOrigin, staticFile, subprotocolSession, type ConnectRoutes } from "./http.ts";
 import type { RemoteGate } from "./remote.ts";
+import { renderInfo } from "./templates/previews.ts";
 
 describe("isAllowedOrigin", () => {
   it.each([
@@ -116,6 +117,7 @@ describe("server", () => {
       store: memoryProjectStore([{ project: { ...workspaceProject, dir: root } }, { project: { ...workspaceProject, id: "thumb", kind: "graphic", dir: graphicDir } }]),
       createSession: () => ({ send: async () => {}, resumeId: () => null }),
       checkResolve: async () => ({ state: "not_running" }),
+      templates: path.join(root, "templates"),
       histories: { gimp: createGraphicHistory },
     });
     const linker = {
@@ -195,6 +197,35 @@ describe("server", () => {
       status: 200,
       body: '{"text":"There is no graphic tool called render.","isError":true}',
     });
+  });
+
+  it("copies a GIMP file dropped on a Templates list in from this computer's own pages only, and serves its preview", async () => {
+    const upload = (urlPath: string, headers: http.OutgoingHttpHeaders) =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        http
+          .request({ host: "127.0.0.1", port, path: urlPath, method: "POST", headers }, (res) => {
+            let text = "";
+            res.on("data", (chunk) => (text += chunk));
+            res.on("end", () => resolve({ status: res.statusCode ?? 0, body: text }));
+          })
+          .on("error", reject)
+          .end(Buffer.from("gimp xcf v011\0"));
+      });
+    const own = path.join(root, "templates");
+    expect(await upload("/api/templates?name=Thumbnail.xcf", { origin: "https://evil.example" })).toEqual({ status: 403, body: '{"error":"Not allowed."}' });
+    expect(fs.existsSync(own)).toBe(false);
+    expect(await upload("/api/templates?name=Thumbnail.xcf", { origin: `http://127.0.0.1:${port}` })).toEqual({ status: 200, body: '{"name":"Thumbnail","replaced":false}' });
+    expect(fs.readFileSync(path.join(own, "Thumbnail.xcf"), "latin1")).toBe("gimp xcf v011\0");
+    expect(await upload("/api/templates?name=photo.png", {})).toEqual({ status: 400, body: `{"error":"photo.png isn't a GIMP file (.xcf)."}` });
+    expect((await get("/api/templates?name=Thumbnail.xcf")).status).toBe(403);
+
+    expect((await get("/template/own/Thumbnail.png")).status).toBe(404);
+    const template = { name: "Thumbnail", file: path.join(own, "Thumbnail.xcf"), root: { collectionId: null, label: "Your own", dir: own } };
+    await renderInfo(template, async ({ out }) => (fs.writeFileSync(out, "png"), { width: 1280, height: 720, layers: [] }));
+    expect(await get("/template/own/Thumbnail.png?v=1")).toEqual({ status: 200, body: "png" });
+    for (const urlPath of ["/template/own/..%2FThumbnail.png", "/template/own/.previews/Thumbnail.png", "/template/thumb/Thumbnail.png", "/template/own/Thumbnail.xcf"]) {
+      expect((await get(urlPath)).status, urlPath).toBe(404);
+    }
   });
 
   it("signs in with Linker on this computer only", async () => {
