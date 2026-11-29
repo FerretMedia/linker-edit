@@ -203,6 +203,11 @@ export interface GraphicView {
    * itself, so saving there would undo the agent's change.
    */
   outdatedInGimp: boolean;
+  /**
+   * Only in a project that changes a template itself (Edit template): the template's file, and its copies from before
+   * each turn and each Open in GIMP, newest first, to put one back.
+   */
+  template?: { file: string; backups: { name: string; savedAt: string }[] };
 }
 
 /** One folder in a FolderListing. */
@@ -703,6 +708,10 @@ export type ClientMessage =
   | { type: "refresh_gimp" }
   /** Deletes a template: one of Your own for a null collectionId. A template comes in by POST /api/templates. */
   | { type: "remove_template"; collectionId: string | null; name: string }
+  /** Opens a graphic project that changes the template itself, made on first use, and selects its thread. */
+  | { type: "edit_template"; collectionId: string | null; name: string }
+  /** In such a project, puts one of the template's copies back; the template as it was is copied first. */
+  | { type: "restore_template"; projectId: string; backup: string }
   | { type: "load_library" }
   /** Lists the folders in path on the server's computer; an empty path is the home folder. */
   | { type: "browse_folders"; requestId: number; path: string }

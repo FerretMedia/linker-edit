@@ -42,6 +42,8 @@ export interface SavedProject {
   drive?: DriveLink;
   /** This computer keeps a copy of the project on Drive and syncs it both ways. */
   mirrored?: boolean;
+  /** A graphic project that changes a template in the library, the template's file: its one graphic. */
+  template?: string;
 }
 
 /** In linker-edit.json, so every computer syncs the same Drive folder. */
@@ -122,6 +124,8 @@ interface ProjectFile {
   setup?: boolean;
   autonomous?: boolean;
   drive?: DriveLink;
+  /** A graphic project that changes a template in place. */
+  template?: string;
 }
 
 /** This computer's side of a project: its link's local half, and the plan's Mirror for a project on Drive. */
@@ -278,6 +282,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       ...(typeof file?.autonomous === "boolean" ? { autonomous: file.autonomous } : {}),
       ...(typeof drive?.folderId === "string" && typeof drive.accountId === "string" ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
       ...(mirror?.state === "mirrored" ? { mirrored: true } : {}),
+      ...(typeof file?.template === "string" ? { template: file.template } : {}),
     };
   }
 
@@ -343,6 +348,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         ...(project.kind === "setup" ? { setup: true } : {}),
         ...(project.autonomous === undefined ? {} : { autonomous: project.autonomous }),
         ...(project.drive ? { drive: project.drive } : {}),
+        ...(project.template ? { template: project.template } : {}),
       };
       writeJson(path.join(project.dir, PROJECT_FILE), file);
       const local: LocalJson = { ...project.local, ...(project.mirrored ? { mirror: { state: "mirrored" } } : {}) };

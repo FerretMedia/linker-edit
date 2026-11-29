@@ -433,7 +433,12 @@ export function createCollections(host: CollectionsHost) {
       }
       // Like a repository inside folders with instructions of their own: each heading names the file it is from.
       const sources: RuleSource[] = chain.map((part) => ({ heading: `${label(part)} (${store.rulesFile(part.id) ?? RULES_FILE})`, text: briefText(part) }));
-      if (project.kind === "graphic") return graphicRules(sources, graphicNames(project.dir));
+      if (project.kind === "graphic") {
+        const { template } = project;
+        if (!template) return graphicRules(sources, graphicNames({ projectDir: project.dir }));
+        const from = templateRoots(project.collection?.id ?? null).find((root) => path.resolve(root.dir) === path.resolve(path.dirname(template)));
+        return graphicRules(sources, [], { name: path.basename(template, path.extname(template)), file: template, from: from?.label ?? path.dirname(template) });
+      }
       sources.push({ heading: `This project (${PROJECT_NOTES_FILE} in the working folder)`, text: readProjectNotes(project.dir) });
       const skills = skillsSection(listSkills(skillRoots(project)));
       return agentRules(sources, [PROJECT_RULES, ...(autonomous(project) ? [AUTONOMOUS_RULES] : []), ...(nearest ? [LEARNING_RULES] : []), ...(skills ? [skills] : [])]);

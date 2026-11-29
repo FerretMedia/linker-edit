@@ -1844,6 +1844,59 @@ describe("graphic projects", () => {
     expect(fs.readdirSync(own)).toEqual([".previews", "Thumbnail.xcf"]);
   });
 
+  it("edits a template itself in a project of its own, copying it before each turn so a change can be put back", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-edit-template-"));
+    const { gimp, runs, projects: called } = fakeGimp();
+    const harness = setupWith(
+      {
+        store: fileProjectStore({ root: path.join(home, "projects"), legacyDir: path.join(home, "workspace") }),
+        collections: fileCollectionStore({ root: home }),
+        templates: path.join(home, "templates"),
+        linker: linkerWithOrgs([{ id: "org_ferret", name: "Ferret Media", imageUrl: null }]),
+        gimp,
+      },
+      async () => {
+        await harness.app.graphicTool("set_text", { name: "Thumbnail", layer: "{title}", color: "#ff0000" }, harness.client.state.threadId);
+        // GIMP saves the change into the template.
+        fs.writeFileSync(template, "red title");
+      },
+    );
+    const { app, client, send, turnDone } = harness;
+    const brand = client.state.collections.find((collection) => collection.name === "Ferret Media")!;
+    await app.addTemplate(brand.id, "Thumbnail.xcf", Readable.from([Buffer.from("white title")]));
+    const template = path.join(home, "collections", "ferret-media", "templates", "Thumbnail.xcf");
+
+    send({ type: "edit_template", collectionId: brand.id, name: "Thumbnail" });
+    const project = client.state.projects.find((candidate) => candidate.id === client.state.projectId)!;
+    expect(project).toMatchObject({ name: "Thumbnail template", kind: "graphic" });
+    expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ kind: "graphic", template, collection: { id: brand.id } });
+    expect(client.graphics.at(-1)).toEqual({ name: "Thumbnail", render: null, outdatedInGimp: false, template: { file: template, backups: [] } });
+
+    send({ type: "send", text: "make the title red" });
+    await turnDone();
+    expect(called.at(-1)).toMatchObject({ projectDir: project.dir, template });
+    expect(fs.readFileSync(template, "utf8")).toBe("red title");
+    const [before] = client.graphics.at(-1)!.template!.backups;
+    expect(fs.readFileSync(path.join(project.dir, "backups", before!.name), "utf8")).toBe("white title");
+
+    runs.length = 0;
+    send({ type: "restore_template", projectId: project.id, backup: before!.name });
+    await client.until(() => client.graphics.at(-1)!.template!.backups.length === 2);
+    expect(fs.readFileSync(template, "utf8")).toBe("white title");
+    // The red one is kept too, so putting back is undone the same way, and the panel shows the template as it is now.
+    expect(fs.readFileSync(path.join(project.dir, "backups", client.graphics.at(-1)!.template!.backups[0]!.name), "utf8")).toBe("red title");
+    expect(runs).toEqual([`render in ${project.dir}`]);
+
+    // Editing it again opens the same project.
+    send({ type: "new_thread", projectId: client.state.projects.find((candidate) => candidate.kind === "video")!.id });
+    expect(client.state.projectId).not.toBe(project.id);
+    send({ type: "edit_template", collectionId: brand.id, name: "Thumbnail" });
+    expect(client.state.projectId).toBe(project.id);
+    expect(client.state.projects.filter((candidate) => candidate.kind === "graphic")).toHaveLength(1);
+    send({ type: "edit_template", collectionId: brand.id, name: "Banner" });
+    expect(client.toasts.at(-1)).toBe('There is no template "Banner" any more.');
+  });
+
   it("sends a graphic's renders only to the pages looking at its project, as graphic turns run side by side", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-viewers-"));
     for (const name of ["A", "B"]) {

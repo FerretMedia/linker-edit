@@ -435,8 +435,8 @@
     machineId={shown.id}
     onMachine={(id) => (settingsMachineId = id)}
     send={(message) => {
-      // Its setup thread opens in place of the Brands page.
-      if (message.type === "setup_collection") {
+      // Its setup thread, or the project that edits a template, opens in place of the Brands page.
+      if (message.type === "setup_collection" || message.type === "edit_template") {
         sendAndOpen(shown.id, message);
         closeSettings();
       } else shown.server.send(message);
@@ -779,6 +779,7 @@
         gimp={app.gimp}
         computer={app.computer}
         onOpen={(name) => app?.projectId && server.send({ type: "open_in_gimp", projectId: app.projectId, name })}
+        onRestore={(backup) => app?.projectId && server.send({ type: "restore_template", projectId: app.projectId, backup })}
         onClose={() => (panel = null)}
       />
     {:else if panel === "preview"}

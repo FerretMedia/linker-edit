@@ -29,6 +29,7 @@
     onRemoveSkill,
     host,
     gimp,
+    onEditTemplate,
     onRemoveTemplate,
     onDelete,
   }: {
@@ -50,6 +51,7 @@
     /** The server its templates are on, and its GIMP. */
     host: Host;
     gimp: GimpStatus | undefined;
+    onEditTemplate: (name: string) => void;
     onRemoveTemplate: (name: string) => void;
     onDelete: () => void;
   } = $props();
@@ -209,6 +211,7 @@
       description="New graphics in this {label.lower}{inside ? ` and its ${inside}` : ''} can start from these, and from Your own. A template here takes the place of one with the same name above it."
       {host}
       {gimp}
+      onEdit={onEditTemplate}
       onRemove={onRemoveTemplate}
     />
   {/if}

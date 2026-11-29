@@ -1,5 +1,6 @@
 <script lang="ts">
   import Image from "@lucide/svelte/icons/image";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Upload from "@lucide/svelte/icons/upload";
   import X from "@lucide/svelte/icons/x";
   import type { GimpStatus, TemplateSummary } from "#shared/protocol.ts";
@@ -13,6 +14,7 @@
     description,
     host,
     gimp,
+    onEdit,
     onRemove,
   }: {
     templates: TemplateSummary[];
@@ -21,6 +23,8 @@
     description: string;
     host: Host;
     gimp: GimpStatus | undefined;
+    /** Opens the template itself as a graphic project, to change it. */
+    onEdit: (name: string) => void;
     onRemove: (name: string) => void;
   } = $props();
 
@@ -133,6 +137,15 @@
                 {/if}
               </p>
             </div>
+            <button
+              type="button"
+              class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              aria-label="Edit the template {template.name}"
+              title="Change the template itself, with the agent or in GIMP"
+              onclick={() => onEdit(template.name)}
+            >
+              <Pencil class="size-3.5" />
+            </button>
             <button
               type="button"
               class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"

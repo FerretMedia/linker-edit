@@ -289,6 +289,15 @@ describe("brands, sub-brands and series", () => {
     for (const left of [EDITING_RULES, PROJECT_RULES, "A video's notes.", "# Skills"]) expect(rules).not.toContain(left);
   });
 
+  it("tells the agent of a template project that it changes the template itself", () => {
+    const template = path.join("/LinkerEdit", "templates", "Thumbnail.xcf");
+    const { collections } = setup();
+    const rules = collections.rulesFor({ ...project("thumb"), kind: "graphic", template });
+    expect(rules.startsWith(GRAPHIC_RULES)).toBe(true);
+    expect(rules).toContain(`# This project's graphic\n\nThe template "Thumbnail" itself, from ${path.dirname(template)}: ${template}. Here you change the template, not a copy`);
+    expect(rules).not.toContain("# This project's graphics");
+  });
+
   it("lists the skills last, and looks for them from Linker-Edit's to the series'", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-skills-"));
     fs.mkdirSync(path.join(dir, "sound"));

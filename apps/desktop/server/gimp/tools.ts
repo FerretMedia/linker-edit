@@ -28,10 +28,16 @@ interface InputSchema {
 /** A tool's input once it matches the tool's schema. */
 type Input = Record<string, unknown>;
 
-/** A graphic project, as its tools see it. */
-export interface GraphicProject {
+/** Where a graphic project's graphics are. */
+export interface GraphicPlace {
   /** The project's folder. */
   projectDir: string;
+  /** The template it changes in place, which is its one graphic; its graphics are in graphics/ otherwise. */
+  template?: string;
+}
+
+/** A graphic project, as its tools see it. */
+export interface GraphicProject extends GraphicPlace {
   /** The templates a graphic here starts from: Your own and its brand's, sub-brand's and series', stacked. */
   templates: readonly Template[];
 }
@@ -76,9 +82,19 @@ function graphicFile(projectDir: string, graphic: string): string {
   return path.join(projectDir, "graphics", `${plainName(graphic.replace(/\.xcf$/i, ""), "The graphic name")}.xcf`);
 }
 
-export function existingGraphic(projectDir: string, graphic: string): string {
-  const xcf = graphicFile(projectDir, graphic);
-  if (!fs.existsSync(xcf)) throw new Error(`There is no graphic named "${graphic}". graphic_new makes one.`);
+const templateName = (template: string) => path.basename(template, path.extname(template));
+
+/** A graphic's file: graphics/<name>.xcf, or in a project that changes a template, that template and nothing else. */
+function graphicPath({ projectDir, template }: GraphicPlace, graphic: string): string {
+  if (!template) return graphicFile(projectDir, graphic);
+  const name = templateName(template);
+  if (graphic.replace(/\.xcf$/i, "").trim().toLowerCase() !== name.toLowerCase()) throw new Error(`This project changes the template "${name}" and no other graphic.`);
+  return template;
+}
+
+export function existingGraphic(place: GraphicPlace, graphic: string): string {
+  const xcf = graphicPath(place, graphic);
+  if (!fs.existsSync(xcf)) throw new Error(place.template ? `The template ${xcf} isn't there any more.` : `There is no graphic named "${graphic}". graphic_new makes one.`);
   return xcf;
 }
 
@@ -116,9 +132,9 @@ const shown = (projectDir: string, file: string) => path.relative(projectDir, fi
 
 /** Runs the tool's own op on its graphic, with the graphic's path in place of its name. */
 function onGraphic(op: BridgeOp, extra: (input: Input, projectDir: string) => BridgeArgs = () => ({})) {
-  return async ({ name: graphic, ...input }: Input, { projectDir, gimp }: GraphicContext): Promise<Answer> => {
-    const xcf = existingGraphic(projectDir, graphic as string);
-    return { result: await gimp.call(op, { ...input, ...extra(input, projectDir), xcf }) };
+  return async ({ name: graphic, ...input }: Input, context: GraphicContext): Promise<Answer> => {
+    const xcf = existingGraphic(context, graphic as string);
+    return { result: await context.gimp.call(op, { ...input, ...extra(input, context.projectDir), xcf }) };
   };
 }
 
@@ -145,6 +161,7 @@ const tools: GraphicTool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: async (input, context) => {
       const { projectDir, gimp } = context;
+      if (context.template) throw new Error(`This project changes the template "${templateName(context.template)}". New graphics are made in a graphic project of their own.`);
       const xcf = graphicFile(projectDir, input.name as string);
       if (fs.existsSync(xcf)) throw new Error(`${shown(projectDir, xcf)} already exists. Change it with the other tools, or pick another name.`);
       const ways = [input.template !== undefined, input.preset !== undefined, input.width !== undefined || input.height !== undefined];
@@ -310,9 +327,10 @@ const tools: GraphicTool[] = [
       "Shows you the graphic as an image: saves renders/<name>.png and returns it. With small, also at 168×94, the size of a thumbnail in YouTube's sidebar, to check it still reads. Render before you export.",
     inputSchema: { type: "object", properties: { name, small: { type: "boolean" } }, required: ["name"] },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: async (input, { projectDir, gimp }) => {
-      const xcf = existingGraphic(projectDir, input.name as string);
-      const stem = path.basename(xcf, ".xcf");
+    run: async (input, context) => {
+      const { projectDir, gimp } = context;
+      const xcf = existingGraphic(context, input.name as string);
+      const stem = templateName(xcf);
       const out = outputFile(projectDir, "renders", `${stem}.png`);
       const small = input.small ? outputFile(projectDir, "renders", `${stem}-small.png`) : undefined;
       const result = await gimp.call<{ width: number; height: number; small?: { width: number; height: number } }>("render", { xcf, out, ...(small ? { small } : {}) });
@@ -342,10 +360,11 @@ const tools: GraphicTool[] = [
       required: ["name"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: async (input, { projectDir, gimp }) => {
-      const xcf = existingGraphic(projectDir, input.name as string);
+    run: async (input, context) => {
+      const { projectDir, gimp } = context;
+      const xcf = existingGraphic(context, input.name as string);
       const format = (input.format as string | undefined) ?? "png";
-      const stem = input.file === undefined ? path.basename(xcf, ".xcf") : plainName(input.file as string, "The file name");
+      const stem = input.file === undefined ? templateName(xcf) : plainName(input.file as string, "The file name");
       const out = outputFile(projectDir, "exports", `${stem}.${format}`);
       const result = await gimp.call<Record<string, unknown>>("export", { xcf, out, format, ...(input.max_bytes === undefined ? {} : { max_bytes: input.max_bytes }) });
       return { result: { ...result, file: shown(projectDir, out) } };
@@ -415,8 +434,9 @@ export function renderFile(projectDir: string, graphic: string): string | null {
 
 const modified = (file: string | null) => (file ? (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null) : null);
 
-/** The project's graphics, by name: graphics/<name>.xcf. */
-export function graphicNames(projectDir: string): string[] {
+/** The project's graphics, by name: graphics/<name>.xcf, or the template it changes. */
+export function graphicNames({ projectDir, template }: GraphicPlace): string[] {
+  if (template) return fs.existsSync(template) ? [templateName(template)] : [];
   try {
     return fs
       .readdirSync(path.join(projectDir, "graphics"))
@@ -428,11 +448,11 @@ export function graphicNames(projectDir: string): string[] {
 }
 
 /** The graphic rendered last, else the one saved last, with when its render was saved; null before the first. */
-export function latestGraphic(projectDir: string): { name: string; renderedMs: number | null } | null {
-  const graphics = graphicNames(projectDir).map((name) => ({
+export function latestGraphic(place: GraphicPlace): { name: string; renderedMs: number | null } | null {
+  const graphics = graphicNames(place).map((name) => ({
     name,
-    renderedMs: modified(renderFile(projectDir, name)),
-    savedMs: modified(path.join(projectDir, "graphics", `${name}.xcf`)) ?? 0,
+    renderedMs: modified(renderFile(place.projectDir, name)),
+    savedMs: modified(graphicPath(place, name)) ?? 0,
   }));
   graphics.sort((a, b) => (b.renderedMs ?? -1) - (a.renderedMs ?? -1) || b.savedMs - a.savedMs);
   const latest = graphics[0];

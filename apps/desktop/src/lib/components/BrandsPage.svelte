@@ -230,6 +230,7 @@
               description="Any new graphic can start from these. A {COLLECTION_LABEL.brand.lower}'s, {COLLECTION_LABEL.subbrand.lower}'s or {COLLECTION_LABEL.series.lower}'s template of the same name takes its place there."
               {host}
               gimp={app.gimp}
+              onEdit={(name) => send({ type: "edit_template", collectionId: null, name })}
               onRemove={(name) => send({ type: "remove_template", collectionId: null, name })}
             />
           </SettingsGroup>
@@ -389,6 +390,7 @@
               onRemoveSkill={(name) => send({ type: "remove_skill", id: selected.id, name })}
               {host}
               gimp={app.gimp}
+              onEditTemplate={(name) => send({ type: "edit_template", collectionId: selected.id, name })}
               onRemoveTemplate={(name) => send({ type: "remove_template", collectionId: selected.id, name })}
               onDelete={() => {
                 send({ type: "delete_collection", id: selected.id });

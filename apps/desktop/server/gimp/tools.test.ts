@@ -174,6 +174,25 @@ describe("graphic tools on a stand-in bridge", () => {
     });
     expect(JSON.parse((await runGraphicTool("list_templates", {}, { ...context, templates: [] })).text)).toMatchObject({ templates: [], note: expect.stringContaining("Brands page") });
   });
+
+  it("changes the template itself in a project that edits it, and nothing else", async () => {
+    const template = path.join(tempDir(), "Thumbnail.xcf");
+    fs.writeFileSync(template, JSON.stringify({ width: 1280, height: 720, layers: [{ name: "{title}", kind: "text", x: 0, y: 0, width: 600, height: 100, text: "TITLE" }] }));
+    const projectDir = tempDir();
+    const context: GraphicContext = { ...state.context, projectDir, template };
+
+    expect((await runGraphicTool("set_text", { name: "thumbnail", layer: "{title}", text: "NEW TITLE" }, context)).isError).toBe(false);
+    expect(JSON.parse(fs.readFileSync(template, "utf8")).layers[0].text).toBe("NEW TITLE");
+    expect(JSON.parse((await runGraphicTool("render", { name: "Thumbnail" }, context)).text)).toMatchObject({ file: "renders/Thumbnail.png" });
+    expect(fs.existsSync(path.join(projectDir, "renders", "Thumbnail.png"))).toBe(true);
+    expect(fs.readdirSync(path.dirname(template))).toEqual(["Thumbnail.xcf"]);
+    expect(await runGraphicTool("graphic_layers", { name: "Story" }, context)).toEqual({ text: 'This project changes the template "Thumbnail" and no other graphic.', isError: true });
+    expect(await runGraphicTool("graphic_new", { name: "Story", preset: "story" }, context)).toEqual({
+      text: 'This project changes the template "Thumbnail". New graphics are made in a graphic project of their own.',
+      isError: true,
+    });
+    expect(latestGraphic(context)).toEqual({ name: "Thumbnail", renderedMs: expect.any(Number) });
+  });
 });
 
 describe("graphic tool input", () => {
@@ -226,7 +245,7 @@ describe("a graphic project's files", () => {
 
   it("knows the graphic rendered last, else the one saved last", () => {
     const projectDir = tempDir();
-    expect(latestGraphic(projectDir)).toBeNull();
+    expect(latestGraphic({ projectDir })).toBeNull();
     const write = (file: string, secondsAgo: number) => {
       fs.mkdirSync(path.dirname(path.join(projectDir, file)), { recursive: true });
       fs.writeFileSync(path.join(projectDir, file), "");
@@ -235,9 +254,9 @@ describe("a graphic project's files", () => {
     };
     write("graphics/square.xcf", 30);
     write("graphics/thumb.xcf", 20);
-    expect(latestGraphic(projectDir)).toEqual({ name: "thumb", renderedMs: null });
+    expect(latestGraphic({ projectDir })).toEqual({ name: "thumb", renderedMs: null });
     write("renders/square.png", 10);
-    expect(latestGraphic(projectDir)).toEqual({ name: "square", renderedMs: fs.statSync(path.join(projectDir, "renders", "square.png")).mtimeMs });
+    expect(latestGraphic({ projectDir })).toEqual({ name: "square", renderedMs: fs.statSync(path.join(projectDir, "renders", "square.png")).mtimeMs });
     expect(renderFile(projectDir, "../escape")).toBeNull();
   });
 });

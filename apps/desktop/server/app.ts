@@ -71,6 +71,7 @@ import type { Gimp } from "./gimp/gimp.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
 import { createTemplatePreviews } from "./templates/previews.ts";
+import { backupTemplate, restoreTemplate, templateBackups } from "./templates/backups.ts";
 import { addTemplate, findTemplate, listTemplates, removeTemplate, templatesIn, type TemplateRoot } from "./templates/templates.ts";
 
 export interface AppOptions {
@@ -346,6 +347,15 @@ export function createApp(options: AppOptions) {
       },
       check: (ask) => {
         prepareFolder(project.saved);
+        const { dir, template } = project.saved;
+        if (template) {
+          try {
+            backupTemplate(dir, template);
+          } catch (error) {
+            return Promise.resolve({ refusal: `Linker-Edit copies the template before each turn and couldn't, so nothing was sent: ${errorText(error)}` });
+          }
+          publishGraphic(projectId);
+        }
         return checkBeforeTurn(project, ask);
       },
       resolveConnected: () => resolve.state === "connected",
@@ -889,9 +899,9 @@ export function createApp(options: AppOptions) {
   const gimpKey = (projectId: string, name: string) => `${projectId}/${name}`;
 
   function graphicView(project: ProjectState): GraphicView | null {
-    const latest = latestGraphic(project.saved.dir);
+    const { id, dir, template } = project.saved;
+    const latest = latestGraphic({ projectDir: dir, template });
     if (!latest) return null;
-    const { id } = project.saved;
     return {
       name: latest.name,
       render:
@@ -902,6 +912,7 @@ export function createApp(options: AppOptions) {
               renderedAt: new Date(latest.renderedMs).toISOString(),
             },
       outdatedInGimp: inGimp.get(gimpKey(id, latest.name))?.outdated === true,
+      ...(template ? { template: { file: template, backups: templateBackups(dir, template) } } : {}),
     };
   }
 
@@ -920,14 +931,19 @@ export function createApp(options: AppOptions) {
   /** A graphic project as its tools see it, with the templates of its brand, sub-brand and series. */
   const graphicProject = (saved: SavedProject): GraphicProject => ({
     projectDir: saved.dir,
+    template: saved.template,
     templates: listTemplates(collections.templateRoots(saved.collection?.id ?? null)),
   });
 
   function openInGimp(client: Client, projectId: string, name: unknown) {
     const project = projects.get(projectId);
     if (!project || !options.gimp || typeof name !== "string") return;
+    const { dir, template } = project.saved;
     try {
-      options.gimp.open(existingGraphic(project.saved.dir, name));
+      const file = existingGraphic({ projectDir: dir, template }, name);
+      // What the user saves there changes the template itself.
+      if (template) backupTemplate(dir, template);
+      options.gimp.open(file);
       inGimp.set(gimpKey(projectId, name), { outdated: false });
       publishGraphic(projectId);
     } catch (error) {
@@ -1620,6 +1636,46 @@ export function createApp(options: AppOptions) {
     return result;
   }
 
+  /**
+   * Edit template: a graphic project whose one graphic is the template itself, in the library, made on first use and
+   * in the template's brand, sub-brand or series.
+   */
+  function editTemplate(client: Client, collectionId: string | null, name: string) {
+    const root = collections.templateRoot(collectionId);
+    const template = root && templatesIn(root).find((candidate) => candidate.name === name);
+    if (!template) return toast(client, `There is no template "${name}" any more.`);
+    const same = (file: string | undefined) => !!file && path.resolve(file).toLowerCase() === path.resolve(template.file).toLowerCase();
+    let project = [...projects.values()].find((candidate) => same(candidate.saved.template));
+    if (!project) {
+      const placed = collectionId === null ? null : collections.place(collectionId);
+      if (placed && "refusal" in placed) return toast(client, placed.refusal);
+      const collection = placed && { id: placed.collection.id, name: placed.collection.name };
+      project = addProject(store.create({ name: `${name} template`, kind: "graphic", link: null, local: {}, collection, template: template.file }));
+    }
+    select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
+    publishGraphic(project.saved.id);
+  }
+
+  /** Puts a copy of a template project's template back, renders it for the panel, and shows the template's new look. */
+  async function restoreBackup(client: Client, projectId: string, backup: unknown) {
+    const project = projects.get(projectId);
+    const { template } = project?.saved ?? {};
+    if (!project || !template || typeof backup !== "string") return;
+    if ([...threads.values()].some((entry) => entry.projectId === projectId && entry.thread.busy)) return toast(client, "Wait until the agent's turn here is done.");
+    try {
+      restoreTemplate(project.saved.dir, template, backup);
+    } catch (error) {
+      return toast(client, errorText(error));
+    }
+    const name = path.basename(template, path.extname(template));
+    const rendered = options.gimp ? await options.gimp.run("render", { name }, graphicProject(project.saved)) : null;
+    const stale = renderFile(project.saved.dir, name);
+    // A render of the version it replaced would show what isn't there any more.
+    if (stale && (!rendered || rendered.isError)) fs.rmSync(stale, { force: true });
+    publishGraphic(projectId);
+    sendMeta();
+  }
+
   /** A brand's, sub-brand's or series' setup thread: its newest one, in a project made for it on first use. */
   function openSetup(client: Client, collectionId: string) {
     const collection = collections.get(collectionId);
@@ -1748,6 +1804,12 @@ export function createApp(options: AppOptions) {
         break;
       case "refresh_gimp":
         void options.gimp?.check();
+        break;
+      case "edit_template":
+        if (typeof message.name === "string") editTemplate(client, message.collectionId ?? null, message.name);
+        break;
+      case "restore_template":
+        void restoreBackup(client, message.projectId, message.backup);
         break;
       case "remove_template": {
         const root = collections.templateRoot(message.collectionId ?? null);
