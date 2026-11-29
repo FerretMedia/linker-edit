@@ -1,5 +1,5 @@
 // What Linker-Edit's Figma plugin and the server say to each other on /figma: one JSON object per WebSocket message.
-// The plugin's code.ts imports these as types only, so they hold no values it would need at run time.
+// The plugin's code.ts imports only types from here, which leave nothing behind when its types are stripped.
 
 /** What the plugin can do in its file: the graphic tools by the GIMP tools' names, and figma_run. */
 export type FigmaOp =
@@ -30,3 +30,6 @@ export interface FigmaHello {
 
 export type FigmaRequest = { id: number; op: FigmaOp; args: Record<string, unknown> };
 export type FigmaReply = { id: number; ok: unknown } | { id: number; error: string };
+
+/** A Figma file's address, by the key in it. */
+export const figmaFileUrl = (key: string) => `https://www.figma.com/design/${encodeURIComponent(key)}`;

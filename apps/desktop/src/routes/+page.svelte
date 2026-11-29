@@ -58,6 +58,7 @@
     video: VIDEO_SUGGESTIONS,
     setup: VIDEO_SUGGESTIONS,
     graphic: ["Make a YouTube thumbnail with a big three-word title", "List this graphic's layers and fonts", "Render it at thumbnail size and check it still reads"],
+    design: ["Make a YouTube thumbnail with a big three-word title", "List the graphics in this Figma file", "Render it at thumbnail size and check it still reads"],
   };
 
   // The open thread's machine: the main pane, its panels and the library talk to its server, as they did to the one
