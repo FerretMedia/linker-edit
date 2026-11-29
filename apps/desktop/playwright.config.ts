@@ -14,8 +14,8 @@ const configFile = path.join(dir, "linker-edit.config.json");
 if (!process.env.TEST_WORKER_INDEX) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  // Every folder inside this one, never the user's ~/LinkerEdit; no ResolveMCP, so a Resolve open on this computer
-  // is never touched, as on CI; and no Resolve here, so the speech engine isn't downloaded in the background.
+  // Every folder inside this one, never the user's ~/LinkerEdit; and no ResolveMCP, so a Resolve open on this computer
+  // is never touched, as on CI.
   fs.writeFileSync(
     configFile,
     JSON.stringify({
@@ -25,6 +25,7 @@ if (!process.env.TEST_WORKER_INDEX) {
       previewDir: path.join(dir, "previews"),
       transcriptsDir: path.join(dir, "transcripts"),
       toolsDir: path.join(dir, "tools"),
+      whisperCli: path.join(dir, "tools", "whisper-cli"),
       resolveMcp: "",
       // Signed in at a fake Linker, whose orgs are the brands.
       linkerAuthServer: `http://127.0.0.1:${FAKE_LINKER_PORT}`,
@@ -34,7 +35,9 @@ if (!process.env.TEST_WORKER_INDEX) {
     }),
   );
   fs.writeFileSync(path.join(dir, "linker-account.json"), JSON.stringify(signedInAccount()));
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ resolveHere: false }));
+  // A video editor's speech engine downloads by itself: these stand for it.
+  fs.mkdirSync(path.join(dir, "tools", "models"), { recursive: true });
+  for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(dir, "tools", file), "");
   // Both agents signed in, without asking this computer's CLIs: CI has none signed in.
   const signedIn = (version: string, plan: string) => ({ state: "ready", version, account: { email: "editor@example.com", plan } });
   fs.writeFileSync(path.join(dir, "agents.json"), JSON.stringify({ claude: signedIn("2.1.316", "Claude Max"), codex: signedIn("0.166.0", "ChatGPT Plus") }));
@@ -90,6 +93,7 @@ export default defineConfig({
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
+        LINKER_EDIT_REPLAY_DESIGN: path.join("server", "providers", "fixtures", "claude-design-turn.jsonl"),
         LINKER_EDIT_FAKE_AGENTS: path.join(dir, "agents.json"),
         // A stand-in for GIMP, which logs each call here.
         LINKER_EDIT_FAKE_GIMP: path.join(dir, "fake-gimp.jsonl"),

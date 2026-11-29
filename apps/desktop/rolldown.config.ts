@@ -32,4 +32,11 @@ export default defineConfig([
     external,
     output: { file: "dist/linker-mcp.js", format: "esm", codeSplitting: false },
   },
+  // And their "linker_cool" MCP server, Linker's own tools.
+  {
+    input: "server/agents/linkerAccountMcp.ts",
+    platform: "node",
+    external,
+    output: { file: "dist/linker-account-mcp.js", format: "esm", codeSplitting: false },
+  },
 ]);

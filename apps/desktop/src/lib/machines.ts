@@ -9,7 +9,7 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const CACHE_KEY = "linker-edit:machines";
 const SELECTION_KEY = "linker-edit:selection";
 
-/** This computer, when its server is older than GET /api/machines or didn't answer it. */
+/** This computer, until its server answers GET /api/machines, or when that server is older than it. */
 export const THIS_MACHINE: Machine = { id: "this", name: "This computer", version: "", via: "this", online: true, base: "" };
 
 /** The open thread: a thread id is only unique on its own machine. */

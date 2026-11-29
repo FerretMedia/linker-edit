@@ -103,10 +103,11 @@ export interface ThreadSummary extends ThreadSidebarState {
 
 /**
  * What a project is: a video, edited in its Resolve project; a brand's, sub-brand's or series' setup threads, where
- * the agent studies example videos and finished projects and writes the brief; or a graphic, such as a thumbnail,
- * made in GIMP. Only a video has a Resolve project. What differs per kind is in shared/project-kind.ts.
+ * the agent studies example videos and finished projects and writes the brief; a graphic, such as a thumbnail, made in
+ * GIMP; or a graphic design, made in a Figma file. Only a video has a Resolve project. What differs per kind is in
+ * shared/project-kind.ts.
  */
-export type ProjectKind = "video" | "setup" | "graphic";
+export type ProjectKind = "video" | "setup" | "graphic" | "design";
 
 export interface ProjectSummary extends ProjectSidebarState {
   id: string;
@@ -127,6 +128,8 @@ export interface ProjectSummary extends ProjectSidebarState {
   autonomous: boolean;
   /** Only for a project on Google Drive that this computer mirrors. Missing from older servers. */
   sync?: DriveSync;
+  /** Only for a graphic design project: its Figma file, null until it has one. */
+  figma?: FigmaLink | null;
 }
 
 /** How a mirrored project's sync with Google Drive stands on its computer. */
@@ -171,7 +174,13 @@ export type ProjectSource =
    * A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer or of a template
    * of the brand, sub-brand or series it goes in (or Your own), by name. What it's copied from stays as it is.
    */
-  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } };
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } }
+  /** A graphic design in Figma: one of the files Linker-Edit's plugin runs in, by its id, or null for the next one. */
+  | { kind: "design"; name: string; file: string | null };
+
+/** What a computer can be for: managing your other computers, editing graphics in GIMP, editing video in Resolve. */
+export const COMPUTER_ROLES = ["manager", "graphics", "video"] as const;
+export type ComputerRole = (typeof COMPUTER_ROLES)[number];
 
 /** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
 export const GRAPHIC_PRESETS = {
@@ -200,6 +209,20 @@ export type GimpStatus =
       /** A GIMP older than 3.2 is installed, which can't run the graphic tools. */
       tooOld?: string;
     };
+
+/** A graphic design project's Figma file, as Linker-Edit's plugin there names it. */
+export interface FigmaLink {
+  /** The id the plugin keeps in the file. */
+  file: string;
+  name: string;
+  /** The key in the file's figma.com address; null when Figma didn't give it to the plugin. */
+  key: string | null;
+}
+
+/** Linker-Edit's plugin in Figma on the server's computer, and the folder the user imports it from. */
+export type FigmaStatus =
+  | { state: "no_plugin"; folder: string }
+  | { state: "connected"; folder: string; files: { file: string; name: string }[] };
 
 /** A GIMP file new graphics start from: one of Your own templates, or a brand's, sub-brand's or series'. */
 export interface TemplateSummary {
@@ -630,10 +653,10 @@ export interface AppMeta {
   approvals: ApprovalRequest[];
   resolve: ResolveStatus;
   /**
-   * False when the user said this computer has no Resolve: it only drives an edit rig, so Resolve's setup
-   * and the speech engine aren't offered here. Becomes true again once Resolve is found on it.
+   * What the user said this computer is for, at least one role. A role that's off leaves its part of Linker-Edit out
+   * here, and this computer's projects of its kinds out of the list. Missing from older servers, which do everything.
    */
-  resolveHere: boolean;
+  roles?: ComputerRole[];
   version: string;
   /** A newer Linker-Edit on npm, or null. For `npx linker-edit`; the desktop app has appUpdate instead. */
   update: string | null;
@@ -680,6 +703,8 @@ export interface AppMeta {
   skillsFromGit?: boolean;
   /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
   gimp?: GimpStatus;
+  /** Figma's plugin on this computer, for graphic design projects. Missing from older servers, which make none. */
+  figma?: FigmaStatus;
   /** Your own templates, under every brand's. Missing from older servers, which have none. */
   templates?: TemplateSummary[];
 }
@@ -709,8 +734,8 @@ export type ClientMessage =
   | { type: "refresh_resolve" }
   /** Opens AppMeta.reopen in Resolve again. */
   | { type: "reopen_previous" }
-  /** Whether this computer has Resolve (or will); see AppMeta.resolveHere. */
-  | { type: "set_resolve_here"; resolveHere: boolean }
+  /** What this computer is for; see AppMeta.roles. Refused when empty. */
+  | { type: "set_roles"; roles: ComputerRole[] }
   | { type: "load_history" }
   /** PROJECT.md of the project in view: what the video is, kept by the agent and edited here by the user. */
   | { type: "load_project_file" }
@@ -746,6 +771,8 @@ export type ClientMessage =
   | { type: "restore_version"; projectId: string; commit: string }
   /** Looks for GIMP again, as after the user installed it. */
   | { type: "refresh_gimp" }
+  /** Links a graphic design project to one of the Figma files the plugin runs in, or to the next one for null. */
+  | { type: "link_figma_file"; projectId: string; file: string | null }
   /** Deletes a template: one of Your own for a null collectionId. A template comes in by POST /api/templates. */
   | { type: "remove_template"; collectionId: string | null; name: string }
   /** Opens a graphic project that changes the template itself, made on first use, and selects its thread. */
