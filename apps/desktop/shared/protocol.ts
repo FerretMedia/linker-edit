@@ -199,8 +199,8 @@ export interface GraphicView {
   /** Its latest render, which the server serves; null before the first. */
   render: { url: string; renderedAt: string } | null;
   /**
-   * The user opened it in their own GIMP, and the agent changed it after that. GIMP doesn't load a file again by
-   * itself, so saving there would undo the agent's change.
+   * The user opened it in their own GIMP, and the agent or a restore from the history changed it after that. GIMP
+   * doesn't load a file again by itself, so saving there would undo that change.
    */
   outdatedInGimp: boolean;
   /**
@@ -279,6 +279,11 @@ export interface HistoryEntry {
   /** The Linker-Edit thread the agent's turn ran in; null for other saves. */
   thread: string | null;
   timelines: TimelineStrip[];
+  /**
+   * In a graphic project: the graphics the save changed, by name. Each one's render in it is at
+   * /graphic/<project id>/<commit>/<name>.png.
+   */
+  graphics: string[];
 }
 
 export type MediaKind = "video" | "image" | "audio" | "unsupported" | "missing";
@@ -644,8 +649,8 @@ export interface AppMeta {
   googleDrive?: GoogleDrive;
   /** Every brand, sub-brand and series, brands first, each in the order it was made. */
   collections: CollectionSummary[];
-  /** The skills every project gets: Linker-Edit's and your own. Missing from older servers. */
-  skills?: { name: string; description: string }[];
+  /** The skills every project of their kind gets: Linker-Edit's and your own. Missing from older servers. */
+  skills?: { name: string; description: string; kind?: ProjectKind }[];
   /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
   gimp?: GimpStatus;
   /** Your own templates, under every brand's. Missing from older servers, which have none. */
@@ -704,6 +709,8 @@ export type ClientMessage =
   | { type: "load_graphic" }
   /** Opens graphics/<name>.xcf in the user's own GIMP, on the server's computer. */
   | { type: "open_in_gimp"; projectId: string; name: string }
+  /** Puts back a graphic project's graphics as they were in a save of its edit history, as a new save. */
+  | { type: "restore_version"; projectId: string; commit: string }
   /** Looks for GIMP again, as after the user installed it. */
   | { type: "refresh_gimp" }
   /** Deletes a template: one of Your own for a null collectionId. A template comes in by POST /api/templates. */
@@ -987,6 +994,8 @@ export interface SavedSkill {
   name: string;
   /** What work it is for, as the agent's list says it. */
   description: string;
+  /** The kind of project it is for, from its front matter; missing is every kind. */
+  kind?: ProjectKind;
   /** Its SKILL.md without the front matter. */
   text: string;
   file: string;

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -8,6 +9,7 @@ import * as zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "./app.ts";
+import { createGraphicHistory } from "./history/graphics.ts";
 import { memoryLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
@@ -75,9 +77,15 @@ fs.writeFileSync(path.join(dist, "_app", "app.js"), "app()");
 fs.mkdirSync(path.join(root, "build-secret"));
 fs.writeFileSync(path.join(root, "build-secret", "token.txt"), "secret");
 fs.writeFileSync(path.join(root, "outside.txt"), "outside");
-// A graphic project with one render.
+// A graphic project with one render, and an earlier one in its history.
 const graphicDir = path.join(root, "Thumbnail");
 fs.mkdirSync(path.join(graphicDir, "renders"), { recursive: true });
+fs.writeFileSync(path.join(graphicDir, "renders", "thumb.png"), "png v1");
+const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: graphicDir, encoding: "utf8" }).trim();
+git("init", "-q");
+git("add", "renders");
+git("commit", "-q", "-m", "Make a thumbnail");
+const version = git("rev-parse", "--short", "HEAD");
 fs.writeFileSync(path.join(graphicDir, "renders", "thumb.png"), "png");
 
 describe("staticFile", () => {
@@ -110,6 +118,7 @@ describe("server", () => {
       createSession: () => ({ send: async () => {}, resumeId: () => null }),
       checkResolve: async () => ({ state: "not_running" }),
       templates: path.join(root, "templates"),
+      histories: { gimp: createGraphicHistory },
     });
     const linker = {
       start: async () => "https://clerk.example/oauth/authorize?state=abc",
@@ -170,7 +179,18 @@ describe("server", () => {
 
   it("serves a graphic project's renders, and nothing else in its folder or another project's", async () => {
     expect(await get("/graphic/thumb/thumb.png?v=1")).toEqual({ status: 200, body: "png" });
-    for (const urlPath of ["/graphic/thumb/gone.png", "/graphic/thumb/..%2Frenders%2Fthumb.png", "/graphic/thumb/renders/thumb.png", "/graphic/workspace/thumb.png"]) {
+    // As it was in a version of the history.
+    expect(await get(`/graphic/thumb/${version}/thumb.png`)).toEqual({ status: 200, body: "png v1" });
+    for (const urlPath of [
+      "/graphic/thumb/gone.png",
+      "/graphic/thumb/..%2Frenders%2Fthumb.png",
+      "/graphic/thumb/renders/thumb.png",
+      "/graphic/workspace/thumb.png",
+      `/graphic/thumb/${version}/gone.png`,
+      `/graphic/thumb/${version}/..%2Fthumb.png`,
+      "/graphic/thumb/--output=x/thumb.png",
+      `/graphic/workspace/${version}/thumb.png`,
+    ]) {
       expect((await get(urlPath)).status, urlPath).toBe(404);
     }
     expect(await post("/api/graphic-tool", { tool: "render", input: { name: "thumb" }, thread: "t" }, "secret")).toEqual({

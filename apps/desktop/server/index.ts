@@ -10,6 +10,7 @@ import { createGoogleAuth } from "./drive/auth.ts";
 import { createDriveClient } from "./drive/client.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
 import { createGimp } from "./gimp/gimp.ts";
+import { createGraphicHistory } from "./history/graphics.ts";
 import { createHistory, readResolveSnapshot } from "./history/history.ts";
 import { createServer } from "./http.ts";
 import { fileLibraryStore } from "./library/folders.ts";
@@ -124,10 +125,12 @@ const app = createApp({
       : createClaudeSession(projectConfig, approvalMode, { runQuery: replayed ? replayQuery(replayed) : undefined, resumeId, rules, scope });
   },
   checkResolve: () => checkResolve(resolve),
-  // A replayed turn never touched Resolve, so there is nothing to save.
-  createHistory: replay
-    ? undefined
-    : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
+  histories: {
+    // A replayed turn never touched Resolve, so there is nothing to save.
+    resolve: replay ? undefined : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
+    // A replayed graphic turn changes the stand-in GIMP's files like a real one.
+    gimp: createGraphicHistory,
+  },
   preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve }),
   resolveProjects: createResolveProjects(resolve),
   resolveTools: (tool, input, dir, signal) => runResolveTool(resolve, tool, input, { dir, signal }),

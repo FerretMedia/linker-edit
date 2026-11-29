@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -16,7 +17,7 @@ const calls = () =>
         .map((line) => JSON.parse(line) as { op: string; at: number })
     : [];
 
-test("a graphic project shows each render as the agent makes it, and GIMP's state in the footer", async ({ page }) => {
+test("a graphic project shows each render as the agent makes it, GIMP's state in the footer, and each version in its history", async ({ page }) => {
   // chat.spec.ts may switch the server to Supervised meanwhile: then each graphic change asks first.
   await page.addLocatorHandler(page.getByText(/^Allow GIMP:/), () => page.getByRole("button", { name: "Allow", exact: true }).click());
   await page.goto("/");
@@ -61,6 +62,30 @@ test("a graphic project shows each render as the agent makes it, and GIMP's stat
   const rendered = calls().findLast((call) => call.op === "render" && call.at <= shown)!.at;
   console.log(`Render to panel: ${shown - rendered} ms`);
   expect(shown - rendered).toBeLessThan(1000);
+
+  // The turn ended in a version in the history panel, with its render. The next adds another title layer.
+  const dir = (await page.locator("header").getByText("Thumbnail", { exact: true }).getAttribute("title"))!;
+  const layers = () => (JSON.parse(fs.readFileSync(path.join(dir, "graphics", "Thumbnail.xcf"), "utf8")) as { layers: unknown[] }).layers.length;
+  await expect(page.getByText(/^Saved to edit history/)).toHaveCount(1);
+  await page.getByRole("textbox").last().fill("Make the title red");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText(/^Saved to edit history/)).toHaveCount(2);
+  expect(layers()).toBe(3);
+
+  await page.getByRole("button", { name: "History" }).click();
+  const history = page.getByRole("complementary").filter({ hasText: "Edit history" });
+  const versions = history.getByRole("img", { name: /^Thumbnail in [0-9a-f]+$/ });
+  await expect(versions).toHaveCount(2);
+  await expect(versions.first()).toHaveJSProperty("naturalWidth", 1);
+  const first = history.getByRole("listitem").filter({ hasText: "Make a YouTube thumbnail" });
+  const commit = (await first.locator("span.font-mono").textContent())!;
+
+  // Restore brings the first version back as a third.
+  await first.getByRole("button", { name: "Restore" }).click();
+  await expect(versions).toHaveCount(3);
+  await expect(history.getByText(`Restored ${commit}: Make a YouTube thumbnail`)).toBeVisible();
+  expect(layers()).toBe(2);
+  expect(fs.readFileSync(path.join(dir, "graphics", "Thumbnail.xcf"))).toEqual(execFileSync("git", ["show", `${commit}:graphics/Thumbnail.xcf`], { cwd: dir }));
 
   // A video project's footer isn't GIMP's.
   await sidebar.getByText("workspace").first().click();

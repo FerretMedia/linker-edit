@@ -608,10 +608,24 @@ export function createServer(
       else res.writeHead(404).end();
       return;
     }
-    // /graphic/<project id>/<name>.png: a graphic project's latest render of one graphic.
+    // /graphic/<project id>/<name>.png: a graphic project's latest render of one graphic. With /<commit> before the
+    // name: as it was in that save of its history, which never changes.
     if (urlPath.startsWith("/graphic/")) {
-      const [projectId = "", file = "", ...rest] = urlPath.slice("/graphic/".length).split("/");
-      const render = rest.length === 0 && file.endsWith(".png") ? app.graphicRender(projectId, file.slice(0, -".png".length)) : null;
+      const [projectId = "", ...rest] = urlPath.slice("/graphic/".length).split("/");
+      const file = rest.pop() ?? "";
+      const name = file.endsWith(".png") ? file.slice(0, -".png".length) : null;
+      if (name !== null && rest.length === 1) {
+        app.graphicVersion(projectId, rest[0]!, name).then(
+          (png) => {
+            if (!png) return void res.writeHead(404).end();
+            res.writeHead(200, { "content-type": "image/png", "content-length": png.length, "cache-control": "private, max-age=31536000, immutable" });
+            res.end(req.method === "HEAD" ? undefined : png);
+          },
+          () => res.writeHead(500).end(),
+        );
+        return;
+      }
+      const render = name !== null && rest.length === 0 ? app.graphicRender(projectId, name) : null;
       if (render) sendFile(req, res, render, "image/png");
       else res.writeHead(404).end();
       return;

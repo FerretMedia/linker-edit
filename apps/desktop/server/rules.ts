@@ -71,14 +71,17 @@ Tools:
 - Make: graphic_new, at a preset (youtube_thumbnail, square, portrait, story), a size, or as a copy of a template.
 - Read: graphic_layers, list_templates, list_fonts.
 - Change: set_text (fit "shrink" makes long words fit their box), place_image, add_layer, set_layer, delete_layer, layer_effect.
-- See and deliver: render, export.`;
+- See and deliver: render, export.
+
+Edit history: the working folder is a Git repository. After each turn in which you changed a graphic, Linker-Edit saves graphics/ and renders/ as a version, and before a turn, what the user saved in GIMP. Never commit to it or rewrite it yourself. When the user wants an earlier version back, read git log -- graphics, and tell them to restore it in Linker-Edit's History panel: a restore is a new version, so it can be undone.`;
 
 /**
- * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, and last the graphics in
- * its graphics/ folder, or the template it changes. The collections' rules are written for videos, so the agent takes
- * from them what fits a graphic.
+ * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, its skills ("" for none),
+ * and last the graphics in its graphics/ folder, or the template it changes. The collections' rules are written for
+ * videos, so the agent takes from them what fits a graphic.
  */
-export function graphicRules(sources: RuleSource[], graphics: string[], template?: { name: string; file: string; from: string }): string {  const parts = sources.filter((source) => source.text.trim());
+export function graphicRules(sources: RuleSource[], skills: string, graphics: string[], template?: { name: string; file: string; from: string }): string {
+  const parts = sources.filter((source) => source.text.trim());
   return [
     GRAPHIC_RULES,
     ...(parts.length
@@ -87,6 +90,7 @@ export function graphicRules(sources: RuleSource[], graphics: string[], template
           ...parts.map((part) => `## ${part.heading}\n\n${part.text.trim()}`),
         ]
       : []),
+    ...(skills ? [skills] : []),
     template
       ? `# This project's graphic\n\nThe template "${template.name}" itself, from ${template.from}: ${template.file}. Here you change the template, not a copy: new graphics start from what you leave, so change only what the user asks for and keep it a template, with its placeholder words and empty slots. Name it "${template.name}" in the tools; graphic_new is refused here. Linker-Edit keeps a copy of the template from before each of your turns, which the user can put back in the Graphic panel.`
       : `# This project's graphics\n\n${graphics.length ? graphics.map((name) => `- graphics/${name}.xcf`).join("\n") : "None yet: make one with graphic_new."}`,

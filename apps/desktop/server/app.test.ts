@@ -12,6 +12,7 @@ import type { Gimp } from "./gimp/gimp.ts";
 import type { GraphicProject } from "./gimp/tools.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { linkerWithOrgs } from "./collections/testing.ts";
+import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
@@ -87,11 +88,14 @@ const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
     AppOptions,
-    "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "collections" | "templates" | "linker"
+    "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker"
   >
 > & {
   store?: S;
+  /** Every video project's. */
   history?: History;
+  /** Graphic projects keep their real history in their folders when given. */
+  graphicHistory?: boolean;
 };
 
 /**
@@ -129,7 +133,10 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
       };
     },
     checkResolve: options.checkResolve ?? (async () => ({ state: "not_running" })),
-    createHistory: options.history ? () => options.history! : undefined,
+    histories: {
+      resolve: options.history ? () => options.history! : undefined,
+      gimp: options.graphicHistory ? createGraphicHistory : undefined,
+    },
     preview: options.preview,
     resolveProjects: options.resolveProjects,
     resolveTools: options.resolveTools,
@@ -139,6 +146,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     transcriber: options.transcriber,
     gimp: options.gimp,
     driveSync: options.driveSync,
+    skills: options.skills,
     collections: options.collections,
     templates: options.templates,
     linker: options.linker,
@@ -781,6 +789,7 @@ const EARLIER_CUT: HistoryEntry = {
   changes: [],
   thread: null,
   timelines: [],
+  graphics: [],
 };
 
 describe("app edit history", () => {
@@ -1731,6 +1740,37 @@ describe("graphic projects", () => {
     await allDone();
   });
 
+  it("gives a graphic turn the graphic skills while a video turn has Resolve, and not the video ones", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-app-skills-"));
+    for (const [name, kind] of [["thumbnails", "graphic"], ["color-grading", "video"]] as const) {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, "SKILL.md"), `---\nkind: ${kind}\ndescription: For ${kind} projects.\n---\n\nHow ${name} is done.`);
+    }
+    const { open, opened } = gate();
+    const started = gate();
+    const replies: unknown[] = [];
+    const harness = setupWith(
+      { store: memoryProjectStore([{ project: workspaceProject }, { project: graphic }]), gimp: fakeGimp().gimp, skills: [{ label: "Linker-Edit", dir }] },
+      () => (started.open(), opened),
+      async () => {
+        const thread = harness.client.state.threadId;
+        for (const name of ["thumbnails", "color-grading"]) replies.push(await harness.app.skillTool("read_skill", { name }, thread));
+      },
+    );
+    const { client, send, allDone } = harness;
+    send({ type: "send", text: "cut it" });
+    await started.opened;
+    send({ type: "new_thread", projectId: "thumb" });
+    send({ type: "send", text: "make a thumbnail" });
+    await client.until((state) => state.items.length > 0 && !state.busy);
+    expect(replies).toEqual([
+      { text: expect.stringMatching(/\n\nHow thumbnails is done\.$/), isError: false },
+      { text: 'There is no skill "color-grading". There are: thumbnails.', isError: true },
+    ]);
+    open();
+    await allDone();
+  });
+
   it("asks before a graphic change in supervised mode, and not before a read", async () => {
     const { gimp, runs } = fakeGimp();
     const replies: unknown[] = [];
@@ -1901,6 +1941,65 @@ describe("graphic projects", () => {
     expect(client.state.projects.filter((candidate) => candidate.kind === "graphic")).toHaveLength(1);
     send({ type: "edit_template", collectionId: brand.id, name: "Banner" });
     expect(client.toasts.at(-1)).toBe('There is no template "Banner" any more.');
+  });
+
+  it("saves a version after each graphic turn, restores one as a new version, and says GIMP shows an older one", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-versions-"));
+    const source = path.join(home, "Thumb.xcf");
+    fs.writeFileSync(source, "gimp xcf blank");
+    const { gimp, opened } = fakeGimp();
+    const run = gimp.run;
+    gimp.run = async (tool, input, project) => {
+      if (tool === "set_text") fs.writeFileSync(path.join(project.projectDir, "graphics", "Thumb.xcf"), `gimp xcf ${String(input.text)}`);
+      return run(tool, input, project);
+    };
+    const titled = (text: string): Script => async (sink) => {
+      const input = { name: "Thumb", layer: "title", text };
+      sink.upsert({ id: `set-${text}`, kind: "tool", name: "mcp__linker__set_text", input, status: "done" });
+      await harness.app.graphicTool("set_text", input, harness.client.state.threadId);
+      await harness.app.graphicTool("render", { name: "Thumb" }, harness.client.state.threadId);
+    };
+    const turnStarted = gate();
+    const finishTurn = gate();
+    const harness = setupWith(
+      { store: fileProjectStore({ root: path.join(home, "projects"), legacyDir: path.join(home, "workspace") }), gimp, graphicHistory: true },
+      titled("WHITE"),
+      titled("RED"),
+      async () => (turnStarted.open(), finishTurn.opened),
+    );
+    const { app, client, send, turnDone } = harness;
+    send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { file: source } } });
+    const project = client.state.projects.find((candidate) => candidate.kind === "graphic")!;
+    const xcf = path.join(project.dir, "graphics", "Thumb.xcf");
+    send({ type: "send", text: "Make the title white" });
+    await turnDone();
+    send({ type: "send", text: "Make it red" });
+    await turnDone();
+    const [red, white] = client.histories.at(-1)!;
+    expect([red, white]).toMatchObject([
+      { subject: "Make it red", agent: "claude", actions: ['set_text {"name":"Thumb","layer":"title","text":"RED"}'], graphics: ["Thumb"] },
+      { subject: "Make the title white", changes: ['"Thumb": new graphic'], graphics: ["Thumb"] },
+    ]);
+    expect((await app.graphicVersion(project.id, white!.commit, "Thumb"))?.toString()).toBe("png");
+    expect(await app.graphicVersion(project.id, white!.commit, "../Thumb")).toBeNull();
+
+    send({ type: "open_in_gimp", projectId: project.id, name: "Thumb" });
+    expect(opened).toEqual([xcf]);
+    send({ type: "restore_version", projectId: project.id, commit: white!.commit });
+    await client.until(() => client.histories.at(-1)!.length === 3);
+    expect(client.histories.at(-1)![0]).toMatchObject({ subject: `Restored ${white!.commit}: Make the title white`, agent: null, graphics: ["Thumb"] });
+    expect(fs.readFileSync(xcf, "utf8")).toBe("gimp xcf WHITE");
+    // GIMP still shows the red title it opened.
+    expect(client.graphics.at(-1)).toMatchObject({ name: "Thumb", outdatedInGimp: true });
+
+    // Not while the agent may be saving the same file.
+    send({ type: "send", text: "Wait" });
+    await turnStarted.opened;
+    send({ type: "restore_version", projectId: project.id, commit: red!.commit });
+    expect(client.toasts.at(-1)).toBe("Wait for the agent to finish, then restore.");
+    finishTurn.open();
+    await turnDone();
+    expect(fs.readFileSync(xcf, "utf8")).toBe("gimp xcf WHITE");
   });
 
   it("sends a graphic's renders only to the pages looking at its project, as graphic turns run side by side", async () => {

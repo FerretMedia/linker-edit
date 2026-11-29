@@ -211,9 +211,10 @@ A project can be a **graphic** instead of a video: a YouTube thumbnail, a social
 
 - The agent works with Linker-Edit's own GIMP tools, in a GIMP it starts in the background without a window. It reads the layers first, changes the words in text layers, puts photos into slot layers named like `{photo}`, adds text and shapes, renders to look at its work, and exports. It gets none of the Resolve tools, and a graphic thread never waits for Resolve: it runs while another thread edits a video.
 - **The Graphic panel** shows the agent's latest render, and the next one as soon as it's made. `graphics/<name>.xcf` is the GIMP file, `renders/` holds the latest look at each graphic, and `exports/` the files to upload.
-- **Open in GIMP** opens the graphic in your own GIMP, on the computer it's on, to finish it by hand. When you save there, the agent loads your version before its next step. GIMP doesn't load a file again by itself, though: when the agent changes a graphic after you opened it, the panel says so. Use **File → Revert** in GIMP, or open it again from the panel, before you save there, or your save undoes the agent's change.
+- **Open in GIMP** opens the graphic in your own GIMP, on the computer it's on, to finish it by hand. When you save there, the agent loads your version before its next step. GIMP doesn't load a file again by itself, though: when the agent or a restore changes a graphic after you opened it, the panel says so. Use **File → Revert** in GIMP, or open it again from the panel, before you save there, or your save undoes that change.
+- **History** lists a version of the graphics after each turn that changed them, and one for what you saved in GIMP before the next turn, each with its render. **Restore** puts a version back as a new version, so restoring the one before it undoes the restore. It waits while the agent works. The versions are Git commits of `graphics/` and `renders/` in the project's folder.
 - In a graphic project, the status at the bottom of the sidebar is GIMP's instead of Resolve's, with a link to gimp.org when it isn't installed. Click it to look for GIMP again.
-- In Supervised mode each change to a graphic shows Allow/Deny. Graphic projects have no edit history or backups yet, except a template's (below).
+- In Supervised mode each change to a graphic shows Allow/Deny.
 
 ### Templates
 

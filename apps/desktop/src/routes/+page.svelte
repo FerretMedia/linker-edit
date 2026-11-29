@@ -317,8 +317,8 @@
   const graphic = $derived(server.graphic && server.graphic.projectId === app?.projectId ? server.graphic.graphic : undefined);
 
   $effect(() => {
-    // While open, the server sends it again after each change the agent makes.
-    if (panel === "graphic" && server.connected && app?.projectId) server.send({ type: "load_graphic" });
+    // While open, the server sends it again after each change the agent makes. The history says when GIMP shows an older one.
+    if ((panel === "graphic" || (panel === "history" && panels.includes("graphic"))) && server.connected && app?.projectId) server.send({ type: "load_graphic" });
   });
 
   // A graphic project opens with its graphic beside the chat, so each render shows as the agent works; on a wide
@@ -333,7 +333,12 @@
 
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
 
+  /** A graphic's version comes back at once, as a new version; a video's timelines are rebuilt by the agent. */
   function restore(entry: HistoryEntry) {
+    if (entry.graphics.length) {
+      if (app?.projectId) server.send({ type: "restore_version", projectId: app.projectId, commit: entry.commit });
+      return;
+    }
     const names = entry.timelines.map((timeline) => `"${timeline.name}"`);
     const which = names.length ? `${names.join(", ")} as ${names.length === 1 ? "it was" : "they were"}` : "the timelines as they were";
     setDraft(`Restore ${which} in save ${entry.commit} ("${entry.subject}") with restore_timeline.`);
@@ -757,10 +762,14 @@
 
     {#if !app || !panel || !panels.includes(panel)}
       <!-- Nothing to show beside the chat. -->
-    {:else if panel === "history"}
+    {:else if panel === "history" && app.projectId}
       <HistoryPanel
         entries={historyEntries}
+        projectId={app.projectId}
+        worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
         threadId={app.threadId}
+        outdatedInGimp={graphic?.outdatedInGimp ?? false}
+        restoreBlocked={project?.threads.some((entry) => entry.busy) ? "Wait for the agent to finish, then restore." : null}
         onClose={() => (panel = null)}
         onRestore={restore}
         onPreview={(id, commit) => openPreview({ id, commit })}
