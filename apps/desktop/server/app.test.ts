@@ -1645,7 +1645,13 @@ describe("meta broadcasts", () => {
 });
 
 describe("graphic projects", () => {
-  const graphic: SavedProject = { ...workspaceProject, id: "thumb", dir: "/projects/Thumb", name: "Thumb", kind: "graphic" };
+  const graphic: SavedProject = {
+    ...workspaceProject,
+    id: "thumb",
+    dir: path.join(fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-")), "Thumb"),
+    name: "Thumb",
+    kind: "graphic",
+  };
 
   /** A GIMP that says what it was asked to run and to open, and saves a render when asked for one. */
   function fakeGimp(installed = true) {
@@ -1696,7 +1702,7 @@ describe("graphic projects", () => {
       { text: "{}", isError: false },
       { text: "This thread's turn doesn't work in Resolve, so Resolve calls are refused.", isError: true },
     ]);
-    expect(runs).toEqual(["render in /projects/Thumb"]);
+    expect(runs).toEqual([`render in ${graphic.dir}`]);
     expect(scopes.map((scope) => scope.kind)).toEqual(["video", "graphic"]);
     // The video turn still has Resolve to itself, and GIMP's tools aren't its.
     expect(await app.graphicTool("render", { name: "thumb" }, video)).toEqual({
@@ -1763,7 +1769,7 @@ describe("graphic projects", () => {
       { text: "The user declined this action.", isError: true },
       { text: "{}", isError: false },
     ]);
-    expect(runs).toEqual(["graphic_layers in /projects/Thumb", "set_text in /projects/Thumb"]);
+    expect(runs).toEqual([`graphic_layers in ${graphic.dir}`, `set_text in ${graphic.dir}`]);
   });
   it("adds a graphic from the user's GIMP file, leaves the file as it was, and shows each render in its panel", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-app-"));
