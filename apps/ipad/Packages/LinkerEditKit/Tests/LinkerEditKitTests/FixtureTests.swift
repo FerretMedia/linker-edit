@@ -2,12 +2,16 @@ import Foundation
 import XCTest
 @testable import LinkerEditKit
 
-/// The messages in Fixtures/ were recorded from the real Node server (apps/desktop/scripts/ipad-fixtures.test.ts).
-/// A protocol change that breaks the iPad fails here once they are recorded again.
+/// The messages in the Kotlin core's fixtures were recorded from the real Node server
+/// (apps/desktop/scripts/ipad-fixtures.test.ts). A protocol change that breaks the iPad fails here once they are
+/// recorded again.
 final class FixtureTests: XCTestCase {
+    /// Read from the checkout: tests on the simulator see the Mac's files.
+    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../../../../../packages/mobile-core/src/commonTest/resources/fixtures").standardized
+
     private func fixtures(_ folder: String) throws -> [URL] {
-        let root = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
-        let files = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil)
+        let files = try FileManager.default.contentsOfDirectory(at: Self.root.appendingPathComponent(folder), includingPropertiesForKeys: nil)
         return files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 

@@ -11,13 +11,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "LinkerEditKit", path: "Sources/LinkerEditKit"),
-        // Fixtures/ holds real messages recorded from the Node server (apps/desktop/scripts/ipad-fixtures.test.ts).
-        .testTarget(
-            name: "LinkerEditKitTests",
-            dependencies: ["LinkerEditKit"],
-            path: "Tests",
-            resources: [.copy("Fixtures")]
-        ),
+        // FixtureTests reads the messages recorded from the Node server in the Kotlin core (packages/mobile-core).
+        .testTarget(name: "LinkerEditKitTests", dependencies: ["LinkerEditKit"], path: "Tests"),
     ],
     // Tools 6.2 for .iOS(.v26); the code is still Swift 5 (strict concurrency is a change of its own).
     swiftLanguageModes: [.v5]
