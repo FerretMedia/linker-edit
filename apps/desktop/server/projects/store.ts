@@ -147,8 +147,11 @@ interface ProjectFile {
   figma?: FigmaLink;
 }
 
-/** This computer's side of a project: its link's local half, and the plan's Mirror for a project on Drive. */
-type LocalJson = LocalLink & { mirror?: { state: "mirrored" } };
+/**
+ * This computer's side of a project: its link's local half, and the plan's Mirror for a project on Drive. Resolve
+ * gives each computer's copy of a project on Drive its own id, so that id is kept here, not in linker-edit.json.
+ */
+type LocalJson = LocalLink & { mirror?: { state: "mirrored" }; projectId?: string };
 
 interface RegistryEntry {
   id: string;
@@ -283,23 +286,25 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     } catch (error) {
       onError(error);
     }
-    const { mirror, ...local } = saved;
+    const { mirror, projectId, ...local } = saved;
     // Files from before workspaces have none.
     const collection = file?.collection;
     const drive = file?.drive;
+    const onDrive = typeof drive?.folderId === "string" && typeof drive.accountId === "string";
+    const link = file?.resolve ?? null;
     return {
       id,
       dir,
       name: file?.name ?? null,
       kind: parseProjectKind(file ?? {}),
-      link: file?.resolve ?? null,
+      link: link && onDrive ? { ...link, projectId: typeof projectId === "string" ? projectId : null } : link,
       local,
       icon: parseProjectIcon(file?.icon),
       pinned: pinned === true,
       archived: archived === true,
       ...(collection && typeof collection.id === "string" ? { collection: { id: collection.id, name: String(collection.name ?? "") } } : {}),
       ...(typeof file?.autonomous === "boolean" ? { autonomous: file.autonomous } : {}),
-      ...(typeof drive?.folderId === "string" && typeof drive.accountId === "string" ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
+      ...(onDrive ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
       ...(mirror?.state === "mirrored" ? { mirrored: true } : {}),
       ...(typeof file?.template === "string" ? { template: file.template } : {}),
       ...(typeof file?.figma?.file === "string" ? { figma: { file: file.figma.file, name: String(file.figma.name ?? ""), key: typeof file.figma.key === "string" ? file.figma.key : null } } : {}),
@@ -362,7 +367,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         version: PROJECT_FILE_VERSION[project.kind],
         name: project.name,
         kind: project.kind,
-        resolve: project.link,
+        resolve: project.drive && project.link ? { ...project.link, projectId: null } : project.link,
         ...(project.icon ? { icon: project.icon } : {}),
         ...(project.collection ? { collection: { id: project.collection.id, name: project.collection.name } } : {}),
         ...(project.kind === "setup" ? { setup: true } : {}),
@@ -372,7 +377,11 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         ...(project.figma ? { figma: project.figma } : {}),
       };
       writeJson(path.join(project.dir, PROJECT_FILE), file);
-      const local: LocalJson = { ...project.local, ...(project.mirrored ? { mirror: { state: "mirrored" } } : {}) };
+      const local: LocalJson = {
+        ...project.local,
+        ...(project.drive && project.link?.projectId ? { projectId: project.link.projectId } : {}),
+        ...(project.mirrored ? { mirror: { state: "mirrored" } } : {}),
+      };
       writeJson(path.join(stateDir(project.dir), "local.json"), local);
       const entry = registry.projects.find((candidate) => candidate.id === project.id);
       if (entry && (entry.pinned === true) !== project.pinned) entry.pinned = project.pinned;
