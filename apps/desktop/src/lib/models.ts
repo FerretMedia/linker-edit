@@ -10,6 +10,12 @@ export const effortLabel = (effort: string) => EFFORT_LABEL[effort] ?? effort.ch
 export const listedModel = (agent: AgentStatus | undefined, model: string | null | undefined) =>
   agent?.models?.find((each) => (model ? each.id === model : each.isDefault));
 
+/** The model an agent's new threads start with: the one set in Settings → Agents, or the CLI's default. */
+export const startingModel = (agent: AgentStatus) => agent.newThreads?.model ?? agent.models?.find((each) => each.isDefault)?.id;
+
+/** Whether the composer's menu offers a model: one not hidden, or the one new threads start with. */
+export const inPicker = (agent: AgentStatus, id: string) => id === startingModel(agent) || !agent.hiddenModels?.includes(id);
+
 /** A model's efforts as a picker offers them; "" picks none, for a CLI that doesn't say which effort is its default. */
 export const effortOptions = (model: AgentModel) => [
   ...(model.defaultEffort ? [] : [{ value: "", label: "Default" }]),

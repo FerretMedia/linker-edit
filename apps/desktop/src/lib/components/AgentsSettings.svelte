@@ -4,7 +4,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { isAgentInstalling, type AgentInstall, type AgentStatus, type ClientMessage, type Provider } from "#shared/protocol.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
-  import { effortOptions, keptEffort, listedModel } from "#lib/models.ts";
+  import { effortOptions, inPicker, keptEffort, listedModel, startingModel } from "#lib/models.ts";
   import { agentInstallProgress, agentStatusLine, agentUpdateVersion } from "#lib/settings.ts";
   import { relativeTime } from "#lib/sidebar.ts";
   import ProviderIcon from "./ProviderIcon.svelte";
@@ -36,6 +36,7 @@
   const newModel = $derived(selected.newThreads?.model);
   const newEffort = $derived(selected.newThreads?.effort);
   const defaultModel = $derived(listedModel(selected, newModel));
+  const hiddenCount = $derived(selected.models?.filter((each) => !inPicker(selected, each.id)).length ?? 0);
   const installing = $derived(isAgentInstalling(selected.install));
   const updateVersion = $derived(agentUpdateVersion(selected.install));
 
@@ -403,6 +404,38 @@
                   <option value={option.value}>{option.label}</option>
                 {/each}
               </select>
+            {/snippet}
+          </SettingsRow>
+        {/if}
+        {#if selected.models.length}
+          <SettingsRow
+            label="Models in the picker"
+            description="{selected.models.length - hiddenCount} shown · {hiddenCount} hidden. A thread already on a hidden model keeps it."
+          >
+            {#snippet detail()}
+              <ul class="mt-2.5">
+                {#each selected.models ?? [] as each (each.id)}
+                  {@const starts = each.id === startingModel(selected)}
+                  {@const shown = inPicker(selected, each.id)}
+                  <li class="flex items-center gap-3 py-1.5">
+                    <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-sm {shown ? '' : 'text-muted-foreground'}">
+                      {each.name}
+                      <code class="font-mono text-2xs break-all text-muted-foreground">{each.id}</code>
+                    </span>
+                    {#if starts}
+                      <span class="rounded border px-1 text-2xs leading-4 text-muted-foreground">default</span>
+                    {/if}
+                    <span title={starts ? `New ${selectedLabel} threads start with it, so it stays in the picker.` : undefined}>
+                      <Switch
+                        label="Show {each.name} in the picker"
+                        checked={shown}
+                        disabled={starts}
+                        onChange={(show) => send({ type: "set_model_hidden", provider: selected.provider, model: each.id, hidden: !show })}
+                      />
+                    </span>
+                  </li>
+                {/each}
+              </ul>
             {/snippet}
           </SettingsRow>
         {/if}
