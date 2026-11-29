@@ -3,7 +3,8 @@
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Trash2 from "@lucide/svelte/icons/trash";
   import X from "@lucide/svelte/icons/x";
-  import type { CollectionIcon as Icon, CollectionSummary } from "#shared/protocol.ts";
+  import type { CollectionIcon as Icon, CollectionSummary, GimpStatus } from "#shared/protocol.ts";
+  import type { Host } from "#lib/host.ts";
   import { childWords, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import CollectionIcon from "./CollectionIcon.svelte";
   import CollectionIconPicker from "./CollectionIconPicker.svelte";
@@ -11,6 +12,7 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SkillsList from "./SkillsList.svelte";
   import Switch from "./Switch.svelte";
+  import TemplatesList from "./TemplatesList.svelte";
 
   // One brand, sub-brand or series: its name, icon, place and rules. Keyed by id where it's used, so drafts start fresh.
   let {
@@ -25,6 +27,9 @@
     onRemoveExample,
     onSaveSkill,
     onRemoveSkill,
+    host,
+    gimp,
+    onRemoveTemplate,
     onDelete,
   }: {
     collection: CollectionSummary;
@@ -42,6 +47,10 @@
     onRemoveExample: (name: string) => void;
     onSaveSkill: (skill: { name: string; description: string; text: string; isNew?: boolean }) => void;
     onRemoveSkill: (name: string) => void;
+    /** The server its templates are on, and its GIMP. */
+    host: Host;
+    gimp: GimpStatus | undefined;
+    onRemoveTemplate: (name: string) => void;
     onDelete: () => void;
   } = $props();
 
@@ -192,6 +201,17 @@
   </div>
 
   <SkillsList skills={collection.skills ?? []} shared={sharedSkills} of={label.lower} onSave={onSaveSkill} onRemove={onRemoveSkill} />
+
+  {#if collection.templates}
+    <TemplatesList
+      templates={collection.templates}
+      collectionId={collection.id}
+      description="New graphics in this {label.lower}{inside ? ` and its ${inside}` : ''} can start from these, and from Your own. A template here takes the place of one with the same name above it."
+      {host}
+      {gimp}
+      onRemove={onRemoveTemplate}
+    />
+  {/if}
 
   <div class="flex flex-col gap-2 p-4">
     <p class="text-sm">Lessons from your feedback</p>
