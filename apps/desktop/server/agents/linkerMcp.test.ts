@@ -67,7 +67,7 @@ describe("linker MCP server", () => {
     }
   });
 
-  it("lists a graphic project's GIMP tools and no Resolve tools, and a video project's no GIMP tools", async () => {
+  it("lists a graphic project's GIMP tools and skills and no Resolve tools, and a video project's no GIMP tools", async () => {
     const names = async (kind: string) => {
       const { request, close } = await linker(() => ({}), { LINKER_EDIT_PROJECT_KIND: kind });
       try {
@@ -80,7 +80,7 @@ describe("linker MCP server", () => {
     const resolveTools = [...RESOLVE_TOOLS.map((tool) => tool.name), "transcribe", "library_import"];
     const graphic = await names("graphic");
     const video = await names("video");
-    expect(graphic).toEqual(gimpTools);
+    expect(graphic).toEqual([...gimpTools, "read_skill"]);
     expect(resolveTools.filter((name) => graphic.includes(name))).toEqual([]);
     expect(video).toEqual(expect.arrayContaining(resolveTools));
     expect(gimpTools.filter((name) => video.includes(name))).toEqual([]);
@@ -97,7 +97,11 @@ describe("linker MCP server", () => {
         isError: false,
       });
       expect(await request("tools/call", { name: "add_clips", arguments: {} })).toEqual({ content: [{ type: "text", text: "Unknown tool add_clips." }], isError: true });
-      expect(seen).toEqual([{ route: "/api/graphic-tool", auth: "Bearer t0ken", body: { tool: "render", input: { name: "thumb" }, thread: "thread-7" } }]);
+      await request("tools/call", { name: "read_skill", arguments: { name: "thumbnails" } });
+      expect(seen).toEqual([
+        { route: "/api/graphic-tool", auth: "Bearer t0ken", body: { tool: "render", input: { name: "thumb" }, thread: "thread-7" } },
+        { route: "/api/skill-tool", auth: "Bearer t0ken", body: { tool: "read_skill", input: { name: "thumbnails" }, thread: "thread-7" } },
+      ]);
     } finally {
       close();
     }

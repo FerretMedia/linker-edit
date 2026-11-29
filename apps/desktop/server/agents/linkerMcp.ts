@@ -1,5 +1,5 @@
 // The "linker" MCP server agents get: Linker-Edit's own Resolve tools, transcription and the library, or in a graphic
-// project its GIMP tools. It runs as the agent's child process and hands each call to the Linker-Edit server, which
+// project its GIMP tools; both get skills. It runs as the agent's child process and hands each call to the Linker-Edit server, which
 // owns the one connection to Resolve and the one GIMP, asks the user before changes, and owns the GPU queue and the
 // transcript cache.
 import * as fs from "node:fs";
@@ -49,7 +49,7 @@ const TOOLS_IN: Record<WorksIn, { name: string }[]> = {
     ...BRIEF_TOOLS,
     READ_SKILL_TOOL,
   ],
-  gimp: GRAPHIC_TOOLS.map(({ run, ...tool }) => tool),
+  gimp: [...GRAPHIC_TOOLS.map(({ run, ...tool }) => tool), READ_SKILL_TOOL],
 };
 
 const TOOLS = TOOLS_IN[PROJECT_KINDS[parseProjectKind({ kind: process.env.LINKER_EDIT_PROJECT_KIND })].worksIn];

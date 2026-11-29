@@ -74,10 +74,11 @@ Tools:
 - See and deliver: render, export.`;
 
 /**
- * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, and last the graphics in
- * its graphics/ folder. The collections' rules are written for videos, so the agent takes from them what fits a graphic.
+ * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, its skills ("" for none),
+ * and last the graphics in its graphics/ folder. The collections' rules are written for videos, so the agent takes from
+ * them what fits a graphic.
  */
-export function graphicRules(sources: RuleSource[], graphics: string[]): string {
+export function graphicRules(sources: RuleSource[], skills: string, graphics: string[]): string {
   const parts = sources.filter((source) => source.text.trim());
   return [
     GRAPHIC_RULES,
@@ -87,6 +88,7 @@ export function graphicRules(sources: RuleSource[], graphics: string[]): string 
           ...parts.map((part) => `## ${part.heading}\n\n${part.text.trim()}`),
         ]
       : []),
+    ...(skills ? [skills] : []),
     `# This project's graphics\n\n${graphics.length ? graphics.map((name) => `- graphics/${name}.xcf`).join("\n") : "None yet: make one with graphic_new."}`,
   ].join("\n\n");
 }
