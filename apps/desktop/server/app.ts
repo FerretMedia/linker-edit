@@ -347,7 +347,8 @@ export function createApp(options: AppOptions) {
     return templatesIn(root).map((template) => {
       const info = previews.peek(template);
       const url = info && `/template/${owner}/${encodeURIComponent(template.name)}.png?v=${info.version}`;
-      return { name: template.name, file: template.file, preview: url ? { url, width: info.width, height: info.height } : null };
+      const failed = info ? null : previews.failure(template);
+      return { name: template.name, file: template.file, preview: url ? { url, width: info.width, height: info.height } : null, ...(failed ? { previewFailed: failed } : {}) };
     });
   }
 
