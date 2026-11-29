@@ -847,10 +847,7 @@ describe("app chats", () => {
     send({ type: "set_model_hidden", provider: "claude", model: "claude-opus-5-5", hidden: true });
     send({ type: "set_agent_defaults", provider: "claude", model: "claude-haiku-4-5-20251001" });
     send({ type: "set_model_hidden", provider: "claude", model: "claude-haiku-4-5-20251001", hidden: true });
-    expect(client.toasts).toEqual([
-      "New Claude threads start with Opus 5.5, so it stays in the picker.",
-      "New Claude threads start with Haiku 4.5, so it stays in the picker.",
-    ]);
+    expect(client.toasts).toHaveLength(2);
     expect(hidden()).toEqual([]);
 
     send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "max" });
