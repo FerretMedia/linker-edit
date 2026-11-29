@@ -101,6 +101,8 @@ describe("scanDrive", () => {
     console.log(`Listed ${folders} folders, ${tree.projects.size} of them projects, in ${Math.round(ms)} ms with ${searches} searches`);
     expect(folders).toBeGreaterThan(1000);
     expect(tree.projects.size).toBe(4 * (5 + 2 * 18 + 2 * (10 + 5 * 18)));
+    // What bounds the time: the roots and every linker-edit.json at once, then one search per level.
+    expect(searches).toBe(6);
     expect(ms).toBeLessThan(5000);
   });
 });

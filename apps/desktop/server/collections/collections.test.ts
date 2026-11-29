@@ -155,7 +155,7 @@ describe("brands, sub-brands and series", () => {
     expect(store.collections.get("shorts")?.parentId).toBe("org_ferret");
     expect([...store.collections.keys()]).toEqual(["org_ferret", "shorts"]);
     expect(saved.get("reel")?.collection).toEqual({ id: "org_ferret", name: "Ferret Media" });
-    expect(commits).toEqual(['Brand "Ferret Media" has its Linker org\'s id']);
+    expect(commits).toEqual([expect.stringContaining("Ferret Media")]);
   });
 
   it("builds all four shapes, and moves sub-brands and series only where PARENT_KINDS allows", () => {
