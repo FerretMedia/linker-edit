@@ -5,11 +5,15 @@ on:
   pull_request:
     paths:
       - "apps/ipad/**"
+      # The Swift fixture test reads these until M3 moves the app onto the Kotlin core.
+      - "packages/mobile-core/src/commonTest/resources/fixtures/**"
       - ".github/workflows/ipad.yml"
   push:
     branches: [main]
     paths:
       - "apps/ipad/**"
+      # The Swift fixture test reads these until M3 moves the app onto the Kotlin core.
+      - "packages/mobile-core/src/commonTest/resources/fixtures/**"
       - ".github/workflows/ipad.yml"
   workflow_dispatch:
 
