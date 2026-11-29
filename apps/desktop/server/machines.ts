@@ -225,6 +225,7 @@ export function createMachines(options: MachinesOptions) {
     req: http.IncomingMessage | Pick<http.IncomingMessage, "method" | "headers">,
     rest: string,
     body: { chunks: Buffer[]; done: boolean },
+    signal?: AbortSignal,
   ) {
     return new Promise<http.IncomingMessage>((resolve, reject) => {
       const headers: http.OutgoingHttpHeaders = {};
@@ -234,7 +235,7 @@ export function createMachines(options: MachinesOptions) {
       if (body.done && (length > 0 || req.headers["content-length"] !== undefined)) headers["content-length"] = length;
       else if (!body.done && req.headers["content-length"] !== undefined) headers["content-length"] = req.headers["content-length"];
       const url = new URL(rest, route.origin);
-      const upstream = (url.protocol === "https:" ? https : http).request(url, { method: req.method, headers });
+      const upstream = (url.protocol === "https:" ? https : http).request(url, { method: req.method, headers, signal });
       // Only reaching the computer is timed: a video streams for as long as it plays.
       const timer = setTimeout(() => upstream.destroy(new Unreachable("timed out")), CONNECT_TIMEOUT);
       upstream.on("socket", (socket) => {
@@ -321,11 +322,18 @@ export function createMachines(options: MachinesOptions) {
   async function ask(id: string, rest: string): Promise<unknown> {
     const entry = await find(id);
     if (!entry) throw new Error(NOT_FOUND);
-    const reached = await reach(entry, true, (route, session) => send(route, session, { method: "GET", headers: { accept: "application/json" } }, rest, { chunks: [], done: true }));
-    if ("error" in reached) throw new Error(reached.error);
+    // Timed from the asking: a computer sends nothing of its storage report until it has measured.
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(new Error(`${entry.machine.name} took too long to answer.`)), ASK_TIMEOUT);
+    const reached = await reach(entry, true, (route, session) =>
+      send(route, session, { method: "GET", headers: { accept: "application/json" } }, rest, { chunks: [], done: true }, stop.signal),
+    );
+    if ("error" in reached) {
+      clearTimeout(timer);
+      throw stop.signal.aborted ? stop.signal.reason : new Error(reached.error);
+    }
     const { upstream } = reached;
     const text = await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => upstream.destroy(new Error(`${entry.machine.name} took too long to answer.`)), ASK_TIMEOUT);
       let body = "";
       upstream.setEncoding("utf8");
       upstream.on("data", (chunk: string) => (body += chunk));
@@ -335,7 +343,7 @@ export function createMachines(options: MachinesOptions) {
       });
       upstream.on("error", (error) => {
         clearTimeout(timer);
-        reject(error);
+        reject(stop.signal.aborted ? stop.signal.reason : error);
       });
     });
     let answer: { error?: unknown } | null = null;
