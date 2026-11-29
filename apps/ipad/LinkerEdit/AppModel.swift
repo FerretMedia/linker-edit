@@ -1,5 +1,5 @@
 import Foundation
-import LinkerEditKit
+import LinkerEditCore
 import Observation
 import UIKit
 
@@ -7,13 +7,19 @@ import UIKit
 @MainActor
 @Observable
 final class AppModel {
-    let store: AppStore
+    let store = AppStore()
     let linker: LinkerConnectClient
-    private let recentHosts = RecentHosts()
+    private let recentHosts = RecentHosts(store: UserDefaultsStore())
+
+    /// What the store holds now. Each of its flows bumps `changes`, so the views reading these draw again.
+    var state: AppState? { _ = changes; return store.state.value }
+    var toasts: [Toast] { _ = changes; return store.toasts.value }
+    var refused: Refused? { _ = changes; return store.refused.value }
+    private var changes = 0
 
     /// The host being shown; nil on the connect screen.
     private(set) var endpoint: HostEndpoint?
-    private(set) var auth: HostAuth = .none
+    private(set) var auth: HostAuth = HostAuthNone.shared
     private(set) var via: RecentHost.Via = .direct
     /// The WebSocket is open now.
     private(set) var online = false
@@ -30,34 +36,48 @@ final class AppModel {
 
     init(demo: Bool = false) {
         self.demo = demo
-        store = AppStore()
         linker = LinkerConnectClient(
-            config: LinkerOAuthConfig(bundle: .main),
+            config: LinkerOAuthConfig(clientId: Self.setting("LinkerOAuthClientID"), issuer: Self.setting("LinkerOAuthIssuer")),
             deviceName: UIDevice.current.name,
             store: KeychainStore(),
             authenticator: WebAuthSession()
         )
         recent = recentHosts.all
+        Task { [weak self, store] in
+            for await _ in store.state { self?.changes += 1 }
+        }
+        Task { [weak self, store] in
+            for await _ in store.toasts { self?.changes += 1 }
+        }
+        Task { [weak self, store] in
+            for await _ in store.refused { self?.changes += 1 }
+        }
+    }
+
+    /// Linker's sign-in from Info.plist (LinkerOAuthClientID, LinkerOAuthIssuer); empty values leave it off.
+    private static func setting(_ key: String) -> String {
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "").trimmingCharacters(in: .whitespaces)
     }
 
     /// How the app was launched: -demo shows the fixed chat, -host <url> connects at once (UI tests),
     /// -reset forgets recent hosts and the typed address.
     static func launch(arguments: [String] = ProcessInfo.processInfo.arguments) -> AppModel {
         if arguments.contains("-reset") {
-            RecentHosts().all.forEach { RecentHosts().forget($0) }
+            let hosts = RecentHosts(store: UserDefaultsStore())
+            for host in hosts.all { hosts.forget(host: host) }
             UserDefaults.standard.removeObject(forKey: "lastTypedHost")
         }
         if arguments.contains("-demo") {
             let model = AppModel(demo: true)
-            model.endpoint = HostEndpoint(string: "https://studio.tail1234.ts.net:8443")
+            model.endpoint = HostEndpoint.companion.parse(string: "https://studio.tail1234.ts.net:8443")
             model.online = true
-            model.store.apply(DemoData.snapshot())
+            model.store.apply(message: DemoData.snapshot())
             return model
         }
         let model = AppModel()
         if let index = arguments.firstIndex(of: "-host"), index + 1 < arguments.count,
-           let endpoint = HostEndpoint(string: arguments[index + 1]) {
-            model.connect(to: endpoint, auth: .none, via: .direct, name: nil)
+           let endpoint = HostEndpoint.companion.parse(string: arguments[index + 1]) {
+            model.connect(to: endpoint, auth: HostAuthNone.shared, via: .direct, name: nil)
         }
         return model
     }
@@ -70,7 +90,8 @@ final class AppModel {
         self.auth = auth
         self.via = via
         problem = nil
-        recentHosts.remember(RecentHost(endpoint: endpoint, name: name, via: via, lastUsed: Date()))
+        let now = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
+        recentHosts.remember(host: RecentHost(endpoint: endpoint, name: name, via: via, lastUsed: now))
         recent = recentHosts.all
 
         let connection = HostConnection(endpoint: endpoint, auth: auth)
@@ -85,16 +106,16 @@ final class AppModel {
 
     /// Typed in on the connect screen. A host reached through Linker before gets its kept session.
     func connect(typed text: String) {
-        guard let endpoint = HostEndpoint(string: text) else {
+        guard let endpoint = HostEndpoint.companion.parse(string: text) else {
             problem = "That isn't a web address. Try https://your-computer.your-tailnet.ts.net:8443."
             return
         }
-        connect(to: endpoint, auth: .none, via: .direct, name: nil)
+        connect(to: endpoint, auth: HostAuthNone.shared, via: .direct, name: nil)
     }
 
     func open(_ host: RecentHost) async {
         switch host.via {
-        case .direct: connect(to: host.endpoint, auth: .none, via: .direct, name: host.name)
+        case .direct: connect(to: host.endpoint, auth: HostAuthNone.shared, via: .direct, name: host.name)
         case .linker: await openWithLinker(host.endpoint, name: host.name)
         }
     }
@@ -106,14 +127,14 @@ final class AppModel {
             if !linker.isSignedIn { try await linker.signIn() }
             let session: HostSession
             do {
-                session = try await linker.session(for: endpoint)
-            } catch ConnectError.signInRequired {
+                session = try await linker.session(host: endpoint)
+            } catch let error where error.kotlin is ConnectError.SignInRequired {
                 // Linker no longer takes the kept sign-in: sign in again, once.
                 try await linker.signIn()
-                session = try await linker.session(for: endpoint)
+                session = try await linker.session(host: endpoint)
             }
-            connect(to: endpoint, auth: .bearer(session.session), via: .linker, name: name)
-        } catch ConnectError.cancelled {
+            connect(to: endpoint, auth: HostAuthBearer(session: session.session), via: .linker, name: name)
+        } catch let error where error.kotlin is ConnectError.Cancelled {
             return
         } catch {
             problem = error.localizedDescription
@@ -121,8 +142,8 @@ final class AppModel {
     }
 
     func forget(_ host: RecentHost) {
-        recentHosts.forget(host)
-        if host.via == .linker { linker.dropSession(for: host.endpoint) }
+        recentHosts.forget(host: host)
+        if host.via == .linker { linker.dropSession(host: host.endpoint) }
         recent = recentHosts.all
     }
 
@@ -137,31 +158,31 @@ final class AppModel {
     }
 
     private func handle(_ event: ConnectionEvent) {
-        switch event {
+        switch onEnum(of: event) {
         case .connected:
             online = true
             problem = nil
             signedInAgain = false
-        case .message(let message):
-            store.apply(message)
-        case .disconnected(let reason):
+        case .message(let event):
+            store.apply(message: event.message)
+        case .disconnected(let event):
             online = false
-            if store.state == nil, let reason { problem = reason }
-        case .refused(let status):
+            if state == nil, let reason = event.reason { problem = reason }
+        case .refused(let event):
             let host = endpoint
             disconnect()
             if via == .linker, let host {
                 // The session ran out or this iPad was signed out on the computer: drop it and sign in again,
                 // once, so a computer that keeps refusing doesn't loop.
-                linker.dropSession(for: host)
+                linker.dropSession(host: host)
                 if !signedInAgain {
                     signedInAgain = true
                     Task { await openWithLinker(host, name: nil) }
                 } else {
-                    problem = "\(host.displayName) signed this iPad out (\(status)). Open it again to sign in."
+                    problem = "\(host.displayName) signed this iPad out (\(event.status)). Open it again to sign in."
                 }
             } else {
-                problem = "The computer turned this iPad away (\(status)). Is remote access on there, "
+                problem = "The computer turned this iPad away (\(event.status)). Is remote access on there, "
                     + "and is this iPad logged in to Tailscale with the computer owner's account?"
             }
         }
@@ -173,7 +194,7 @@ final class AppModel {
         guard let connection else { return }
         Task {
             do {
-                try await connection.send(message)
+                try await connection.send(message: message)
             } catch {
                 self.problem = "Not sent: the connection to the computer is down. It reconnects by itself."
             }
@@ -182,7 +203,12 @@ final class AppModel {
 
     /// A file on the host, such as a preview, with what AVPlayer needs to send for it.
     func hostURL(_ path: String) -> (url: URL, headers: [String: String])? {
-        guard let endpoint else { return nil }
-        return (endpoint.url(path: path), auth.headers)
+        guard let endpoint, let url = URL(string: endpoint.url(path: path)) else { return nil }
+        return (url, auth.headers)
     }
+}
+
+extension Error {
+    /// The Kotlin exception behind an error from the core, such as ConnectError.Cancelled.
+    var kotlin: KotlinThrowable? { (self as NSError).userInfo["KotlinException"] as? KotlinThrowable }
 }

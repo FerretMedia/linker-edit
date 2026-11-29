@@ -15,14 +15,14 @@ import { memoryProjectStore, workspaceProject } from "../server/projects/testing
 import type { TurnSink } from "../server/providers/types.ts";
 
 /**
- * Records what the server really sends over /ws, for the iPad app's tests (apps/ipad): its Swift models must
- * decode every file, so a change to shared/protocol.ts that breaks the iPad shows up there. Run it again after
- * changing the protocol, then push: the iPad CI decodes the new files.
+ * Records what the server really sends over /ws, for the tests of the mobile apps' Kotlin core
+ * (packages/mobile-core): it must decode every file, so a change to shared/protocol.ts that breaks the apps shows up
+ * there. Run it again after changing the protocol, then push: the mobile core's CI decodes the new files.
  *
  *   RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts
  */
 const RECORD = process.env.RECORD_IPAD_FIXTURES === "1";
-const FIXTURES = path.resolve(import.meta.dirname, "../../ipad/Packages/LinkerEditKit/Tests/Fixtures");
+const FIXTURES = path.resolve(import.meta.dirname, "../../../packages/mobile-core/src/commonTest/resources/fixtures");
 
 const OPEN: ResolveStatus = {
   state: "connected",
@@ -34,7 +34,7 @@ const OPEN: ResolveStatus = {
   timeline: "Cut",
 };
 
-/** What the iPad sends, typed against the protocol here and compared with what the Swift models encode. */
+/** What the apps send, typed against the protocol here and compared with what the Kotlin core encodes. */
 const CLIENT_MESSAGES = {
   send: { type: "send", text: "Cut the silences" },
   stop: { type: "stop" },

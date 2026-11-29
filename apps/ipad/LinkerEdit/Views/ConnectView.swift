@@ -1,4 +1,4 @@
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 /// Choosing the edit computer: its Tailscale address, a recent one, or one linked to your Linker account. Grouped
@@ -82,7 +82,7 @@ struct ConnectView: View {
 
     private var recentCard: some View {
         Card(title: "Recent") {
-            ForEach(model.recent) { host in
+            ForEach(model.recent, id: \.id) { host in
                 HStack {
                     Button {
                         Task { await model.open(host) }
@@ -164,18 +164,18 @@ struct ConnectView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        ForEach(computers ?? []) { computer in
+        ForEach(computers ?? [], id: \.id) { computer in
             Button {
                 guard let endpoint = computer.endpoint else { return }
                 Task { await model.openWithLinker(endpoint, name: computer.name) }
             } label: {
                 HStack(spacing: 12) {
                     Circle()
-                        .fill(computer.online == true ? Color.green : computer.online == false ? Color.red : Color.secondary)
+                        .fill(computer.online?.boolValue == true ? Color.green : computer.online?.boolValue == false ? Color.red : Color.secondary)
                         .frame(width: 8, height: 8)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(computer.name).foregroundStyle(.primary)
-                        Text(computer.online == false ? "Offline" : computer.endpoint?.displayName ?? computer.url ?? "")
+                        Text(computer.online?.boolValue == false ? "Offline" : computer.endpoint?.displayName ?? computer.url ?? "")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -196,7 +196,7 @@ struct ConnectView: View {
         do {
             try await model.linker.signIn()
             signedIn = true
-        } catch ConnectError.cancelled {
+        } catch let error where error.kotlin is ConnectError.Cancelled {
             return
         } catch {
             linkerProblem = error.localizedDescription

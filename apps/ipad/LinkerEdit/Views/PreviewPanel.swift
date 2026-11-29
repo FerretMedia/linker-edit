@@ -1,5 +1,5 @@
 import AVKit
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 /// A small render of the timeline open in Resolve, made on the computer and played here from /preview/…. The
@@ -10,33 +10,33 @@ struct PreviewPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Preview").font(.headline)
-            switch model.store.state?.meta.preview ?? .idle {
+            switch onEnum(of: model.state?.meta.preview ?? PreviewStateIdle.shared) {
             case .idle:
                 Text("Renders the timeline open in Resolve as a small video, color and effects included.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 renderButton("Render preview")
-            case .rendering(let timeline, let percent):
-                Text(timeline.map { "Rendering \($0.name)…" } ?? "Waiting for Resolve…")
+            case .rendering(let rendering):
+                Text(rendering.timeline.map { "Rendering \($0.name)…" } ?? "Waiting for Resolve…")
                     .font(.callout)
-                ProgressView(value: min(max(percent, 0), 100), total: 100)
-                Button("Stop", role: .destructive) { model.send(.stopPreview) }
+                ProgressView(value: min(max(rendering.percent, 0), 100), total: 100)
+                Button("Stop", role: .destructive) { model.send(ClientMessageStopPreview.shared) }
                     .buttonStyle(.glass)
-            case .ready(let timeline, let url, _, let outdated):
-                if let file = model.hostURL(url) {
+            case .ready(let ready):
+                if let file = model.hostURL(ready.url) {
                     PreviewPlayer(url: file.url, headers: file.headers)
                         .aspectRatio(16 / 9, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
-                if let timeline { Text(timeline.name).font(.callout) }
-                if outdated {
+                if let timeline = ready.timeline { Text(timeline.name).font(.callout) }
+                if ready.outdated {
                     Label("Resolve changed since this render.", systemImage: "clock.arrow.circlepath")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                 }
-                renderButton(outdated ? "Render again" : "Render the open timeline")
-            case .error(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
+                renderButton(ready.outdated ? "Render again" : "Render the open timeline")
+            case .error(let error):
+                Label(error.message, systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .foregroundStyle(.red)
                 renderButton("Try again")
@@ -51,7 +51,7 @@ struct PreviewPanel: View {
 
     private func renderButton(_ title: String) -> some View {
         Button {
-            model.send(.renderPreview(timelineId: nil))
+            model.send(ClientMessageRenderPreview(timelineId: nil))
         } label: {
             Label(title, systemImage: "play.rectangle")
         }
@@ -87,16 +87,16 @@ struct ResolveStatusPill: View {
     @State private var showHint = false
 
     private var look: (color: Color, text: String, hint: String?) {
-        switch status {
+        switch onEnum(of: status) {
         case .checking: return (.secondary, "Checking Resolve…", nil)
-        case .connected(_, _, let project, let timeline, _):
-            let open = [project, timeline].compactMap { $0 }.joined(separator: " · ")
+        case .connected(let connected):
+            let open = [connected.project, connected.timeline].compactMap { $0 }.joined(separator: " · ")
             return (.green, open.isEmpty ? "Resolve" : open, nil)
         case .notRunning: return (.red, "Resolve isn't running", "Start DaVinci Resolve Studio on the computer.")
-        case .unreachable(let hint): return (.orange, "Can't reach Resolve", hint)
-        case .blocked(let hint): return (.orange, "Resolve is blocked", hint)
-        case .setupNeeded(let hint): return (.orange, "Setup needed", hint)
-        case .unknown(let state): return (.secondary, "Resolve: \(state)", nil)
+        case .unreachable(let unreachable): return (.orange, "Can't reach Resolve", unreachable.hint)
+        case .blocked(let blocked): return (.orange, "Resolve is blocked", blocked.hint)
+        case .setupNeeded(let setup): return (.orange, "Setup needed", setup.hint)
+        case .unknown(let unknown): return (.secondary, "Resolve: \(unknown.state)", nil)
         }
     }
 

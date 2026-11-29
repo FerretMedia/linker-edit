@@ -1,4 +1,4 @@
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 /// The open thread: its messages and tool calls as they stream in, approvals waiting, and the composer floating
@@ -6,14 +6,14 @@ import SwiftUI
 struct ChatView: View {
     @Environment(AppModel.self) private var model
 
-    private var items: [ChatItem] { model.store.state?.items ?? [] }
-    private var meta: AppMeta? { model.store.state?.meta }
+    private var items: [ChatItem] { model.state?.items ?? [] }
+    private var meta: AppMeta? { model.state?.meta }
 
     /// Changes whenever the chat grows, also while a message streams in.
     private var growth: Int {
         var hasher = Hasher()
         hasher.combine(items.count)
-        hasher.combine(items.last)
+        hasher.combine(items.last as? NSObject)
         hasher.combine(meta?.approvals.count)
         return hasher.finalize()
     }
@@ -25,12 +25,12 @@ struct ChatView: View {
                     if items.isEmpty, meta?.busy != true {
                         EmptyChat()
                     }
-                    ForEach(items) { item in
+                    ForEach(items, id: \.id) { item in
                         ChatItemView(item: item)
                     }
-                    ForEach(meta?.approvals ?? []) { request in
+                    ForEach(meta?.approvals ?? [], id: \.id) { request in
                         ApprovalCard(request: request) { allow in
-                            model.send(.approve(id: request.id, allow: allow))
+                            model.send(ClientMessageApprove(id: request.id, allow: allow))
                         }
                     }
                     if meta?.busy == true && meta?.approvals.isEmpty == true {
@@ -73,26 +73,26 @@ struct ChatItemView: View {
     let item: ChatItem
 
     var body: some View {
-        switch item {
-        case .user(_, let text):
+        switch onEnum(of: item) {
+        case .user(let user):
             HStack {
                 Spacer(minLength: 80)
-                Text(text)
+                Text(user.text)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
             }
-        case .assistant(_, let text):
-            Text(Markdown.inline(text))
+        case .assistant(let assistant):
+            Text(Markdown.inline(assistant.text))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        case .tool(let call):
-            ToolCard(call: call)
-        case .notice(_, let text, let tone):
-            Label(text, systemImage: tone == .error ? "exclamationmark.triangle" : "info.circle")
+        case .tool(let tool):
+            ToolCard(call: tool.call)
+        case .notice(let notice):
+            Label(notice.text, systemImage: notice.tone == Tone.companion.error ? "exclamationmark.triangle" : "info.circle")
                 .font(.footnote)
-                .foregroundStyle(tone == .error ? Color.red : Color.secondary)
+                .foregroundStyle(notice.tone == Tone.companion.error ? Color.red : Color.secondary)
         case .unknown:
             EmptyView()
         }
@@ -114,7 +114,7 @@ struct ToolCard: View {
 
     private var icon: String {
         let name = call.name
-        if ToolLabels.isResolveTool(name) { return "film" }
+        if ToolLabels.shared.isResolveTool(name: name) { return "film" }
         switch name {
         case "shell", "Bash": return "terminal"
         case "Read": return "doc.text"
@@ -135,17 +135,17 @@ struct ToolCard: View {
                 HStack(spacing: 8) {
                     Image(systemName: icon)
                         .frame(width: 18)
-                        .foregroundStyle(call.status == .error ? Color.red : Color.secondary)
-                    Text(ToolLabels.label(call.name))
-                        .foregroundStyle(call.status == .error ? Color.red : Color.primary)
-                    Text(ToolLabels.summary(call.name, call.input))
+                        .foregroundStyle(call.status == ToolStatus.companion.error ? Color.red : Color.secondary)
+                    Text(ToolLabels.shared.label(name: call.name))
+                        .foregroundStyle(call.status == ToolStatus.companion.error ? Color.red : Color.primary)
+                    Text(ToolLabels.shared.summary(name: call.name, input: call.input))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
-                    if call.status == .running {
+                    if call.status == ToolStatus.companion.running {
                         ProgressView().controlSize(.mini)
-                    } else if call.status == .error {
+                    } else if call.status == ToolStatus.companion.error {
                         Image(systemName: "xmark").font(.caption).foregroundStyle(.red)
                     }
                     Image(systemName: "chevron.right")
@@ -160,7 +160,7 @@ struct ToolCard: View {
             .accessibilityIdentifier("tool-\(call.id)")
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(call.input.formatted)
+                    Text(formatJson(value: call.input))
                     if let output = call.output {
                         Text(output)
                             .padding(.leading, 10)
@@ -190,11 +190,11 @@ struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange)
-                Text("Allow \(ToolLabels.isResolveTool(request.tool) ? "Resolve" : "tool"):").fontWeight(.semibold)
-                Text(ToolLabels.label(request.tool)).font(.system(.callout, design: .monospaced))
+                Text("Allow \(ToolLabels.shared.isResolveTool(name: request.tool) ? "Resolve" : "tool"):").fontWeight(.semibold)
+                Text(ToolLabels.shared.label(name: request.tool)).font(.system(.callout, design: .monospaced))
             }
             ScrollView {
-                Text(ToolLabels.approvalDetail(request.tool, request.input))
+                Text(ToolLabels.shared.approvalDetail(name: request.tool, input: request.input))
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)

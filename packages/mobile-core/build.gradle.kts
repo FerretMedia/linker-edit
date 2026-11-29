@@ -1,3 +1,4 @@
+import co.touchlab.skie.configuration.DefaultArgumentInterop
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
@@ -8,6 +9,10 @@ plugins {
 
 kotlin {
     jvm()
+    // The engine Android will use too, for the JVM tests and the live test.
+    sourceSets.jvmMain.dependencies {
+        implementation("io.ktor:ktor-client-okhttp:${libs.versions.ktor.get()}")
+    }
 
     val xcframework = XCFramework("LinkerEditCore")
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
@@ -33,9 +38,15 @@ kotlin {
     }
 }
 
-// SKIE's analytics would send Touchlab the machine, git statistics and build settings of every link.
 skie {
+    // SKIE's analytics would send Touchlab the machine, git statistics and build settings of every link.
     analytics {
         enabled = false
+    }
+    // Swift gets the Kotlin defaults, such as the shared HTTP client of HostConnection and LinkerConnectClient.
+    features {
+        group {
+            DefaultArgumentInterop.Enabled(true)
+        }
     }
 }

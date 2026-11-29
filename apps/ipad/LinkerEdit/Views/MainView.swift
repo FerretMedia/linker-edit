@@ -1,4 +1,4 @@
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 /// The host's projects and threads beside the open thread's chat, with the preview in an inspector.
@@ -29,8 +29,8 @@ struct MainView: View {
     private var toolbar: some ToolbarContent {
         // The toolbar puts the pill on glass of its own.
         ToolbarItem(placement: .topBarTrailing) {
-            if let meta = model.store.state?.meta {
-                ResolveStatusPill(status: meta.resolve) { model.send(.refreshResolve) }
+            if let meta = model.state?.meta {
+                ResolveStatusPill(status: meta.resolve) { model.send(ClientMessageRefreshResolve.shared) }
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -50,13 +50,13 @@ struct ToastStack: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(model.store.toasts) { toast in
+            ForEach(model.toasts, id: \.id) { toast in
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: toast.tone == .error ? "exclamationmark.circle.fill" : "info.circle.fill")
-                        .foregroundStyle(toast.tone == .error ? Color.red : Color.accentColor)
+                    Image(systemName: toast.tone == Tone.companion.error ? "exclamationmark.circle.fill" : "info.circle.fill")
+                        .foregroundStyle(toast.tone == Tone.companion.error ? Color.red : Color.accentColor)
                     Text(toast.text).font(.callout)
                     Button {
-                        model.store.dismiss(toast)
+                        model.store.dismiss(toast: toast)
                     } label: {
                         Image(systemName: "xmark").font(.caption)
                     }
@@ -69,11 +69,11 @@ struct ToastStack: View {
                 .frame(maxWidth: 520)
                 .task {
                     try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    model.store.dismiss(toast)
+                    model.store.dismiss(toast: toast)
                 }
             }
         }
         .padding(.top, 8)
-        .animation(.default, value: model.store.toasts)
+        .animation(.default, value: model.toasts)
     }
 }
