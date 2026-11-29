@@ -115,8 +115,10 @@ export interface CodexAccountResponse {
   requiresOpenaiAuth?: boolean;
 }
 
-export function codexProbe(response: CodexAccountResponse | null, version: string | null): AgentProbe {
+/** env is what Codex's turns run with: codex exec signs in with CODEX_API_KEY, which app-server's account/read leaves out. */
+export function codexProbe(response: CodexAccountResponse | null, version: string | null, env: NodeJS.ProcessEnv = process.env): AgentProbe {
   const account = response?.account;
+  if (!account && env.CODEX_API_KEY?.trim()) return { state: "ready", version, account: { plan: "API key" } };
   // A model provider of the user's own may need no OpenAI sign-in.
   if (!account) return response?.requiresOpenaiAuth === false ? { state: "ready", version, account: null } : signedOut("codex", version);
   if (account.type === "apiKey") return { state: "ready", version, account: { plan: "API key" } };
