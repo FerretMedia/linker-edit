@@ -1,0 +1,279 @@
+{
+ "truth": [
+  {
+   "text": "Hoi, ik ben Sam, en dit is mijn nieuwe camera.",
+   "start": 0.6,
+   "end": 3.972
+  },
+  {
+   "text": "Vandaag laat ik je",
+   "start": 4.772,
+   "end": 6.074,
+   "role": "drop"
+  },
+  {
+   "text": "Vandaag laat ik je drie dingen zien over deze camera.",
+   "start": 6.574,
+   "end": 9.815
+  },
+  {
+   "text": "De batterij gaat ongeveer",
+   "start": 10.715,
+   "end": 12.383,
+   "role": "drop"
+  },
+  {
+   "text": "Nog een keer.",
+   "start": 12.833,
+   "end": 13.711,
+   "role": "drop"
+  },
+  {
+   "text": "De batterij gaat ongeveer vier uur mee.",
+   "start": 14.361,
+   "end": 16.843
+  },
+  {
+   "text": "En het scherm is",
+   "start": 17.643,
+   "end": 18.743,
+   "role": "drop"
+  },
+  {
+   "text": "Het mooiste is het scherm, dat helemaal omklapt.",
+   "start": 19.343,
+   "end": 22.314
+  },
+  {
+   "text": "Het is heel, heel helder, ook buiten in de zon.",
+   "start": 23.064,
+   "end": 26.482
+  },
+  {
+   "text": "De lens is scherp,",
+   "start": 27.182,
+   "end": 28.421,
+   "role": "drop"
+  },
+  {
+   "text": "de lens is echt heel scherp, ook met het diafragma helemaal open.",
+   "start": 28.721,
+   "end": 32.936
+  },
+  {
+   "text": "Dat was het voor vandaag. Bedankt voor het kijken!",
+   "start": 33.786,
+   "end": 37.226
+  }
+ ],
+ "log": "whisper_vad: vad_segment_info: orig_start: 0.58, orig_end: 4.03, vad_start: 0.00, vad_end: 3.45\nwhisper_vad: vad_segment_info: orig_start: 4.74, orig_end: 6.14, vad_start: 3.65, vad_end: 5.05\nwhisper_vad: vad_segment_info: orig_start: 6.53, orig_end: 9.89, vad_start: 5.25, vad_end: 8.61\nwhisper_vad: vad_segment_info: orig_start: 10.69, orig_end: 12.45, vad_start: 8.81, vad_end: 10.57\nwhisper_vad: vad_segment_info: orig_start: 12.80, orig_end: 13.79, vad_start: 10.77, vad_end: 11.76\nwhisper_vad: vad_segment_info: orig_start: 14.34, orig_end: 16.93, vad_start: 11.96, vad_end: 14.55\nwhisper_vad: vad_segment_info: orig_start: 17.60, orig_end: 18.81, vad_start: 14.75, vad_end: 15.96\nwhisper_vad: vad_segment_info: orig_start: 19.33, orig_end: 22.40, vad_start: 16.16, vad_end: 19.23\nwhisper_vad: vad_segment_info: orig_start: 23.04, orig_end: 23.87, vad_start: 19.43, vad_end: 20.26\nwhisper_vad: vad_segment_info: orig_start: 24.07, orig_end: 26.53, vad_start: 20.46, vad_end: 22.92\nwhisper_vad: vad_segment_info: orig_start: 27.14, orig_end: 28.48, vad_start: 23.12, vad_end: 24.46\nwhisper_vad: vad_segment_info: orig_start: 28.71, orig_end: 30.46, vad_start: 24.66, vad_end: 26.41\nwhisper_vad: vad_segment_info: orig_start: 30.63, orig_end: 32.99, vad_start: 26.61, vad_end: 28.97\nwhisper_vad: vad_segment_info: orig_start: 33.76, orig_end: 35.36, vad_start: 29.17, vad_end: 30.77\nwhisper_vad: vad_segment_info: orig_start: 35.84, orig_end: 37.28, vad_start: 30.97, vad_end: 32.41",
+ "silences": "Duration: 00:00:37.83, bitrate: 352 kb/s\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 0\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 0.601859 | silence_duration: 0.601859\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 0.940771\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 1.1922 | silence_duration: 0.251429\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 1.989342\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 2.242585 | silence_duration: 0.253243\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 3.96458\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 4.780091 | silence_duration: 0.81551\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 6.060862\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 6.574966 | silence_duration: 0.514104\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 9.799819\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 10.71551 | silence_duration: 0.915692\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 12.376916\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 12.837823 | silence_duration: 0.460907\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 13.699864\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 14.36449 | silence_duration: 0.664626\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 16.838821\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 17.643537 | silence_duration: 0.804717\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 18.728209\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 19.346259 | silence_duration: 0.61805\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 20.811746\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 21.013333 | silence_duration: 0.201587\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 22.300181\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 23.071338 | silence_duration: 0.771156\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 23.788254\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 24.092381 | silence_duration: 0.304127\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 24.905714\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 25.109388 | silence_duration: 0.203673\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 26.47161\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 27.181814 | silence_duration: 0.710204\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 28.407891\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 28.722766 | silence_duration: 0.314875\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 30.393061\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 30.673696 | silence_duration: 0.280635\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 32.926304\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 33.78839 | silence_duration: 0.862086\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 35.304399\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 35.887483 | silence_duration: 0.583084\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_start: 37.225624\n[Parsed_silencedetect_0 @ 0x7fd210003c40] silence_end: 37.826485 | silence_duration: 0.600862",
+ "json": {
+  "result": {
+   "language": "nl"
+  },
+  "transcription": [
+   {
+    "offsets": {
+     "from": 580,
+     "to": 3740
+    },
+    "text": " Hoi, ik ben Sam, en dit is mijn nieuwe camera.",
+    "tokens": [
+     { "text": "[_BEG_]", "offsets": { "from": 0, "to": 0 } },
+     { "text": " Ho", "offsets": { "from": 40, "to": 150 } },
+     { "text": "i", "offsets": { "from": 150, "to": 220 } },
+     { "text": ",", "offsets": { "from": 220, "to": 310 } },
+     { "text": " ik", "offsets": { "from": 520, "to": 520 } },
+     { "text": " ben", "offsets": { "from": 610, "to": 690 } },
+     { "text": " Sam", "offsets": { "from": 830, "to": 980 } },
+     { "text": ",", "offsets": { "from": 980, "to": 1060 } },
+     { "text": " en", "offsets": { "from": 1140, "to": 1280 } },
+     { "text": " dit", "offsets": { "from": 1280, "to": 1380 } },
+     { "text": " is", "offsets": { "from": 1660, "to": 1660 } },
+     { "text": " mijn", "offsets": { "from": 1660, "to": 1960 } },
+     { "text": " nieuwe", "offsets": { "from": 1960, "to": 2420 } },
+     { "text": " camera", "offsets": { "from": 2420, "to": 2880 } },
+     { "text": ".", "offsets": { "from": 2880, "to": 3160 } },
+     { "text": "[_TT_158]", "offsets": { "from": 3160, "to": 3160 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 4830,
+     "to": 9600
+    },
+    "text": " Vandaag laat ik je, vandaag laat ik je drie dingen zien over deze camera.",
+    "tokens": [
+     { "text": " V", "offsets": { "from": 3740, "to": 3740 } },
+     { "text": "andaag", "offsets": { "from": 3780, "to": 3870 } },
+     { "text": " laat", "offsets": { "from": 3870, "to": 4050 } },
+     { "text": " ik", "offsets": { "from": 4350, "to": 4430 } },
+     { "text": " je", "offsets": { "from": 4570, "to": 4670 } },
+     { "text": ",", "offsets": { "from": 4680, "to": 4920 } },
+     { "text": " vandaag", "offsets": { "from": 4920, "to": 5430 } },
+     { "text": " laat", "offsets": { "from": 5430, "to": 5700 } },
+     { "text": " ik", "offsets": { "from": 5790, "to": 5860 } },
+     { "text": " je", "offsets": { "from": 5860, "to": 5930 } },
+     { "text": " drie", "offsets": { "from": 6000, "to": 6290 } },
+     { "text": " dingen", "offsets": { "from": 6290, "to": 6730 } },
+     { "text": " zien", "offsets": { "from": 6730, "to": 7010 } },
+     { "text": " over", "offsets": { "from": 7010, "to": 7110 } },
+     { "text": " deze", "offsets": { "from": 7430, "to": 7600 } },
+     { "text": " camera", "offsets": { "from": 7600, "to": 7910 } },
+     { "text": ".", "offsets": { "from": 8050, "to": 8320 } },
+     { "text": "[_TT_416]", "offsets": { "from": 8320, "to": 8320 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 10740,
+     "to": 16760
+    },
+    "text": " De batterij gaat ongeveer, nog een keer, de batterij gaat ongeveer vier uur mee.",
+    "tokens": [
+     { "text": " De", "offsets": { "from": 8860, "to": 8860 } },
+     { "text": " batter", "offsets": { "from": 8900, "to": 9040 } },
+     { "text": "ij", "offsets": { "from": 9040, "to": 9160 } },
+     { "text": " gaat", "offsets": { "from": 9470, "to": 9550 } },
+     { "text": " on", "offsets": { "from": 9690, "to": 9760 } },
+     { "text": "ge", "offsets": { "from": 9760, "to": 9920 } },
+     { "text": "veer", "offsets": { "from": 9920, "to": 10240 } },
+     { "text": ",", "offsets": { "from": 10480, "to": 10480 } },
+     { "text": " nog", "offsets": { "from": 10520, "to": 10750 } },
+     { "text": " een", "offsets": { "from": 10750, "to": 11010 } },
+     { "text": " keer", "offsets": { "from": 11040, "to": 11380 } },
+     { "text": ",", "offsets": { "from": 11380, "to": 11580 } },
+     { "text": " de", "offsets": { "from": 11580, "to": 11740 } },
+     { "text": " batter", "offsets": { "from": 11740, "to": 12200 } },
+     { "text": "ij", "offsets": { "from": 12200, "to": 12240 } },
+     { "text": " gaat", "offsets": { "from": 12550, "to": 12680 } },
+     { "text": " on", "offsets": { "from": 12680, "to": 12820 } },
+     { "text": "ge", "offsets": { "from": 12840, "to": 12990 } },
+     { "text": "veer", "offsets": { "from": 12990, "to": 13300 } },
+     { "text": " vier", "offsets": { "from": 13300, "to": 13470 } },
+     { "text": " u", "offsets": { "from": 13650, "to": 13700 } },
+     { "text": "ur", "offsets": { "from": 13700, "to": 13810 } },
+     { "text": " mee", "offsets": { "from": 14090, "to": 14090 } },
+     { "text": ".", "offsets": { "from": 14160, "to": 14380 } },
+     { "text": "[_TT_719]", "offsets": { "from": 14380, "to": 14380 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 16760,
+     "to": 22210
+    },
+    "text": " En het scherm is, het mooiste is het scherm dat helemaal omklapt.",
+    "tokens": [
+     { "text": " En", "offsets": { "from": 14420, "to": 14540 } },
+     { "text": " het", "offsets": { "from": 14540, "to": 14690 } },
+     { "text": " sch", "offsets": { "from": 14990, "to": 15020 } },
+     { "text": "erm", "offsets": { "from": 15020, "to": 15260 } },
+     { "text": " is", "offsets": { "from": 15260, "to": 15380 } },
+     { "text": ",", "offsets": { "from": 15420, "to": 15580 } },
+     { "text": " het", "offsets": { "from": 15580, "to": 15760 } },
+     { "text": " moo", "offsets": { "from": 16040, "to": 16060 } },
+     { "text": "iste", "offsets": { "from": 16060, "to": 16340 } },
+     { "text": " is", "offsets": { "from": 16430, "to": 16530 } },
+     { "text": " het", "offsets": { "from": 16550, "to": 16780 } },
+     { "text": " sch", "offsets": { "from": 16780, "to": 17020 } },
+     { "text": "erm", "offsets": { "from": 17020, "to": 17260 } },
+     { "text": " dat", "offsets": { "from": 17260, "to": 17490 } },
+     { "text": " helemaal", "offsets": { "from": 17500, "to": 18100 } },
+     { "text": " om", "offsets": { "from": 18170, "to": 18310 } },
+     { "text": "kl", "offsets": { "from": 18310, "to": 18470 } },
+     { "text": "apt", "offsets": { "from": 18470, "to": 18710 } },
+     { "text": ".", "offsets": { "from": 18710, "to": 18990 } },
+     { "text": "[_TT_952]", "offsets": { "from": 19040, "to": 19040 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 23070,
+     "to": 26390
+    },
+    "text": " Het is heel, heel helder, ook buiten in de zon.",
+    "tokens": [
+     { "text": " Het", "offsets": { "from": 19460, "to": 19460 } },
+     { "text": " is", "offsets": { "from": 19470, "to": 19470 } },
+     { "text": " heel", "offsets": { "from": 19500, "to": 19760 } },
+     { "text": ",", "offsets": { "from": 19990, "to": 19990 } },
+     { "text": " heel", "offsets": { "from": 20070, "to": 20340 } },
+     { "text": " hel", "offsets": { "from": 20340, "to": 20540 } },
+     { "text": "der", "offsets": { "from": 20600, "to": 20840 } },
+     { "text": ",", "offsets": { "from": 20850, "to": 20870 } },
+     { "text": " ook", "offsets": { "from": 21120, "to": 21290 } },
+     { "text": " bu", "offsets": { "from": 21290, "to": 21420 } },
+     { "text": "iten", "offsets": { "from": 21510, "to": 21810 } },
+     { "text": " in", "offsets": { "from": 21810, "to": 21980 } },
+     { "text": " de", "offsets": { "from": 21980, "to": 22150 } },
+     { "text": " z", "offsets": { "from": 22150, "to": 22200 } },
+     { "text": "on", "offsets": { "from": 22290, "to": 22400 } },
+     { "text": ".", "offsets": { "from": 22400, "to": 22770 } },
+     { "text": "[_TT_1139]", "offsets": { "from": 22780, "to": 22780 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 27220,
+     "to": 32780
+    },
+    "text": " De lens is scherp, de lens is echt heel scherp, ook met het diafragma helemaal open.",
+    "tokens": [
+     { "text": " De", "offsets": { "from": 23200, "to": 23200 } },
+     { "text": " lens", "offsets": { "from": 23240, "to": 23260 } },
+     { "text": " is", "offsets": { "from": 23260, "to": 23420 } },
+     { "text": " sch", "offsets": { "from": 23420, "to": 23520 } },
+     { "text": "er", "offsets": { "from": 23810, "to": 23820 } },
+     { "text": "p", "offsets": { "from": 23820, "to": 23890 } },
+     { "text": ",", "offsets": { "from": 24030, "to": 24060 } },
+     { "text": " de", "offsets": { "from": 24060, "to": 24210 } },
+     { "text": " lens", "offsets": { "from": 24230, "to": 24530 } },
+     { "text": " is", "offsets": { "from": 24530, "to": 24610 } },
+     { "text": " echt", "offsets": { "from": 24860, "to": 25020 } },
+     { "text": " heel", "offsets": { "from": 25020, "to": 25340 } },
+     { "text": " sch", "offsets": { "from": 25340, "to": 25580 } },
+     { "text": "er", "offsets": { "from": 25580, "to": 25740 } },
+     { "text": "p", "offsets": { "from": 25740, "to": 25820 } },
+     { "text": ",", "offsets": { "from": 25820, "to": 25940 } },
+     { "text": " ook", "offsets": { "from": 26030, "to": 26210 } },
+     { "text": " met", "offsets": { "from": 26220, "to": 26460 } },
+     { "text": " het", "offsets": { "from": 26460, "to": 26570 } },
+     { "text": " dia", "offsets": { "from": 26890, "to": 26920 } },
+     { "text": "f", "offsets": { "from": 26990, "to": 27020 } },
+     { "text": "rag", "offsets": { "from": 27020, "to": 27260 } },
+     { "text": "ma", "offsets": { "from": 27260, "to": 27370 } },
+     { "text": " helemaal", "offsets": { "from": 27510, "to": 28070 } },
+     { "text": " open", "offsets": { "from": 28070, "to": 28150 } },
+     { "text": ".", "offsets": { "from": 28500, "to": 28760 } },
+     { "text": "[_TT_1438]", "offsets": { "from": 28760, "to": 28760 } }
+    ]
+   },
+   {
+    "offsets": {
+     "from": 33810,
+     "to": 37210
+    },
+    "text": " Dat was het voor vandaag, bedankt voor het kijken!",
+    "tokens": [
+     { "text": "[_BEG_]", "offsets": { "from": 29220, "to": 29220 } },
+     { "text": " Dat", "offsets": { "from": 29260, "to": 29460 } },
+     { "text": " was", "offsets": { "from": 29460, "to": 29540 } },
+     { "text": " het", "offsets": { "from": 29830, "to": 29920 } },
+     { "text": " voor", "offsets": { "from": 30050, "to": 30220 } },
+     { "text": " vandaag", "offsets": { "from": 30250, "to": 30600 } },
+     { "text": ",", "offsets": { "from": 30880, "to": 30980 } },
+     { "text": " bed", "offsets": { "from": 30980, "to": 31150 } },
+     { "text": "ank", "offsets": { "from": 31150, "to": 31320 } },
+     { "text": "t", "offsets": { "from": 31320, "to": 31370 } },
+     { "text": " voor", "offsets": { "from": 31370, "to": 31600 } },
+     { "text": " het", "offsets": { "from": 31600, "to": 31770 } },
+     { "text": " kijken", "offsets": { "from": 31770, "to": 32120 } },
+     { "text": "!", "offsets": { "from": 32120, "to": 32330 } },
+     { "text": "[_TT_156]", "offsets": { "from": 32340, "to": 32340 } }
+    ]
+   }
+  ]
+ }
+}
