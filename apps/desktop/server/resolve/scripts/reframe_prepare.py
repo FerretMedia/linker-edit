@@ -26,6 +26,7 @@ items = track_items(t, "video")
 originals = items if in_place else track_items(source, "video")
 clips = []
 for (track, item), (_, original) in zip(items, originals):
+    media = call(call(item, "GetMediaPoolItem"), "GetClipProperty") or {}
     clips.append({
         "id": call(item, "GetUniqueId"),
         "source_id": call(original, "GetUniqueId"),
@@ -33,7 +34,8 @@ for (track, item), (_, original) in zip(items, originals):
         "track": track,
         "start": call(item, "GetStart"),
         "end": call(item, "GetEnd"),
-        "resolution": (call(call(item, "GetMediaPoolItem"), "GetClipProperty") or {}).get("Resolution"),
+        "resolution": media.get("Resolution"),
+        "file": media.get("File Path"),
     })
 p.SetCurrentTimeline(t)
 result = dict(timeline_summary(t), in_place=in_place, sizing=call(t, "GetSetting", SIZING), clips=clips)
