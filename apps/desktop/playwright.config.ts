@@ -35,9 +35,16 @@ if (!process.env.TEST_WORKER_INDEX) {
   );
   fs.writeFileSync(path.join(dir, "linker-account.json"), JSON.stringify(signedInAccount()));
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ resolveHere: false }));
-  // Both agents signed in, without asking this computer's CLIs: CI has none signed in.
+  // All agents signed in, without asking this computer's CLIs: CI has none signed in.
   const signedIn = (version: string, plan: string) => ({ state: "ready", version, account: { email: "editor@example.com", plan } });
-  fs.writeFileSync(path.join(dir, "agents.json"), JSON.stringify({ claude: signedIn("2.1.316", "Claude Max"), codex: signedIn("0.166.0", "ChatGPT Plus") }));
+  fs.writeFileSync(
+    path.join(dir, "agents.json"),
+    JSON.stringify({
+      claude: signedIn("2.1.316", "Claude Max"),
+      codex: signedIn("0.166.0", "ChatGPT Plus"),
+      antigravity: { state: "ready", version: "1.5.20", account: null },
+    }),
+  );
   // A teammate's project folder to add through the folder picker.
   fs.mkdirSync(path.join(dir, "team", "Promo"), { recursive: true });
   fs.writeFileSync(path.join(dir, "team", "Promo", "linker-edit.json"), JSON.stringify({ version: 1, name: "Promo", resolve: null }));

@@ -421,8 +421,10 @@ describe("app approvals", () => {
     const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
     const { client, send } = setupWith({ settings });
     send({ type: "set_agent_enabled", provider: "codex", enabled: false });
+    send({ type: "set_agent_enabled", provider: "antigravity", enabled: false });
     const state = (provider: Provider) => client.state.agents?.find((agent) => agent.provider === provider)?.state;
     expect(state("codex")).toBe("disabled");
+    expect(state("antigravity")).toBe("disabled");
     expect(client.state.defaultProvider).toBe("claude");
     send({ type: "new_thread", projectId: "workspace" });
     expect(client.state.provider).toBe("claude");
@@ -434,7 +436,10 @@ describe("app approvals", () => {
     expect(client.toasts).toHaveLength(3);
     expect(state("claude")).not.toBe("disabled");
     expect(client.state.provider).toBe("claude");
-    expect(saved).toMatchObject({ defaultProvider: "codex", agents: { claude: { enabled: true }, codex: { enabled: false } } });
+    expect(saved).toMatchObject({
+      defaultProvider: "codex",
+      agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: false } },
+    });
 
     // Off across a restart; back on, new threads start with the agent picked last again.
     const restarted = setupWith({ settings });
@@ -614,16 +619,26 @@ describe("app chats", () => {
     expect(store.threads.get("workspace")!.size).toBe(0);
   });
 
-  it("refuses a turn to an agent that's off, or signed out once checked again", async () => {
+  it("refuses a turn to an agent that's off, missing, or signed out once checked again", async () => {
     let claude: AgentProbe = { state: "signed_out", version: "2.1.316", account: null, message: "Run `claude auth login`." };
+    let antigravity: AgentProbe = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed on this computer." };
     const checked: Provider[] = [];
     const probeAgent = async (provider: Provider): Promise<AgentProbe> => {
       checked.push(provider);
-      return provider === "claude" ? claude : { state: "ready", version: "0.166.0", account: null };
+      if (provider === "claude") return claude;
+      if (provider === "antigravity") return antigravity;
+      return { state: "ready", version: "0.166.0", account: null };
     };
     const { client, send, turnDone, prompts } = setupWith({ probeAgent }, async () => {});
     await client.until((state) => !!state.agents?.every((agent) => agent.state !== "checking"));
-    expect(checked.sort()).toEqual(["claude", "codex"]);
+    expect(checked.sort()).toEqual(["antigravity", "claude", "codex"]);
+
+    // An uninstalled agent can't be selected as the thread's or default provider.
+    send({ type: "set_provider", provider: "antigravity" });
+    send({ type: "set_default_provider", provider: "antigravity" });
+    expect(client.state.provider).toBe("claude");
+    expect(client.state.defaultProvider).toBe("claude");
+    expect(client.toasts.at(-1)).toContain("isn't installed");
 
     send({ type: "send", text: "cut it" });
     await client.until(() => client.refused.length === 1);
@@ -637,6 +652,15 @@ describe("app chats", () => {
     send({ type: "send", text: "cut it" });
     await turnDone();
     expect(prompts).toEqual(["cut it"]);
+
+    // Once Antigravity is installed, it can be picked as the thread's and default provider.
+    antigravity = { state: "ready", version: "1.5.20", account: null };
+    send({ type: "check_agents" });
+    await client.until((state) => state.agents?.find((agent) => agent.provider === "antigravity")?.state === "ready");
+    send({ type: "set_provider", provider: "antigravity" });
+    expect(client.state.provider).toBe("antigravity");
+    send({ type: "set_default_provider", provider: "antigravity" });
+    expect(client.state.defaultProvider).toBe("antigravity");
 
     // A thread whose agent was turned off keeps it, and its turns are refused until it's back on or switched.
     send({ type: "set_provider", provider: "codex" });

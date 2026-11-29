@@ -199,6 +199,14 @@ describe("edit history", () => {
     expect(await history.record()).toBeNull();
     expect(await history.recentContext()).toBe("");
   });
+
+  it("attributes Antigravity turns to Antigravity in git log and history entries", async () => {
+    const { history, git, show } = setup();
+    show([rawTimeline("t1", "AI - Rough", [item("a", 86400)])]);
+    await history.record({ provider: "antigravity", prompt: "Build rough cut", actions: ['create_timeline {"name":"AI - Rough"}'], summary: "Done." });
+    expect(git("log", "-1", "--format=%an <%ae>").trim()).toBe("Antigravity <antigravity@linker-edit.local>");
+    expect((await history.log(1))[0]).toMatchObject({ author: "Antigravity", agent: "antigravity" });
+  });
 });
 
 describe("writeAction", () => {

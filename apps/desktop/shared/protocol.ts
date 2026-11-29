@@ -2,15 +2,17 @@
 // The iPad app (apps/ipad) reads them too: after a change, run
 // RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts and push, so its CI decodes the new messages.
 
-export type Provider = "claude" | "codex";
+export type Provider = "claude" | "codex" | "antigravity";
 
-/** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, or not working. */
-export type AgentState = "checking" | "ready" | "signed_out" | "error" | "disabled";
+/** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, not installed, or not working. */
+export type AgentState = "checking" | "ready" | "signed_out" | "not_installed" | "error" | "disabled";
 
 /** An agent on this computer, for Settings → Agents and the composer's picker. */
 export interface AgentStatus {
   provider: Provider;
   state: AgentState;
+  /** True when the agent ships with Linker-Edit (Claude, Codex); false when installed separately (Antigravity). Missing from older servers. */
+  bundled?: boolean;
   /** Its CLI's version, once a check read it. */
   version: string | null;
   /** Who it's signed in as; null when signed out or not known. */
@@ -361,7 +363,7 @@ export type PreviewState =
     }
   | { state: "error"; message: string };
 
-/** How full the agent's context was after its latest request. Claude only: Codex reports no window. */
+/** How full the agent's context was after its latest request. Claude only: Codex and Antigravity report no window. */
 export interface ContextUsage {
   usedTokens: number;
   /** Null until the turn's result reports the model's window. */

@@ -18,8 +18,13 @@ describe("settings", () => {
     const file = tempFile();
     fileSettings(file).save({ approvalMode: "ask" });
     fileSettings(file).save({ resolveHere: false });
-    fileSettings(file).save({ agents: { claude: { enabled: true }, codex: { enabled: false } } });
-    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", resolveHere: false, agents: { claude: { enabled: true }, codex: { enabled: false } } });
+    fileSettings(file).save({ defaultProvider: "antigravity", agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: true } } });
+    expect(fileSettings(file).load()).toEqual({
+      approvalMode: "ask",
+      resolveHere: false,
+      defaultProvider: "antigravity",
+      agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: true } },
+    });
   });
 
   it("ignores a broken file and values it doesn't know", () => {

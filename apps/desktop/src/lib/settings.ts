@@ -66,6 +66,8 @@ export function agentStatusLine(agent: AgentStatus): { tone: string; title: stri
   switch (agent.state) {
     case "disabled":
       return { tone: "bg-muted-foreground", title: "Disabled" };
+    case "not_installed":
+      return { tone: "bg-muted-foreground", title: "Not installed" };
     case "checking":
       return { tone: "bg-warning", title: "Checking…" };
     case "error":

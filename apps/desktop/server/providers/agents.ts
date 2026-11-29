@@ -6,10 +6,19 @@ import * as os from "node:os";
 import type { SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentStatus, Provider } from "../../shared/protocol.ts";
 import type { SettingsStore } from "../settings.ts";
+import { probeAntigravity } from "./antigravity.ts";
 import { codexVersion, withClaude, withCodexAppServer } from "./cli.ts";
 
 /** What one check found. */
-export type AgentProbe = Pick<AgentStatus, "version" | "account" | "message"> & { state: "ready" | "signed_out" | "error" };
+export type AgentProbe = Pick<AgentStatus, "version" | "account" | "message"> & {
+  state: "ready" | "signed_out" | "not_installed" | "error";
+  signIn?: string;
+};
+
+export interface AgentProbeContext {
+  toolsDir: string;
+  antigravity?: string;
+}
 
 const signedOut = (provider: Provider, version: string | null): AgentProbe => ({
   state: "signed_out",
@@ -56,22 +65,31 @@ export function codexProbe(response: CodexAccountResponse | null, version: strin
 
 interface Agent {
   label: string;
-  /** The terminal command that signs its CLI in, as the CLI that comes with Linker-Edit takes it. */
+  bundled: boolean;
+  /** The terminal command that signs its CLI in, as the CLI that comes with Linker-Edit or on PATH takes it. */
   signIn: string;
-  /** version is Linker-Edit's, which Codex wants to know. */
-  probe(version: string): Promise<AgentProbe>;
+  /** version is Linker-Edit's, which Codex and Antigravity want to know. */
+  probe(version: string, context?: AgentProbeContext): Promise<AgentProbe>;
 }
 
 export const AGENTS: Record<Provider, Agent> = {
   claude: {
     label: "Claude",
+    bundled: true,
     signIn: "claude auth login",
     probe: () => withClaude(os.tmpdir(), async (query) => claudeProbe(await query.initializationResult())),
   },
   codex: {
     label: "Codex",
+    bundled: true,
     signIn: "codex login",
     probe: (version) => withCodexAppServer(version, async (request) => codexProbe((await request("account/read", {})) as CodexAccountResponse, codexVersion())),
+  },
+  antigravity: {
+    label: "Antigravity",
+    bundled: false,
+    signIn: "agy acp --login",
+    probe: (version, context) => probeAntigravity(version, context?.toolsDir ?? "", context?.antigravity),
   },
 };
 
@@ -102,7 +120,7 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
   const enabled = new Set(PROVIDERS.filter((provider) => saved[provider]?.enabled !== false));
   // A hand-edited file can't leave nothing to talk to.
   if (enabled.size === 0) for (const provider of PROVIDERS) enabled.add(provider);
-  const found = new Map<Provider, Pick<AgentStatus, "state" | "version" | "account" | "message" | "checkedAt">>();
+  const found = new Map<Provider, Pick<AgentStatus, "state" | "version" | "account" | "message" | "checkedAt"> & { signIn?: string }>();
   const running = new Map<Provider, Promise<void>>();
 
   function status(provider: Provider): AgentStatus {
@@ -111,10 +129,11 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
     return {
       provider,
       state,
+      bundled: AGENTS[provider].bundled,
       version: last?.version ?? null,
       account: state === "ready" ? (last?.account ?? null) : null,
-      ...(state === "signed_out" || state === "error" ? { message: last?.message } : {}),
-      signIn: AGENTS[provider].signIn,
+      ...(state === "signed_out" || state === "not_installed" || state === "error" ? { message: last?.message } : {}),
+      signIn: last?.signIn ?? AGENTS[provider].signIn,
       checkedAt: last?.checkedAt ?? null,
     };
   }
@@ -146,14 +165,22 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
 
   return {
     statuses: () => PROVIDERS.map(status),
+    state: (provider: Provider) => status(provider).state,
     enabled: (provider: Provider) => enabled.has(provider),
-    /** The agent new threads start with when the one picked last is off. */
-    fallback: () => PROVIDERS.find((provider) => enabled.has(provider))!,
+    /** The agent new threads start with when the one picked last is off or not installed. */
+    fallback: () =>
+      PROVIDERS.find((provider) => enabled.has(provider) && found.get(provider)?.state !== "not_installed") ??
+      PROVIDERS.find((provider) => enabled.has(provider))!,
     check: () => void checkAll(true),
     /** Why it can't be turned on or off; null when it was. */
     setEnabled(provider: Provider, on: boolean): string | null {
       if (enabled.has(provider) === on) return null;
-      if (!on && enabled.size === 1) return `${AGENTS[provider].label} is the only agent that's on, so it stays on.`;
+      if (!on) {
+        const otherUsable = PROVIDERS.some((each) => each !== provider && enabled.has(each) && found.get(each)?.state !== "not_installed");
+        if (enabled.size === 1 || (found.get(provider)?.state !== "not_installed" && !otherUsable)) {
+          return `${AGENTS[provider].label} is the only agent that's on, so it stays on.`;
+        }
+      }
       if (on) enabled.add(provider);
       else enabled.delete(provider);
       settings?.save({ agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each) }])) });
@@ -161,15 +188,19 @@ export function createAgents({ probe = assumeReady, settings, changed }: { probe
       if (on) void check(provider, true);
       return null;
     },
-    /** Why a turn can't go to this agent now; a signed-out one is checked again first, in case it signed in since. */
+    /** Why a turn can't go to this agent now; a signed-out or missing one is checked again first, in case that changed since. */
     async refusal(provider: Provider): Promise<string | null> {
-      const { label, signIn } = AGENTS[provider];
+      const { label } = AGENTS[provider];
       if (!enabled.has(provider)) return `${label} is turned off in Settings → Agents. Turn it on there, or switch agents.`;
       // A check under way decides.
       await running.get(provider);
-      if (status(provider).state !== "signed_out") return null;
+      const current = status(provider);
+      if (current.state !== "signed_out" && current.state !== "not_installed") return null;
       await check(provider, false);
-      return status(provider).state === "signed_out" ? `${label} isn't signed in. Run "${signIn}" in a terminal, then send again.` : null;
+      const next = status(provider);
+      if (next.state === "not_installed") return `${label} isn't installed. Install it in Settings → Agents, or switch agents.`;
+      if (next.state === "signed_out") return `${label} isn't signed in. Run "${next.signIn}" in a terminal, then send again.`;
+      return null;
     },
   };
 }

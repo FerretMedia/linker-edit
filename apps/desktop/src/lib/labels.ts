@@ -7,7 +7,7 @@ const NOT_RESOLVE = new Set(["transcribe", "study_media", "compare_cut", "find_r
 /** Linker-Edit's tools that work in GIMP, as server/gimp/tools.ts names them. */
 export const GIMP_TOOLS = new Set(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_templates", "list_fonts"]);
 
-export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
+export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 
 export const isGimpTool = (name: string) => name.startsWith(LINKER_PREFIX) && GIMP_TOOLS.has(name.slice(LINKER_PREFIX.length));
 

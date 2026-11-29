@@ -248,7 +248,7 @@ export function createApp(options: AppOptions) {
   // New threads start with the agent picked last, or one that's on while it's off.
   let lastProvider: Provider = options.settings?.load().defaultProvider ?? "claude";
   const agents = createAgents({ probe: options.probeAgent, settings: options.settings, changed: () => sendMeta() });
-  const startingProvider = () => (agents.enabled(lastProvider) ? lastProvider : agents.fallback());
+  const startingProvider = () => (agents.enabled(lastProvider) && agents.state(lastProvider) !== "not_installed" ? lastProvider : agents.fallback());
   const watch = createResolveWatch();
   /**
    * The running turn looks at another project, read only; back is where Resolve goes after it, and opened says the
@@ -1863,6 +1863,10 @@ export function createApp(options: AppOptions) {
         if (!isProvider(message.provider)) break;
         if (!agents.enabled(message.provider)) {
           toast(client, `${AGENTS[message.provider].label} is turned off in Settings → Agents.`);
+          break;
+        }
+        if (agents.state(message.provider) === "not_installed") {
+          toast(client, `${AGENTS[message.provider].label} isn't installed. Install it in Settings → Agents.`);
           break;
         }
         lastProvider = message.provider;

@@ -25,6 +25,7 @@ import { createWebOrigins } from "./connect/webOrigins.ts";
 import { createPreviewRenderer } from "./preview/preview.ts";
 import { fileProjectStore } from "./projects/store.ts";
 import { AGENTS, fakeProbe } from "./providers/agents.ts";
+import { createAntigravitySession } from "./providers/antigravity.ts";
 import { createClaudeSession } from "./providers/claude.ts";
 import { createCodexSession } from "./providers/codex.ts";
 import { applyTimeline, backupProject } from "./resolve/versions.ts";
@@ -134,12 +135,22 @@ const app = createApp({
   createSession: (provider, approvalMode, dir, resumeId, rules, scope) => {
     const projectConfig = { ...config, workspaceDir: dir };
     const replayed = scope.kind === "graphic" ? (process.env.LINKER_EDIT_REPLAY_GRAPHIC ?? replay) : replay;
-    return provider === "codex"
-      ? createCodexSession(projectConfig, approvalMode, resumeId, scope)
-      : createClaudeSession(projectConfig, approvalMode, { runQuery: replayed ? replayQuery(replayed) : undefined, resumeId, rules, scope });
+    if (replayed) {
+      return createClaudeSession(projectConfig, approvalMode, { runQuery: replayQuery(replayed), resumeId, rules, scope });
+    }
+    switch (provider) {
+      case "claude":
+        return createClaudeSession(projectConfig, approvalMode, { resumeId, rules, scope });
+      case "codex":
+        return createCodexSession(projectConfig, approvalMode, resumeId, scope);
+      case "antigravity":
+        return createAntigravitySession(projectConfig, approvalMode, { resumeId, rules, scope, version: VERSION });
+    }
   },
   checkResolve: () => checkResolve(resolve),
-  probeAgent: fakeAgents ? fakeProbe(fakeAgents) : (provider) => AGENTS[provider].probe(VERSION),
+  probeAgent: fakeAgents
+    ? fakeProbe(fakeAgents)
+    : (provider) => AGENTS[provider].probe(VERSION, { toolsDir: config.toolsDir, antigravity: config.antigravity }),
   histories: {
     // A replayed turn never touched Resolve, so there is nothing to save.
     resolve: replay ? undefined : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),

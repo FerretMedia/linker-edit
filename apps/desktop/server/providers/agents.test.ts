@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { claudeProbe, codexProbe } from "./agents.ts";
+import type { Provider } from "../../shared/protocol.ts";
+import { claudeProbe, codexProbe, createAgents, type AgentProbe } from "./agents.ts";
 
 // The answers are the CLIs' own, as Claude Code 2.1.316 and Codex 0.166.0 gave them, signed in and out.
 describe("agent checks", () => {
@@ -39,5 +40,56 @@ describe("agent checks", () => {
     const out = codexProbe({ account: null, requiresOpenaiAuth: true }, version);
     expect(out).toMatchObject({ state: "signed_out", version, account: null });
     expect(out.message).toContain('"codex login"');
+  });
+
+  it("handles not_installed in fallback, setEnabled, and refusal re-checks with custom sign-in commands", async () => {
+    let antigravity: AgentProbe = { state: "not_installed", version: null, account: null, message: "Antigravity isn't installed." };
+    const probes: Provider[] = [];
+    const agents = createAgents({
+      probe: async (provider) => {
+        probes.push(provider);
+        return provider === "antigravity" ? antigravity : { state: "ready", version: "1.0.0", account: null };
+      },
+      changed: () => {},
+    });
+
+    expect(agents.statuses().map(({ provider, bundled }) => [provider, bundled])).toEqual([
+      ["claude", true],
+      ["codex", true],
+      ["antigravity", false],
+    ]);
+
+    // Wait for initial probes by letting refusal await the in-flight check.
+    expect(await agents.refusal("antigravity")).toBe("Antigravity isn't installed. Install it in Settings → Agents, or switch agents.");
+    // Checked initially plus once more inside refusal().
+    expect(probes.filter((p) => p === "antigravity")).toHaveLength(2);
+
+    // Fallback prefers an enabled agent that is installed; turning off Codex leaves Claude as the last usable agent.
+    expect(agents.setEnabled("codex", false)).toBeNull();
+    expect(agents.fallback()).toBe("claude");
+    expect(agents.setEnabled("claude", false)).toContain("only agent that's on");
+    // An uninstalled agent can still be switched off while another usable agent stays on.
+    expect(agents.setEnabled("antigravity", false)).toBeNull();
+    expect(agents.setEnabled("antigravity", true)).toBeNull();
+
+    // Once installed on disk (signed out with managed path signIn), refusal re-checks and surfaces the managed sign-in command.
+    antigravity = {
+      state: "signed_out",
+      version: "1.5.20",
+      account: null,
+      signIn: "'/tools/agy' acp --login",
+      message: "Run \"'/tools/agy' acp --login\" in a terminal, then check again.",
+    };
+    const signedOutRefusal = await agents.refusal("antigravity");
+    expect(signedOutRefusal).toContain("'/tools/agy' acp --login");
+    expect(agents.statuses().find((a) => a.provider === "antigravity")).toMatchObject({
+      state: "signed_out",
+      bundled: false,
+      signIn: "'/tools/agy' acp --login",
+    });
+
+    // Once signed in, refusal clears.
+    antigravity = { state: "ready", version: "1.5.20", account: null, signIn: "'/tools/agy' acp --login" };
+    expect(await agents.refusal("antigravity")).toBeNull();
   });
 });
