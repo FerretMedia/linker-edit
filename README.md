@@ -21,7 +21,8 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Your library.** Point Linker-Edit at the folders where you keep music, sound effects, logos and LUTs. The agent looks there first and brings files into the project, and you play, star and tag them on the library page.
 - **Silence cutting.** It finds pauses straight from the audio, quickly and precisely, and builds a tightened timeline from what's left.
 - **Delivery and exchange.** It renders timelines to files with any Resolve preset, format or size, and exports or imports OTIO, EDL, FCPXML and AAF.
-- **Titles, color and selects.** It adds Text+ titles, applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
+- **Titles, color and selects.** It adds animated lower thirds and title cards as Resolve's own Fusion titles, so you change their words, font and colors in the Inspector. It applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
+- **Its two title templates** go in Resolve's own titles folder (`Fusion/Templates/Edit/Titles`) the first time the agent adds a title: `Linker Lower Third` and `Linker Title Card`. Resolve sees them after its next restart, and the agent says when it needs one. Delete the two `.setting` files there to remove them.
 - **Edit history.** Every change to your Resolve project is saved to Git with what was asked and what changed, so you can ask the agent what it did, or to undo it.
 - **Preview in the app.** Watch what the agent made beside the chat: a cut preview of it or any earlier version right away, or a full render with color and effects.
 - **Live Resolve status** in the header: whether Resolve is reachable, and which project and timeline are open.
@@ -143,7 +144,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude and Codex alike.
   - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
-  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and with a style renders them into `captions/` in the project's folder first.
+  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and with a style renders them into `captions/` in the project's folder first.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
 - **Changes to a brief always ask**, with full access too: new rules for a brand, sub-brand or series (`save_brief`) and a lesson from your feedback (`add_lesson`) steer every later edit, so you accept or decline each. The agent's own notes on an example video (`save_example`) don't ask. See [Teaching it a brand](#teaching-it-a-brand).
