@@ -6,7 +6,7 @@ export const SETTINGS_SECTIONS = [
   { id: "transcription", label: "Transcription" },
   { id: "remote", label: "Remote access" },
   { id: "storage", label: "Computers and storage" },
-  { id: "account", label: "Linker account" },
+  { id: "account", label: "Accounts" },
   { id: "about", label: "About & updates" },
 ] as const;
 
