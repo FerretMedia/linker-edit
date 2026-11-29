@@ -7,6 +7,32 @@ export type Provider = "claude" | "codex" | "antigravity";
 /** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, not installed, or not working. */
 export type AgentState = "checking" | "ready" | "signed_out" | "not_installed" | "error" | "disabled";
 
+export type AgentInstallPhase = "idle" | "downloading" | "extracting" | "verifying" | "error";
+
+/** Managed on-demand installation state for a non-bundled agent, in Settings → Agents. */
+export interface AgentInstall {
+  phase: AgentInstallPhase;
+  /** 0..100 while downloading when totalBytes is known; null otherwise. */
+  percent: number | null;
+  downloadedBytes?: number;
+  totalBytes?: number | null;
+  /** Version of Linker-Edit's managed copy in toolsDir, if installed. */
+  installedVersion: string | null;
+  /** Newest release available to install or update to, when known. */
+  availableVersion: string | null;
+  /** True when this computer's OS/arch can install or update automatically. */
+  canInstall: boolean;
+  /** True when Linker-Edit has a managed copy on disk that Remove can delete. */
+  canRemove: boolean;
+  /** Error or status detail for the user. */
+  message?: string;
+}
+
+/** True while an agent's managed installer is downloading, extracting, or verifying a release. */
+export function isAgentInstalling(install?: AgentInstall): boolean {
+  return install?.phase === "downloading" || install?.phase === "extracting" || install?.phase === "verifying";
+}
+
 /** An agent on this computer, for Settings → Agents and the composer's picker. */
 export interface AgentStatus {
   provider: Provider;
@@ -23,6 +49,8 @@ export interface AgentStatus {
   signIn: string;
   /** When the last check finished, as an ISO date. */
   checkedAt: string | null;
+  /** Managed on-demand installer state for non-bundled agents. Missing for bundled agents and older servers. */
+  install?: AgentInstall;
 }
 
 /**
@@ -704,6 +732,10 @@ export type ClientMessage =
   | { type: "check_agents" }
   /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */
   | { type: "set_agent_enabled"; provider: Provider; enabled: boolean }
+  /** Downloads, updates, or reinstalls a non-bundled agent into toolsDir, cancels an active install, or removes the managed copy. */
+  | { type: "install_agent"; provider: Provider }
+  | { type: "cancel_agent_install"; provider: Provider }
+  | { type: "remove_agent_install"; provider: Provider }
   | { type: "set_approval_mode"; mode: ApprovalMode }
   /** Days between AUTO_SETTLE_DAYS.min and max, or null to never settle threads by themselves. */
   | { type: "set_auto_settle"; days: number | null }
