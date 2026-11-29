@@ -9,6 +9,7 @@
   import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
   import { useHost } from "#lib/hostContext.ts";
+  import { rolesOf } from "#lib/roles.ts";
   import { gimpStatusLine, resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
   import AppUpdateCard from "../AppUpdateCard.svelte";
   import LinkerAccountRow from "../LinkerAccount.svelte";
@@ -46,8 +47,8 @@
   const status = $derived(app ? resolveStatusLine(app.resolve) : null);
   const openProject = $derived(app?.projects.find((project) => project.id === app.projectId));
   const gimpLine = $derived(app?.gimp && openProject && PROJECT_KINDS[openProject.kind].worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
-  // A computer that only drives an edit rig: nothing to set up here, so nothing to show.
-  const controlOnly = $derived(!app || (!app.resolveHere && app.resolve.state === "setup_needed"));
+  // Resolve and its speech engine are for a computer that edits video; there's nothing of theirs to show on another.
+  const video = $derived(!!app && rolesOf(app).includes("video"));
   // States the user has to act on; Settings, Resolve, explains them in full.
   const resolveNeedsYou = $derived(app?.resolve.state === "setup_needed" || app?.resolve.state === "blocked" || app?.resolve.state === "unreachable");
 
@@ -56,7 +57,7 @@
     const transcription = app.transcription;
     switch (transcription.state) {
       case "idle":
-        if (!app.resolveHere) return null;
+        if (!video) return null;
         // Downloaded by itself when the app starts; this is the way to try again after that failed.
         return transcription.ready === false
           ? { title: "Transcription isn't set up", detail: "A one-time download of up to 1.6 GB", action: "setup" as const }
@@ -158,7 +159,7 @@
         </div>
       {/if}
     </div>
-  {:else if app && status && !controlOnly}
+  {:else if app && status && video}
     <div>
       {@render note(status, "Resolve", () => send({ type: "refresh_resolve" }))}
       {#if resolveNeedsYou}
@@ -168,10 +169,9 @@
             <button
               type="button"
               class="cursor-pointer text-left text-primary hover:underline"
-              title="For a computer that only controls your edit computer. Comes back if Resolve is installed there."
-              onclick={() => send({ type: "set_resolve_here", resolveHere: false })}
+              onclick={() => onSettings("general")}
             >
-              Resolve won't be on {machine ?? "this computer"}
+              No Resolve on {machine ?? "this computer"}?
             </button>
           {/if}
         </div>

@@ -154,6 +154,10 @@ export type ProjectSource =
    */
   | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } };
 
+/** What a computer can be for: managing your other computers, editing graphics in GIMP, editing video in Resolve. */
+export const COMPUTER_ROLES = ["manager", "graphics", "video"] as const;
+export type ComputerRole = (typeof COMPUTER_ROLES)[number];
+
 /** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
 export const GRAPHIC_PRESETS = {
   youtube_thumbnail: [1280, 720],
@@ -609,10 +613,10 @@ export interface AppMeta {
   approvals: ApprovalRequest[];
   resolve: ResolveStatus;
   /**
-   * False when the user said this computer has no Resolve: it only drives an edit rig, so Resolve's setup
-   * and the speech engine aren't offered here. Becomes true again once Resolve is found on it.
+   * What the user said this computer is for, at least one role. A role that's off leaves its part of Linker-Edit out
+   * here, and this computer's projects of its kinds out of the list. Missing from older servers, which do everything.
    */
-  resolveHere: boolean;
+  roles?: ComputerRole[];
   version: string;
   /** A newer Linker-Edit on npm, or null. For `npx linker-edit`; the desktop app has appUpdate instead. */
   update: string | null;
@@ -684,8 +688,8 @@ export type ClientMessage =
   | { type: "refresh_resolve" }
   /** Opens AppMeta.reopen in Resolve again. */
   | { type: "reopen_previous" }
-  /** Whether this computer has Resolve (or will); see AppMeta.resolveHere. */
-  | { type: "set_resolve_here"; resolveHere: boolean }
+  /** What this computer is for; see AppMeta.roles. Refused when empty. */
+  | { type: "set_roles"; roles: ComputerRole[] }
   | { type: "load_history" }
   /** PROJECT.md of the project in view: what the video is, kept by the agent and edited here by the user. */
   | { type: "load_project_file" }

@@ -33,6 +33,7 @@
   import { releaseName } from "#shared/release-name.ts";
   import { untrack } from "svelte";
   import { scopedKey } from "#lib/machines.ts";
+  import { rolesOf } from "#lib/roles.ts";
   import type { SettingsSection } from "#lib/settings.ts";
   import {
     FOLDER_PREVIEW_COUNT,
@@ -537,7 +538,9 @@
 
   // The project open in the open machine's Resolve when none of its Linker-Edit projects has it yet.
   const unlinkedOpen = $derived(
-    app?.resolve.state === "connected" && app.resolve.project && !app.projects.some((project) => project.open) ? app.resolve.project : null,
+    app && rolesOf(app).includes("video") && app.resolve.state === "connected" && app.resolve.project && !app.projects.some((project) => project.open)
+      ? app.resolve.project
+      : null,
   );
 </script>
 

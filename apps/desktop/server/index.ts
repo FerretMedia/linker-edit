@@ -61,7 +61,6 @@ const gimp = createGimp(
       }
     : {},
 );
-void gimp.check();
 
 // The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
 // puts a stand-in in its place, with the project in the state file it names.
