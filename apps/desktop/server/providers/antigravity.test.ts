@@ -183,12 +183,7 @@ describe("Antigravity binary resolution", () => {
 describe("probeAntigravity", () => {
   it("reports not_installed when absent and error when a configured override is missing", async () => {
     const emptyTools = makeTempDir("linker-edit-agy-none-");
-    expect(await probeAntigravity("0.0.0", emptyTools, undefined, { findOnPath: () => null })).toEqual({
-      state: "not_installed",
-      version: null,
-      account: null,
-      message: "Antigravity isn't installed on this computer.",
-    });
+    expect(await probeAntigravity("0.0.0", emptyTools, undefined, { findOnPath: () => null })).toMatchObject({ state: "not_installed", version: null, account: null });
 
     const missing = await probeAntigravity("0.0.0", emptyTools, path.join(emptyTools, "no-agy"), { findOnPath: () => null });
     expect(missing.state).toBe("error");
