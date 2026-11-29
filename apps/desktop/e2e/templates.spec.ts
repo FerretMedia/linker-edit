@@ -94,6 +94,12 @@ test("templates are dropped or picked into Your own and a brand, start a graphic
   // Remove takes a template out; the copy made from it stays.
   await openBrands(page);
   await page.getByRole("navigation", { name: "Brands" }).getByRole("button", { name: "Your own" }).click();
+  // A file GIMP can't open says so where its preview would be, rather than that one is coming.
+  const broken = path.join(path.dirname(card), "Broken.xcf");
+  fs.writeFileSync(broken, "not a GIMP file");
+  await drop(page, own, [broken]);
+  await expect(own.getByText("Can't open it")).toBeVisible();
+  await page.getByRole("button", { name: "Remove the template Broken" }).click();
   await page.getByRole("button", { name: "Remove the template Episode card" }).click();
   await page.getByRole("button", { name: "Remove the template Episode story" }).click();
   await expect(own.getByText("Drop GIMP files (.xcf) here, or click to pick them")).toBeVisible();

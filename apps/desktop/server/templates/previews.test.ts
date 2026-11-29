@@ -72,7 +72,7 @@ describe("a template's preview", () => {
     expect(await renderInfo(thumbnail, render)).toMatchObject({ width: 1080, height: 1080 });
   });
 
-  it("is rendered behind the list, which hears when it's there; a file GIMP can't read isn't tried again until it changes", async () => {
+  it("is rendered behind the list, which hears when it's there; a file GIMP can't read says why, and isn't tried again until it changes", async () => {
     const thumbnail = template("Thumbnail", THUMBNAIL);
     const broken = template("Broken", THUMBNAIL);
     fs.writeFileSync(broken.file, "not a GIMP file");
@@ -92,13 +92,18 @@ describe("a template's preview", () => {
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
     expect(previews.peek(thumbnail)).toMatchObject({ width: 1280, height: 720 });
 
+    // The list hears about a failure too, so it stops saying a preview is coming.
     previews.peek(broken);
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`Couldn't render a preview of ${broken.file}`)));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`Couldn't render a preview of ${broken.file}`));
+    expect(previews.failure(broken)).toContain("JSON");
     expect(previews.peek(broken)).toBeNull();
     expect(requests(log).map((request) => request.args.file)).toEqual([thumbnail.file, broken.file]);
     fs.writeFileSync(broken.file, JSON.stringify(THUMBNAIL));
+    expect(previews.failure(broken)).toBeNull();
     previews.peek(broken);
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(3));
+    expect(previews.failure(thumbnail)).toBeNull();
   });
 });
 
