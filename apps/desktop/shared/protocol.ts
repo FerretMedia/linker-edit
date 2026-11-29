@@ -101,7 +101,16 @@ export interface ProjectSummary extends ProjectSidebarState {
   setup: boolean;
   /** Its agent makes the first cut without asking: its own choice, or its brand's, sub-brand's or series'. */
   autonomous: boolean;
+  /** Only for a project on Google Drive that this computer mirrors. Missing from older servers. */
+  sync?: DriveSync;
 }
+
+/** How a mirrored project's sync with Google Drive stands on its computer. */
+export type DriveSync =
+  | { state: "synced" }
+  /** Bytes moved out of what this pass moves; total is 0 until the pass knows. */
+  | { state: "syncing"; done: number; total: number }
+  | { state: "error"; message: string };
 
 /** What a new video starts from. Only the title and the footage folder are needed. */
 export interface VideoBrief {
@@ -309,6 +318,16 @@ export type LinkerAccount =
       appUrl: string;
     };
 
+/** The Google account whose Drive keeps the projects, signed in on this computer. */
+export type GoogleDrive =
+  /** This build has no Google OAuth client, so it can't sign in to Google. */
+  | { state: "not_set_up" }
+  /** problem is why the last sign-in failed or ended, worded for the user. */
+  | { state: "signed_out"; problem: string | null }
+  /** Waiting for the browser to come back from Google. */
+  | { state: "signing_in" }
+  | { state: "signed_in"; email: string; name: string | null };
+
 /**
  * What GET /api/hello answers, which is how a page or another computer recognizes Linker-Edit. protocol is raised
  * only for a change that breaks a page of another version talking to this server (your own web address).
@@ -419,6 +438,29 @@ export interface Machine {
 export interface Machines {
   machines: Machine[];
 }
+
+/** Where a project is with Google Drive on this computer; until Drive sync lands, no project has one. */
+export type MirrorState = "cloud" | "downloading" | "mirrored" | "error";
+
+/** GET /api/storage: this computer's disks, and the space each project takes on it. */
+export interface ComputerStorage {
+  /** This computer's id at Linker (LinkerConnect.computerId); "" in builds without Linker Connect. */
+  computerId: string;
+  /** Every disk that holds a project, and the one with Linker-Edit's own data. */
+  disks: { path: string; label: string; totalBytes: number; freeBytes: number }[];
+  /** Largest first. localBytes is null when the project's folder isn't there, as on a drive that's unplugged. */
+  projects: { projectId: string; name: string; localBytes: number | null; cloudBytes: number | null; mirror: MirrorState | null }[];
+  measuredAt: string;
+}
+
+/**
+ * GET /api/machines/storage?id=<machine>: a computer's storage as this computer's server got it. One that doesn't
+ * answer shows the last report it gave, with why.
+ */
+export type StorageCard =
+  | { state: "fresh"; report: ComputerStorage }
+  | { state: "stale"; report: ComputerStorage; problem: string }
+  | { state: "none"; problem: string };
 
 /** GET /api/computers: this computer's name, and the user's other computers found over Tailscale. */
 export interface Computers {
@@ -532,10 +574,18 @@ export interface AppMeta {
   /** Null in tests and builds that don't say. */
   setup: ComputerSetup | null;
   linker: LinkerAccount;
+  /** Missing from older servers. */
+  googleDrive?: GoogleDrive;
   /** Every brand, sub-brand and series, brands first, each in the order it was made. */
   collections: CollectionSummary[];
-  /** The skills every project gets: Linker-Edit's and your own. Missing from older servers. */
+  /** Linker-Edit's skills, which every project gets. Older servers listed your own here too. */
   skills?: { name: string; description: string }[];
+  /** Your own skills, which every project gets too, in ~/LinkerEdit/skills. Missing from older servers. */
+  ownSkills?: SavedSkill[];
+  /** How your own skills stand with Linker. Missing from older servers. */
+  ownSkillsSync?: SkillSync;
+  /** Skills can be imported and updated from Git. Missing from older servers. */
+  skillsFromGit?: boolean;
 }
 
 export interface AppState extends AppMeta {
@@ -605,6 +655,9 @@ export type ClientMessage =
   | { type: "linker_sign_out" }
   /** Asks Linker again which orgs, so which brands, the person is in. */
   | { type: "refresh_brands" }
+  /** Stops waiting for a Google sign-in started in the browser (GET /api/google/sign-in starts one). */
+  | { type: "google_cancel_sign_in" }
+  | { type: "google_sign_out" }
   /** Downloads the speech engine now, or stops that download. */
   | { type: "transcription_setup" }
   | { type: "transcription_cancel" }
@@ -640,6 +693,7 @@ export type ServerMessage =
   | { type: "project_file"; projectId: string; file: string; text: string }
   | { type: "library"; library: ResolveLibrary | { error: string } }
   | { type: "folders"; requestId: number; listing: FolderListing | { error: string } }
+  | { type: "skills_imported"; requestId: number; result: SkillImportResult | { error: string } }
   /** The message wasn't sent; it goes back in the composer. */
   | { type: "refused"; threadId: string; text: string }
   | { type: "toast"; text: string; tone: "info" | "error" };
@@ -843,20 +897,50 @@ export interface CollectionSummary {
   examples: { name: string; file: string }[];
   /** Its own skills, by name. A skill of the same name as Linker-Edit's adds to it. Missing from older servers. */
   skills?: SavedSkill[];
+  /** How its skills stand with Linker. Missing from older servers. */
+  skillsSync?: SkillSync;
   /** The project that holds its setup threads; null until "Set up with AI" was used. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */
   edits: ApprovedEdit[];
 }
 
-/** One skill of a brand, sub-brand or series: how a kind of work is done there. */
+/** One skill of a brand, sub-brand or series, or one of your own: how a kind of work is done there. */
 export interface SavedSkill {
   name: string;
   /** What work it is for, as the agent's list says it. */
   description: string;
-  /** Its SKILL.md without the front matter. */
-  text: string;
+  /** Its SKILL.md. */
   file: string;
+  /** The link to its folder in the Git repo it was imported from; missing for one that wasn't. */
+  source?: string;
+}
+
+/** How a list of skills stands with Linker, for its status line. */
+export interface SkillSync {
+  /** synced: on Linker too, so on your other computers, and a brand's with everyone in it. local: on this computer only. */
+  state: "synced" | "local" | "problem";
+  /** What the status line says, such as "Synced with Linker". */
+  text: string;
+  /** Skills of the list Linker didn't take, and why. */
+  skipped: { name: string; reason: string }[];
+}
+
+/** A file or skill an import left out, and why. */
+export interface SkippedFile {
+  path: string;
+  reason: string;
+}
+
+/** What an import_skills wrote: every skill's name, those that replaced one of the same name, and what it left out. */
+export interface SkillImportResult {
+  imported: string[];
+  replaced: string[];
+  skipped: SkippedFile[];
+  /** The repos an import or update from Git took them from, as "owner/repo". */
+  from?: string[];
+  /** An update's skills that are as they are in Git already. */
+  current?: string[];
 }
 
 /** A rule the agent learned from the user's feedback, kept with the words it came from so a wrong one is easy to spot. */
@@ -887,10 +971,18 @@ export type CollectionMessage =
   /** Forgets a lesson or the notes on an example. */
   | { type: "remove_lesson"; id: string; lessonId: string }
   | { type: "remove_example"; id: string; name: string }
-  /** isNew never replaces a skill that's there. */
-  | { type: "save_skill"; id: string; name: string; description: string; text: string; isNew?: boolean }
-  /** Deletes the skill's folder. */
-  | { type: "remove_skill"; id: string; name: string }
+  /**
+   * Skills from dropped files: SKILL.md files, folders, zips and .skill exports, each file by its path in what was
+   * dropped. id is a brand's, sub-brand's or series'; null is your own, for every project. A skill replaces one of
+   * its name whole. The answer is a skills_imported with the same requestId.
+   */
+  | { type: "import_skills"; requestId: number; id: string | null; files: { path: string; base64: string }[] }
+  /** The skills in a Git repo, or in the folder of it a link points at; id and the answer as in import_skills. */
+  | { type: "import_skills_from_git"; requestId: number; id: string | null; url: string }
+  /** Takes what changed in Git into the skills imported from it, each repo and branch fetched once; as above. */
+  | { type: "update_skills_from_git"; requestId: number; id: string | null }
+  /** Deletes the skill's folder; id as in import_skills. */
+  | { type: "remove_skill"; id: string | null; name: string }
   /** Opens its setup thread, where the agent studies example videos and writes the brief; made on first use. */
   | { type: "setup_collection"; id: string }
   /** Refused for a brand, and while projects, sub-brands or series are in it. */

@@ -70,14 +70,90 @@ export function clipSpeech(clip: TimelineClip, words: SourceWord[], mediaFps: nu
  * Spelling fixes, as heard → as written: one word each, matched without case or punctuation. A name heard wrong is
  * the commonest mistake in a transcript, and on screen it is the most visible.
  */
-export function correctWords(words: Word[], corrections: Record<string, string>): Word[] {
+export function correctText(text: string, corrections: Record<string, string>): string {
   const fixes = new Map(Object.entries(corrections).map(([heard, written]) => [heard.toLowerCase(), written]));
-  if (fixes.size === 0) return words;
-  return words.map((word) => {
-    const [, before = "", core = "", after = ""] = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u.exec(word.text) ?? [];
+  if (fixes.size === 0) return text;
+  return text.replace(/\S+/g, (word) => {
+    const [, before = "", core = "", after = ""] = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u.exec(word) ?? [];
     const fix = fixes.get(core.toLowerCase());
-    return fix === undefined ? word : { ...word, text: `${before}${fix}${after}` };
+    return fix === undefined ? word : `${before}${fix}${after}`;
   });
+}
+
+/** A subtitle on Resolve's own subtitle track: its text as the user sees it, edits included, in timeline seconds. */
+export interface Subtitle {
+  start: number;
+  end: number;
+  text: string;
+}
+
+const wordKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** For each written word, the index of the heard word it is, matched in order as a longest common subsequence, or -1. */
+function matchWords(written: string[], heard: string[]): number[] {
+  const same = (i: number, j: number) => written[i] !== "" && written[i] === heard[j];
+  // after[i][j]: how many words written[i..] and heard[j..] have in common.
+  const after = Array.from({ length: written.length + 1 }, () => new Array<number>(heard.length + 1).fill(0));
+  for (let i = written.length - 1; i >= 0; i -= 1) {
+    for (let j = heard.length - 1; j >= 0; j -= 1) {
+      after[i]![j] = same(i, j) ? after[i + 1]![j + 1]! + 1 : Math.max(after[i + 1]![j]!, after[i]![j + 1]!);
+    }
+  }
+  const match = written.map(() => -1);
+  for (let i = 0, j = 0; i < written.length && j < heard.length; ) {
+    if (same(i, j)) {
+      match[i] = j;
+      i += 1;
+      j += 1;
+    } else if (after[i + 1]![j]! >= after[i]![j + 1]!) i += 1;
+    else j += 1;
+  }
+  return match;
+}
+
+/**
+ * Captions from the subtitle track's text, timed by the words heard. A subtitle's words are matched in order to the
+ * heard words inside it and take their times. A run of words that match none, because the user changed them, shares
+ * the time from the word before it to the word after, or to the subtitle's own start and end. A caption never runs
+ * past its subtitle or across a cut.
+ */
+export function subtitleCaptions(subtitles: Subtitle[], speech: Speech[], limits: CaptionLimits): Caption[] {
+  const heard = speech.flatMap((part) => part.words);
+  const cuts = speech.map((part) => part.end);
+  const parts: Speech[] = [];
+  for (const subtitle of subtitles) {
+    const within = (seconds: number) => Math.min(Math.max(seconds, subtitle.start), subtitle.end);
+    const written = subtitle.text.split(/\s+/).filter(Boolean);
+    const inside = heard.filter((word) => {
+      const middle = (word.start + word.end) / 2;
+      return middle >= subtitle.start && middle < subtitle.end;
+    });
+    const match = matchWords(written.map(wordKey), inside.map((word) => wordKey(word.text)));
+    const words: Word[] = [];
+    for (let i = 0; i < written.length; ) {
+      const found = inside[match[i]!];
+      if (found) {
+        words.push({ text: written[i]!, start: within(found.start), end: within(found.end) });
+        i += 1;
+        continue;
+      }
+      let next = i;
+      while (next < written.length && match[next] === -1) next += 1;
+      const from = words.at(-1)?.end ?? subtitle.start;
+      const to = next < written.length ? within(inside[match[next]!]!.start) : subtitle.end;
+      const share = Math.max(0, to - from) / (next - i);
+      for (let k = i; k < next; k += 1) words.push({ text: written[k]!, start: from + (k - i) * share, end: from + (k - i + 1) * share });
+      i = next;
+    }
+    const first = parts.length;
+    for (const word of words) {
+      const end = Math.min(subtitle.end, ...cuts.filter((cut) => cut > word.start));
+      const part = parts.at(-1);
+      if (parts.length > first && part!.end === end) part!.words.push(word);
+      else parts.push({ words: [word], end });
+    }
+  }
+  return groupCaptions(parts, limits);
 }
 
 /** Words split into at most `lines` lines of at most `chars` characters, as even as they go; null when they don't fit. */

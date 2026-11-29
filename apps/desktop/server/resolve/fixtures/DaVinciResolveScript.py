@@ -18,6 +18,9 @@ def png(width=4, height=4):
 
 
 PNG = png()
+# CreateSubtitlesFromAudio makes the subtitles in STATE["auto_captions"]. Since 21.1.1 Resolve makes them in the
+# background, so they appear from the next script on: this file says which timeline has them.
+MADE = os.environ["FAKE_RESOLVE"] + ".subtitles"
 
 
 def log(*args):
@@ -85,6 +88,13 @@ class Item:
     def GetName(self):
         return self.data.get("name")
 
+    def SetName(self, name):
+        log("SetName", self.data["id"], name)
+        if self.data["id"] in STATE.get("refuse_rename", []):
+            return False
+        self.data["name"] = name
+        return True
+
     def GetStart(self):
         return self.data["start"]
 
@@ -141,6 +151,11 @@ class Item:
         log("CopyGrades", self.data["id"], [i.GetUniqueId() for i in items])
         return True
 
+    # True, False when Resolve couldn't, or None as when this Resolve has no Smart Reframe.
+    def SmartReframe(self):
+        log("SmartReframe", self.data["id"])
+        return self.data.get("smart_reframe", True)
+
 
 class Graph:
     def __init__(self, item_id):
@@ -171,6 +186,8 @@ class Comp:
 class Timeline:
     def __init__(self, data, project):
         self.data, self.project = data, project
+        if os.path.exists(MADE) and open(MADE).read() == data["id"]:
+            self.tracks("subtitle").append([dict(item) for item in STATE["auto_captions"]])
 
     def GetUniqueId(self):
         return self.data["id"]
@@ -179,11 +196,15 @@ class Timeline:
         return self.data["name"]
 
     def GetSetting(self, key):
-        return {"timelineFrameRate": 25, "timelineResolutionWidth": "1920", "timelineResolutionHeight": "1080"}.get(key)
+        defaults = {"timelineFrameRate": 25, "timelineResolutionWidth": "1920", "timelineResolutionHeight": "1080"}
+        return dict(defaults, **self.data.get("settings", {})).get(key)
 
     def SetSetting(self, key, value):
         log("SetSetting", self.data["name"], key, value)
-        return key != "timelineFrameRate"
+        if key == "timelineFrameRate":
+            return False
+        self.data.setdefault("settings", {})[key] = value
+        return True
 
     def GetStartFrame(self):
         return 90000
@@ -230,6 +251,15 @@ class Timeline:
         self.data["playhead"] = timecode
         return True
 
+    def ExportFrame(self, offset, options):
+        if STATE.get("resolve_before_21_1_2"):
+            raise AttributeError("ExportFrame")
+        log("ExportFrame", self.data["name"], offset, {k: v for k, v in options.items() if k != "filePath"})
+        if offset < 0 or 90000 + offset >= self.GetEndFrame():
+            return {"success": False, "error": "Frame offset is outside the timeline."}
+        open(options["filePath"], "wb").write(PNG)
+        return {"success": True, "error": "", "width": 4, "height": 4}
+
     def Export(self, path, kind, subtype):
         log("Export", self.data["name"], os.path.basename(path), kind, subtype)
         open(path, "w").write("exported")
@@ -273,6 +303,14 @@ class Timeline:
             return None
         return Item({"id": "title-1", "name": name, "start": 90100, "end": 90225, "title": True}, "video", 2, self.project.pool)
 
+    def CreateSubtitlesFromAudio(self, settings=None):
+        log("CreateSubtitlesFromAudio", self.data["name"], settings or {})
+        if "auto_captions" not in STATE:
+            return False
+        open(MADE, "w").write(self.data["id"])
+        STATE["captioning"] = True
+        return True
+
     def DetectSceneCuts(self):
         log("DetectSceneCuts", self.data["name"])
         self.data.setdefault("video", [[]])[0].append({"id": "cut", "start": 0, "end": 1})
@@ -280,7 +318,12 @@ class Timeline:
 
     def DuplicateTimeline(self, name):
         log("DuplicateTimeline", self.data["name"], name)
-        return self.project.add_timeline(dict(json.loads(json.dumps(self.data)), id=f"dup-{len(self.project.timelines)}", name=name))
+        copy = json.loads(json.dumps(self.data))
+        # The copy's clips get ids of their own, as in Resolve.
+        for track in copy.get("video", []) + copy.get("audio", []):
+            for item in track:
+                item["id"] = f"{item['id']}-copy"
+        return self.project.add_timeline(dict(copy, id=f"dup-{len(self.project.timelines)}", name=name))
 
 
 class MediaPool:
@@ -397,7 +440,13 @@ class Project:
     def GetTranscribeAudioStatus(self):
         return {"JobStatus": "Inactive"}
 
+    def GetCreateSubtitlesFromAudioStatus(self):
+        return {"JobStatus": "Analyzing", "CompletionPercentage": 0} if STATE.get("captioning") else {"JobStatus": "Inactive"}
+
     def GetDetectSceneCutsStatus(self):
+        return {"JobStatus": "Complete", "CompletionPercentage": 100}
+
+    def GetSmartReframeStatus(self):
         return {"JobStatus": "Complete", "CompletionPercentage": 100}
 
     def ExportCurrentFrameAsStill(self, path):
@@ -516,6 +565,12 @@ class Resolve:
     def OpenPage(self, page):
         log("OpenPage", page)
         return True
+
+    def __getattr__(self, name):
+        # The auto caption settings' keys and values, as their own names.
+        if name.startswith(("SUBTITLE_", "AUTO_CAPTION_")):
+            return name
+        raise AttributeError(name)
 
     EXPORT_OTIO = "otio"
     EXPORT_EDL = "edl"

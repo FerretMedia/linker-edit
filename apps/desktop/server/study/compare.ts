@@ -57,11 +57,14 @@ const MIN_CUT_WORDS = 6;
 
 const round = (value: number, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
 
-/** Words as they are compared: lower case, no punctuation. Words that are only punctuation are dropped. */
+/** A word as words are compared: lower case, no punctuation. Empty for a word that is only punctuation. */
+export const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, "");
+
+/** Words as they are compared. Words that are only punctuation are dropped. */
 export function tokens(transcript: Transcript): Token[] {
   return transcript.segments
     .flatMap((segment) => segment.words)
-    .map((word) => ({ word: word.text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, ""), start: word.start, end: word.end }))
+    .map((word) => ({ word: normalize(word.text), start: word.start, end: word.end }))
     .filter((token) => token.word);
 }
 

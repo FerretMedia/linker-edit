@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import { captionLimits, captionsAss, safeArea } from "./ass.ts";
-import { breakLines, clipSpeech, correctWords, groupCaptions, type Speech, type Word } from "./captions.ts";
+import { breakLines, clipSpeech, correctText, groupCaptions, subtitleCaptions, type Speech, type Word } from "./captions.ts";
 import { filterPath, frameRate, parseFonts, renderOverlay } from "./render.ts";
 import { CAPTION_STYLE_NAMES, captionStyle } from "./style.ts";
 
@@ -103,14 +103,64 @@ describe("words on the timeline", () => {
     expect(clipSpeech(clip, [{ text: "fast", start: 1, end: 1.5 }], 50, timeline).words).toEqual([{ text: "fast", start: 0.5, end: 0.75 }]);
   });
 
-  it("corrects misheard words, keeping case-free matches and punctuation", () => {
-    const words = said("Farret's video, farret. Café");
-    expect(correctWords(words, { "farret's": "Ferret's", farret: "Ferret", café: "Cafe" }).map((word) => word.text)).toEqual([
-      "Ferret's",
-      "video,",
-      "Ferret.",
-      "Cafe",
+  it("corrects misheard words, keeping case-free matches, punctuation and line breaks", () => {
+    expect(correctText("Farret's video, farret.\nCafé", { "farret's": "Ferret's", farret: "Ferret", café: "Cafe" })).toBe("Ferret's video, Ferret.\nCafe");
+  });
+});
+
+describe("captions from Resolve's subtitles", () => {
+  const limits = { words: 10, lines: 2, chars: 40 };
+  const heard: Word[] = [
+    { text: "Hello", start: 1, end: 1.4 },
+    { text: "farret.", start: 1.5, end: 2 },
+    { text: "So", start: 3, end: 3.2 },
+    { text: "gonna", start: 3.3, end: 3.8 },
+    { text: "cut", start: 3.9, end: 4.2 },
+    { text: "Dropped", start: 6, end: 6.5 },
+  ];
+  const timed = (captions: ReturnType<typeof subtitleCaptions>) =>
+    captions.map((caption) => ({ start: caption.start, end: caption.end, words: caption.lines.flat().map((word) => [word.text, word.start, word.end]) }));
+
+  it("shows the subtitles' words at the times they were said, cut at a cut, and leaves out speech with no subtitle", () => {
+    const subtitles = [
+      { start: 0.9, end: 2.5, text: "Hello farret." },
+      { start: 2.9, end: 4.5, text: "So gonna cut" },
+    ];
+    // A cut at 3.85 s, between "gonna" and "cut".
+    const speech: Speech[] = [
+      { words: heard.slice(0, 4), end: 3.85 },
+      { words: heard.slice(4), end: 9 },
+    ];
+    expect(timed(subtitleCaptions(subtitles, speech, limits))).toEqual([
+      { start: 1, end: 2.3, words: [["Hello", 1, 1.4], ["farret.", 1.5, 2]] },
+      { start: 3, end: 3.85, words: [["So", 3, 3.2], ["gonna", 3.3, 3.8]] },
+      { start: 3.9, end: 4.5, words: [["cut", 3.9, 4.2]] },
     ]);
+  });
+
+  it("prefers the user's edits: a changed word takes the time between its neighbours, and capitals and punctuation still match", () => {
+    const subtitles = [
+      { start: 0.9, end: 2.5, text: "HELLO, Ferret!" },
+      { start: 2.9, end: 4.5, text: "So going to cut" },
+    ];
+    expect(timed(subtitleCaptions(subtitles, [{ words: heard, end: 9 }], limits))).toEqual([
+      { start: 1, end: 2.5, words: [["HELLO,", 1, 1.4], ["Ferret!", 1.4, 2.5]] },
+      { start: 3, end: 4.5, words: [["So", 3, 3.2], ["going", 3.2, 3.55], ["to", 3.55, 3.9], ["cut", 3.9, 4.2]] },
+    ]);
+  });
+
+  it("spreads a rewritten subtitle's words over its own time", () => {
+    const captions = subtitleCaptions([{ start: 0.9, end: 2.5, text: "Something else entirely" }], [{ words: heard, end: 9 }], limits);
+    const words = timed(captions).flatMap((caption) => caption.words);
+    expect(words.map(([text]) => text)).toEqual(["Something", "else", "entirely"]);
+    expect(words.map(([, start]) => start)).toEqual([0.9, 0.9 + 1.6 / 3, 0.9 + 3.2 / 3]);
+    expect(captions.at(-1)!.end).toBe(2.5);
+  });
+
+  it("keeps to the style's limits inside a long subtitle", () => {
+    const words = said("one two three four five six", 0, 0.3, 0.05);
+    const captions = subtitleCaptions([{ start: 0, end: 3, text: "one two three four five six" }], [{ words, end: 9 }], { words: 4, lines: 1, chars: 40 });
+    expect(captions.map((caption) => caption.lines.map(lineText).join(" / "))).toEqual(["one two three four", "five six"]);
   });
 });
 
