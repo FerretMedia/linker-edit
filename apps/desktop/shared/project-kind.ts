@@ -1,7 +1,7 @@
 import type { ProjectKind } from "./protocol.ts";
 
 /** The panels beside a project's chat. */
-export type ProjectPanel = "preview" | "history" | "file";
+export type ProjectPanel = "preview" | "history" | "file" | "graphic";
 
 interface KindRules {
   /**
@@ -9,14 +9,20 @@ interface KindRules {
    * changed by its threads. A setup project only reads in Resolve, in a project it visits.
    */
   ownsResolveProject: boolean;
+  /**
+   * The program its agent works in, whose tools it gets. Resolve does one thing at a time, so a turn in it takes it
+   * app-wide; GIMP's calls queue, so a turn in it runs beside the others.
+   */
+  worksIn: "resolve" | "gimp";
   /** The panels beside its chat. Without "file" it has no PROJECT.md. */
   panels: readonly ProjectPanel[];
 }
 
 /** What differs per kind of project. A new kind is a row here. */
 export const PROJECT_KINDS: Record<ProjectKind, KindRules> = {
-  video: { ownsResolveProject: true, panels: ["preview", "history", "file"] },
-  setup: { ownsResolveProject: false, panels: [] },
+  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"] },
+  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [] },
+  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic"] },
 };
 
 /**

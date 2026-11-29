@@ -9,7 +9,7 @@ describe("applyServerMessage", () => {
     const state = applyServerMessage(null, { type: "snapshot", state: { projects: [project({ setup: true }), project({})] } as unknown as AppState });
     expect(state!.projects.map((entry) => entry.kind)).toEqual(["setup", "video"]);
 
-    applyServerMessage(state, { type: "meta_patch", meta: { projects: [project({ kind: "graphic", setup: false })] } });
+    applyServerMessage(state, { type: "meta_patch", meta: { projects: [project({ kind: "poster", setup: false })] } });
     expect(state!.projects.map((entry) => entry.kind)).toEqual(["video"]);
   });
 });

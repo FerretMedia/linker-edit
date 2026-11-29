@@ -90,6 +90,12 @@ export const STATE_DIR = ".linker-edit";
 // Bump when a file changes shape; a file with another version is ignored rather than misread.
 const VERSION = 1;
 
+/**
+ * linker-edit.json's version per kind. A graphic project's is 2, which a Linker-Edit from before graphics ignores, so it
+ * never takes the folder for a Resolve project's.
+ */
+const PROJECT_FILE_VERSION: Record<ProjectKind, number> = { video: VERSION, setup: VERSION, graphic: 2 };
+
 interface ProjectFile {
   version: number;
   name: string | null;
@@ -232,7 +238,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     let local: LocalLink = {};
     try {
       file = readJson<ProjectFile>(path.join(dir, PROJECT_FILE));
-      if (file && file.version !== VERSION) file = null;
+      if (file && file.version !== PROJECT_FILE_VERSION[parseProjectKind(file)]) file = null;
       local = readJson<LocalLink>(path.join(stateDir(dir), "local.json")) ?? {};
     } catch (error) {
       onError(error);
@@ -307,7 +313,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     try {
       prepare(project.dir);
       const file: ProjectFile = {
-        version: VERSION,
+        version: PROJECT_FILE_VERSION[project.kind],
         name: project.name,
         kind: project.kind,
         resolve: project.link,

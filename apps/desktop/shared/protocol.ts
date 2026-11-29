@@ -83,11 +83,11 @@ export interface ThreadSummary extends ThreadSidebarState {
 }
 
 /**
- * What a project is: a video, edited in its Resolve project, or a brand's, sub-brand's or series' setup threads, where
- * the agent studies example videos and finished projects and writes the brief. A setup project has no Resolve project
- * and never gets one. What differs per kind is in shared/project-kind.ts.
+ * What a project is: a video, edited in its Resolve project; a brand's, sub-brand's or series' setup threads, where
+ * the agent studies example videos and finished projects and writes the brief; or a graphic, such as a thumbnail,
+ * made in GIMP. Only a video has a Resolve project. What differs per kind is in shared/project-kind.ts.
  */
-export type ProjectKind = "video" | "setup";
+export type ProjectKind = "video" | "setup" | "graphic";
 
 export interface ProjectSummary extends ProjectSidebarState {
   id: string;
