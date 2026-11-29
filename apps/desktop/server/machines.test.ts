@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Computer, LinkedComputer } from "../shared/protocol.ts";
 import { createMachines, machineLocation } from "./machines.ts";
@@ -94,6 +94,9 @@ describe("passing requests on", () => {
       if (!allowed(req.headers)) res.writeHead(401).end();
       else if (req.url === "/go") res.writeHead(302, { location: "/there" }).end();
       else if (req.url === "/api/echo") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ body }));
+      // Still measuring a big project: nothing is sent until it's done.
+      else if (req.url === "/api/storage") return;
+      else if (req.url === "/api/storage?halfway") res.writeHead(200, { "content-type": "application/json" }).write('{"computerId":');
       else res.writeHead(206, { "content-range": "bytes 0-1/10", "set-cookie": "linker_edit_session=x; Path=/" }).end("01");
     });
   });
@@ -220,6 +223,15 @@ describe("passing requests on", () => {
     expect(seen.at(-1)!).toMatchObject({ method: "GET", url: "/api/echo", headers: { authorization: `Bearer ${valid}` } });
     await expect(machines.ask("away", "/api/echo")).rejects.toThrow("Couldn't reach Away");
     await expect(machines.ask("nope", "/api/echo")).rejects.toThrow("isn't one of yours");
+    // A minute after asking, whether or not the answer has begun.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    for (const rest of ["/api/storage", "/api/storage?halfway"]) {
+      const asked = machines.ask("tailscale-localhost", rest);
+      await once(other, "request");
+      vi.advanceTimersByTime(60_000);
+      await expect(asked).rejects.toThrow("Den took too long to answer.");
+    }
   });
 
   it("joins the window's socket to the other computer's, with a new session when it needs one", async () => {
