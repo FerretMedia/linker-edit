@@ -48,7 +48,10 @@ node server/index.ts
 ```
 
 Open `http://127.0.0.1:4380`. With `LINKER_EDIT_REPLAY`, a sent message plays a
-recorded Claude turn: free, and it never reaches Resolve. Rebuild after each
+recorded Claude turn: free, and it never reaches Resolve. Settings → Agents
+asks this computer's Claude Code and Codex who is signed in; to show another
+state, set `LINKER_EDIT_FAKE_AGENTS` to a JSON file of answers, read again with
+each **Check again**, as `playwright.config.ts` writes one. Rebuild after each
 change to `src/`; restart the server after a change to `server/`.
 
 To work with real Resolve data or a real agent, ask the developer first and use

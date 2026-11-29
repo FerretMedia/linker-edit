@@ -46,7 +46,7 @@ Priorities come from real use. If something here matters to you, or is missing, 
 ## Requirements
 
 - **DaVinci Resolve Studio 21.1.2 or newer**, which comes with its own MCP server (`ResolveMCP`). Linker-Edit finds it in Resolve's install folder. Set Preferences → System → General → *External scripting using* to **Local**, and restart Resolve after changing it. The free edition has no MCP server.
-- **Claude Code** (`claude`, logged in) and/or **Codex** (`codex`, logged in). Linker-Edit uses your sign-in, but not your own setup for coding: chats leave out your skills, your global `CLAUDE.md`, connectors such as Gmail, and for Claude your MCP servers. Codex is told to ignore your global `AGENTS.md`, and still loads the MCP servers in its `config.toml`.
+- **Claude Code** (`claude`, logged in) and/or **Codex** (`codex`, logged in). **Settings → Agents** shows whether each is signed in. Linker-Edit uses your sign-in, but not your own setup for coding: chats leave out your skills, your global `CLAUDE.md`, connectors such as Gmail, and for Claude your MCP servers. Codex is told to ignore your global `AGENTS.md`, and still loads the MCP servers in its `config.toml`.
 - **[Git](https://git-scm.com)**, for the edit history.
 - **[GIMP](https://www.gimp.org/downloads/) 3.2 or newer**, only for graphic projects.
 
@@ -83,7 +83,7 @@ Linker-Edit opens in its own window. Closing the window stops it; `npx linker-ed
 
 ## Configuration
 
-**Settings** (the gear at the bottom of the sidebar, or Ctrl+, / ⌘,) has what you change day to day: approvals, the agent new threads start with, the theme, how the sidebar groups and settles threads, Resolve on this computer, the speech engine, remote access, your Linker and Google Drive accounts, and updates. It also shows where Linker-Edit keeps its files. **Computers and storage** lists every one of your computers with a bar per disk and the space each project takes there, largest first. A computer that's offline shows what it measured last, greyed, with when. Each computer has its own settings: with more than one, choose the computer at the top of the settings list. It starts on the computer of the thread you have open.
+**Settings** (the gear at the bottom of the sidebar, or Ctrl+, / ⌘,) has what you change day to day: your agents, approvals, the agent new threads start with, the theme, how the sidebar groups and settles threads, Resolve on this computer, the speech engine, remote access, your Linker and Google Drive accounts, and updates. It also shows where Linker-Edit keeps its files. **Agents** lists Claude and Codex with the version of each and who it's signed in as, checked when Linker-Edit starts, every 10 minutes and with **Check again**. One that's signed out shows the command to run in a terminal (`claude auth login` or `codex login`); until you do, its threads can't send. Turn an agent off and it can't be picked, and threads already on it can't send until you switch them or turn it back on; one agent always stays on. **Computers and storage** lists every one of your computers with a bar per disk and the space each project takes there, largest first. A computer that's offline shows what it measured last, greyed, with when. Each computer has its own settings: with more than one, choose the computer at the top of the settings list. It starts on the computer of the thread you have open.
 
 The defaults work for a standard install. To change where things go, create `~/LinkerEdit/linker-edit.config.json` (see `linker-edit.config.example.json`):
 
