@@ -36,6 +36,10 @@ describe("graphic history", () => {
 
     write("graphics/Thumbnail.xcf", xcf("red title"));
     write("renders/Thumbnail.png", "red png");
+    // Hashed in while the turn still runs, so its save has less to do.
+    await history.hashAhead!("Thumbnail");
+    await history.hashAhead!("Banner");
+    expect(git("cat-file", "-t", git("hash-object", "graphics/Thumbnail.xcf").toString().trim()).toString()).toBe("blob\n");
     const second = await history.record(turn("Make the title red", ['set_text {"name":"Thumbnail","layer":"title","color":"#ff0000"}']));
     expect(second).toMatchObject({ changes: ['"Thumbnail": changed'] });
     // A turn that changed nothing saves nothing.

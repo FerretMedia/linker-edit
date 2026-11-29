@@ -1,6 +1,8 @@
 // A graphic project's edit history: graphics/ and renders/ as they were after each turn that changed them, in the Git
 // repository of the project's folder, as a video project's history keeps its timelines (history.ts).
 import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { PROGRAM_NAME } from "../../shared/project-kind.ts";
 import { PROJECT_FILE } from "../projects/store.ts";
 import { commitMessage, git, gitOk, historyContext, projectRepo, readLog, subjectOf, type AgentTurn, type History, type Saved } from "./history.ts";
@@ -13,6 +15,9 @@ const filesOf = (name: string) => [`graphics/${name}.xcf`, `renders/${name}.png`
 
 const isCommit = (commit: string) => /^[0-9a-f]{4,64}$/i.test(commit);
 
+/** GIMP files and PNGs hardly compress, and zlib took over a third of a 20 MB graphic's save. */
+const UNZIPPED = ["-c", "core.looseCompression=0"];
+
 /** The graphics whose files are among paths, by name. */
 export function graphicsIn(paths: string[]): string[] {
   const names = new Set<string>();
@@ -23,15 +28,13 @@ export function graphicsIn(paths: string[]): string[] {
   return [...names].filter((name) => !(name.endsWith("-small") && names.has(name.slice(0, -"-small".length))));
 }
 
-/** Each graphic's line in a save, from `git diff --name-status`: new, changed, rendered again or removed. */
-function describe(status: string): string[] {
-  const rows = status
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => line.split("\t") as [string, string]);
-  return graphicsIn(rows.map(([, file]) => file)).map((name) => {
-    const code = rows.find(([, file]) => file === `graphics/${name}.xcf`)?.[0];
-    return `"${name}": ${code === undefined ? "rendered again" : code === "A" ? "new graphic" : code === "D" ? "removed" : "changed"}`;
+type Change = "new" | "changed" | "removed";
+
+/** Each graphic's line in a save, from its files' changes: new, changed, rendered again or removed. */
+function describe(files: Map<string, Change>): string[] {
+  return graphicsIn([...files.keys()]).map((name) => {
+    const xcf = files.get(`graphics/${name}.xcf`);
+    return `"${name}": ${xcf === undefined ? "rendered again" : xcf === "new" ? "new graphic" : xcf}`;
   });
 }
 
@@ -50,18 +53,16 @@ export function renderAt(dir: string, commit: string, name: string): Promise<Buf
 export function createGraphicHistory(dir: string): History {
   const repo = projectRepo(dir);
 
-  /** The files of graphics/ and renders/ that differ from the history: changed and deleted ones, and with others, new ones. */
-  async function changedFiles(others: boolean): Promise<string[]> {
-    const args = ["ls-files", "-z", "--modified", "--deleted", ...(others ? ["--others", "--exclude-standard"] : []), "--", ...FOLDERS];
-    return [...new Set((await gitOk(dir, ["-c", "core.quotePath=false", ...args])).split("\0").filter(Boolean))];
-  }
-
-  /** Commits the files given as they are staged; null when none of them changed. */
-  async function commitStaged(files: string[], message: (changes: string[]) => string, turn?: AgentTurn): Promise<Saved | null> {
-    const status = await gitOk(dir, ["-c", "core.quotePath=false", "--literal-pathspecs", "diff", "--cached", "--name-status", "--no-renames", "--", ...files]);
-    if (!status.trim()) return null;
-    const changes = describe(status);
-    return { commit: await repo.commit(files, message(changes), turn?.provider), changes };
+  /** The files of graphics/ and renders/ that differ from the history: changed and removed ones, and with others, new ones. */
+  async function changedFiles(others: boolean): Promise<Map<string, Change>> {
+    const args = ["ls-files", "-z", "-t", "--modified", "--deleted", ...(others ? ["--others", "--exclude-standard"] : []), "--", ...FOLDERS];
+    const files = new Map<string, Change>();
+    // "C <path>" changed, "R <path>" removed (listed as changed too), "? <path>" new.
+    for (const line of (await gitOk(dir, ["-c", "core.quotePath=false", ...args])).split("\0").filter(Boolean)) {
+      const file = line.slice(2);
+      if (files.get(file) !== "removed") files.set(file, line[0] === "?" ? "new" : line[0] === "R" ? "removed" : "changed");
+    }
+    return files;
   }
 
   /**
@@ -71,9 +72,12 @@ export function createGraphicHistory(dir: string): History {
   async function save(turn?: AgentTurn): Promise<Saved | null> {
     await repo.prepare();
     const files = await changedFiles(!!turn);
-    if (files.length === 0) return null;
-    await gitOk(dir, ["--literal-pathspecs", "add", "--all", "--", ...files]);
-    return commitStaged(files, (changes) => commitMessage(changes, turn, PROGRAM_NAME.gimp), turn);
+    if (files.size === 0) return null;
+    // The commit reads the changed files itself, which leaves only new ones to add.
+    const added = [...files].flatMap(([file, change]) => (change === "new" ? [file] : []));
+    if (added.length) await gitOk(dir, [...UNZIPPED, "--literal-pathspecs", "add", "--", ...added]);
+    const changes = describe(files);
+    return { commit: await repo.commit([...files.keys()], commitMessage(changes, turn, PROGRAM_NAME.gimp), turn?.provider, UNZIPPED), changes };
   }
 
   async function restore(commit: string): Promise<{ commit: string; graphics: string[] } | null> {
@@ -93,9 +97,9 @@ export function createGraphicHistory(dir: string): History {
       .filter(Boolean);
     if (files.length === 0) return null;
     await gitOk(dir, ["--literal-pathspecs", "restore", `--source=${commit}`, "--staged", "--worktree", "--", ...files]);
+    if ((await git(dir, ["--literal-pathspecs", "diff", "--cached", "--quiet", "--", ...files])).code === 0) return null;
     const lines = graphics.map((name) => `- "${name}": restored from ${commit}`).join("\n");
-    const saved = await commitStaged(files, () => `${subjectOf(`Restored ${commit}: ${subject}`)}\n\nChanges:\n${lines}\n`);
-    return saved && { commit: saved.commit, graphics };
+    return { commit: await repo.commit(files, `${subjectOf(`Restored ${commit}: ${subject}`)}\n\nChanges:\n${lines}\n`), graphics };
   }
 
   async function log(limit = 50) {
@@ -106,6 +110,13 @@ export function createGraphicHistory(dir: string): History {
   return {
     record: (turn) => repo.serial(() => save(turn)),
     restore: (commit) => repo.serial(() => restore(commit)),
+    // Writes objects only, never the index, so it needn't wait for the saves.
+    async hashAhead(graphic) {
+      const files = filesOf(graphic).filter((file) => fs.existsSync(path.join(dir, file)));
+      if (files.length === 0) return;
+      await repo.prepare();
+      await gitOk(dir, [...UNZIPPED, "hash-object", "-w", "--", ...files]);
+    },
     recentContext: () => repo.serial(async () => historyContext(await log(5))),
     log: (limit) => repo.serial(() => log(limit)),
     commitProjectFile: (message) => repo.serial(() => repo.commitFile(PROJECT_FILE, message)),

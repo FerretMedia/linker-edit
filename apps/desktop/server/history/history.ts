@@ -50,6 +50,12 @@ export interface History {
    * the graphics. Null when they are as in it already. A video's has none: its agent rebuilds timelines (restore_timeline).
    */
   restore?(commit: string): Promise<{ commit: string; graphics: string[] } | null>;
+  /**
+   * A graphic project's history hashes a graphic's files into the repository when a turn changes them, so the save at
+   * the turn's end has less to do: the first read of a big file just saved, which Windows scans for viruses, took
+   * half of a 20 MB graphic's save.
+   */
+  hashAhead?(graphic: string): Promise<void>;
   /** The last few saves, for an agent starting a new chat. Empty when there is no history yet. */
   recentContext(): Promise<string>;
   /** The newest saves, for the history panel. */
@@ -241,11 +247,14 @@ export function projectRepo(dir: string) {
     return identity;
   }
 
-  /** Commits the paths given as they are, as the agent when given one; its short hash. */
-  async function commit(paths: string[], message: string, provider?: Provider): Promise<string> {
+  /**
+   * Commits the paths given as they are, tracked ones straight from the folder, as the agent when given one; its short
+   * hash. config is Git settings for this commit only.
+   */
+  async function commit(paths: string[], message: string, provider?: Provider, config: string[] = []): Promise<string> {
     const fallbackIdentity = await prepare();
     const author = provider ? [`--author=${AGENT_NAMES[provider]} <${provider}@linker-edit.local>`] : [];
-    await gitOk(dir, [...fallbackIdentity, "--literal-pathspecs", "commit", "-q", "--no-verify", ...author, "-F", "-", "--", ...paths], message);
+    await gitOk(dir, [...fallbackIdentity, ...config, "--literal-pathspecs", "commit", "-q", "--no-verify", ...author, "-F", "-", "--", ...paths], message);
     return (await gitOk(dir, ["rev-parse", "--short", "HEAD"])).trim();
   }
 

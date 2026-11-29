@@ -1596,8 +1596,10 @@ export function createApp(options: AppOptions) {
     }
     const result = await options.gimp.run(tool, input, project.saved.dir);
     if (!result.isError && !definition.annotations.readOnlyHint) {
-      const opened = typeof input.name === "string" ? inGimp.get(gimpKey(project.saved.id, input.name.replace(/\.xcf$/i, "").trim())) : undefined;
+      const name = typeof input.name === "string" ? input.name.replace(/\.xcf$/i, "").trim() : null;
+      const opened = name === null ? undefined : inGimp.get(gimpKey(project.saved.id, name));
       if (opened && tool !== "render" && tool !== "export") opened.outdated = true;
+      if (name !== null) project.history?.hashAhead?.(name).catch((error: unknown) => console.error(`Couldn't hash ${name} into the edit history`, error));
       publishGraphic(project.saved.id);
     }
     return result;
