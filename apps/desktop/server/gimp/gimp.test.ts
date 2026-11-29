@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { GIMP_DOWNLOAD_URL, type FoundGimp } from "./find.ts";
 import { createGimp } from "./gimp.ts";
 import { fakeBridge, requests } from "./testing.ts";
@@ -27,5 +27,19 @@ describe("GIMP for graphic projects", () => {
     expect(made.isError, made.text).toBe(false);
     expect(gimp.status()).toEqual(installed);
     expect(requests(log).map((request) => request.op)).toEqual(["graphic_new"]);
+  });
+
+  it("opens a graphic in the user's own GIMP, which isn't this server's child, so stopping the server leaves it open", async () => {
+    // Node stands in for GIMP, and the "graphic" it opens is a script that says how it was started.
+    const opened = path.join(dir, "opened.json");
+    const graphic = path.join(dir, "graphic.cjs");
+    fs.writeFileSync(graphic, `require("node:fs").writeFileSync(${JSON.stringify(opened)}, JSON.stringify({ argv: process.argv.slice(1), ppid: process.ppid }));`);
+    const gimp = createGimp({ find: async () => ({ state: "found", console: "gimp-console-3.exe", app: process.execPath, version: "3.2.8" }) });
+    await gimp.check();
+    gimp.open(graphic);
+    await vi.waitFor(() => expect(fs.existsSync(opened)).toBe(true), { timeout: 10_000 });
+    const started = JSON.parse(fs.readFileSync(opened, "utf8")) as { argv: string[]; ppid: number };
+    expect(started.argv).toEqual([graphic]);
+    expect(started.ppid).not.toBe(process.pid);
   });
 });

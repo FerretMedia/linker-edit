@@ -53,7 +53,10 @@ export function createGimp({ find = findGimp, command = (gimp) => gimpBridgeComm
     },
     open(file) {
       if (status.state !== "found") throw new Error(`GIMP isn't installed on this computer. Get it at ${GIMP_DOWNLOAD_URL}`);
-      const child = spawn(status.app, [file], { detached: true, stdio: "ignore" });
+      // Started by a process that ends at once, so the user's GIMP isn't this server's child: the desktop app stops its
+      // server by ending its process tree, which would close GIMP with the user's unsaved work.
+      const start = `require("node:child_process").spawn(${JSON.stringify(status.app)}, [${JSON.stringify(file)}], { detached: true, stdio: "ignore" }).unref();`;
+      const child = spawn(process.execPath, ["-e", start], { detached: true, stdio: "ignore", windowsHide: true });
       child.on("error", (error) => console.error(`Couldn't open ${file} in GIMP: ${error.message}`));
       child.unref();
     },
