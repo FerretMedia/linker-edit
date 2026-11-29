@@ -694,7 +694,7 @@ export type ServerMessage =
   | { type: "history"; projectId: string; entries: HistoryEntry[] }
   /** A project's PROJECT.md: on request, after a save, and after each turn in the project. file is its path. */
   | { type: "project_file"; projectId: string; file: string; text: string }
-  /** A graphic project's newest graphic: on request, and to every client after each change the agent makes to one. */
+  /** A graphic project's newest graphic: on request, and to the clients looking at the project after each change to one. */
   | { type: "graphic"; projectId: string; graphic: GraphicView | null }
   | { type: "library"; library: ResolveLibrary | { error: string } }
   | { type: "folders"; requestId: number; listing: FolderListing | { error: string } }

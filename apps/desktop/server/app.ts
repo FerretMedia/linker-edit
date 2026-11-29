@@ -846,12 +846,16 @@ export function createApp(options: AppOptions) {
     };
   }
 
-  /** A graphic project's newest graphic, for its panel. */
+  /**
+   * A graphic project's newest graphic, for its panel: to the client that asked, or to every client looking at the
+   * project. Graphic turns run side by side, and a page keeps only the graphic of the project it shows.
+   */
   function publishGraphic(projectId: string, client?: Client) {
     const project = projects.get(projectId);
     if (!project || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic")) return;
     const message: ServerMessage = { type: "graphic", projectId, graphic: graphicView(project) };
-    for (const target of client ? [client] : clients.keys()) send(target, message);
+    const viewers = [...clients].filter(([, view]) => threads.get(view.threadId ?? "")?.projectId === projectId).map(([viewer]) => viewer);
+    for (const target of client ? [client] : viewers) send(target, message);
   }
 
   function openInGimp(client: Client, projectId: string, name: unknown) {

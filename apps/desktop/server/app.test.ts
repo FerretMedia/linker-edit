@@ -1730,6 +1730,27 @@ describe("graphic projects", () => {
     expect(client.graphics.at(-1)).toMatchObject({ outdatedInGimp: false });
   });
 
+  it("sends a graphic's renders only to the pages looking at its project, as graphic turns run side by side", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-viewers-"));
+    for (const name of ["A", "B"]) {
+      fs.mkdirSync(path.join(home, name, "graphics"), { recursive: true });
+      fs.writeFileSync(path.join(home, name, "graphics", "Thumb.xcf"), "");
+    }
+    const store = memoryProjectStore([{ project: { ...graphic, id: "a", dir: path.join(home, "A") } }, { project: { ...graphic, id: "b", dir: path.join(home, "B") } }]);
+    const onB = testClient();
+    const harness = setupWith({ store, gimp: fakeGimp().gimp }, async () => {
+      await harness.app.graphicTool("render", { name: "Thumb" }, onB.state.threadId);
+    });
+    const { app, client } = harness;
+    expect(client.state.projectId).toBe("a");
+    app.connect(onB);
+    app.handleMessage(onB, { type: "new_thread", projectId: "b" });
+    app.handleMessage(onB, { type: "send", text: "render it" });
+    await onB.until((state) => state.items.length > 0 && !state.busy);
+    expect(onB.graphics).toMatchObject([{ name: "Thumb", render: { url: expect.stringMatching(/^\/graphic\/b\/Thumb\.png/) } }]);
+    expect(client.graphics).toEqual([]);
+  });
+
   it("makes a blank graphic at a preset size in GIMP, and says where to get GIMP when it isn't installed", async () => {
     const missing = fakeGimp(false);
     const without = setupWith({ gimp: missing.gimp });
