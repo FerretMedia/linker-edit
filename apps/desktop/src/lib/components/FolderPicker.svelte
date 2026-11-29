@@ -71,8 +71,8 @@
   let highlight = $state(-1);
   const host = useHost();
   let desktopPicks = $state(false);
-  // The system's dialog shows this computer's folders, so only for a machine that's this computer.
-  // The system's dialog only picks folders.
+  // The system's dialog shows this computer's folders, and only folders: only for a machine that's this computer, and
+  // not for a file.
   const canPick = $derived(desktopPicks && (native ?? host().local) && !accept);
   const choosable = (name: string) => !!accept && name.toLowerCase().endsWith(accept.toLowerCase());
 
