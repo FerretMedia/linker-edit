@@ -13,6 +13,7 @@
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
   import { COLLECTION_LABEL, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { rolesOf } from "#lib/roles.ts";
   import CollectionEditor from "./CollectionEditor.svelte";
   import CollectionIcon from "./CollectionIcon.svelte";
   import LinkerAccountRow from "./LinkerAccount.svelte";
@@ -387,7 +388,7 @@
               childCount={app.collections.filter((collection) => collection.parentId === selected.id).length}
               sharedSkills={[...(app.skills ?? []), ...(app.ownSkills ?? [])]}
               onUpdate={(changes) => send({ type: "update_collection", id: selected.id, ...changes })}
-              onSetup={() => send({ type: "setup_collection", id: selected.id })}
+              onSetup={rolesOf(app).includes("video") ? () => send({ type: "setup_collection", id: selected.id }) : null}
               onRemoveLesson={(lessonId) => send({ type: "remove_lesson", id: selected.id, lessonId })}
               onRemoveExample={(name) => send({ type: "remove_example", id: selected.id, name })}
               onImportSkills={(from) =>
