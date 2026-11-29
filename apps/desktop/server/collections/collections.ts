@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { agentRules, AUTONOMOUS_RULES, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
 import { listSkills, removeSkill, savedSkills, saveSkill, skillsSection, type SkillRoot } from "../skills/skills.ts";
+import type { TemplateRoot } from "../templates/templates.ts";
 import { exampleName, RULES_FILE, skillBody, type CollectionStore, type SavedCollection } from "./store.ts";
 
 /** What the brands, sub-brands and series need from the app around them. */
@@ -22,6 +23,8 @@ export interface CollectionsHost {
   store: CollectionStore;
   /** Skills every project gets, most general first. */
   skills: SkillRoot[];
+  /** Your own templates' folder, under every brand's; none in tests that leave it out. */
+  templates?: string;
   projects(): SavedProject[];
   /** The Linker orgs of the person signed in, as Linker last listed them; null when nobody is signed in. */
   orgs(): LinkerOrg[] | null;
@@ -50,8 +53,9 @@ const MAX_EDITS = 30;
 
 export const ICON_COLORS: readonly IconColor[] = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"];
 
-/** A collection's own skills, next to its SKILL.md. */
+/** A collection's own skills and templates, next to its SKILL.md. */
 const SKILLS_DIR = "skills";
+const TEMPLATES_DIR = "templates";
 const KINDS = Object.keys(PARENT_KINDS) as CollectionKind[];
 const MAX_NAME = 80;
 // SKILL.md is for a style guide, not a book; this keeps a paste accident out of every prompt.
@@ -148,6 +152,22 @@ export function createCollections(host: CollectionsHost) {
   function skillsDir(id: string): string | null {
     const file = store.rulesFile(id);
     return file && path.join(path.dirname(file), SKILLS_DIR);
+  }
+
+  const OWN_TEMPLATES = "Your own";
+
+  /** One folder of templates: Your own for null, else the collection's; null when there is none. */
+  function templateRoot(collectionId: string | null): TemplateRoot | null {
+    if (collectionId === null) return host.templates ? { collectionId: null, label: OWN_TEMPLATES, dir: host.templates } : null;
+    const collection = collections.get(collectionId);
+    const file = collection && store.rulesFile(collection.id);
+    return file ? { collectionId, label: label(collection), dir: path.join(path.dirname(file), TEMPLATES_DIR) } : null;
+  }
+
+  /** The templates folders a graphic in this collection (null: in none) starts from: Your own, then its brand, sub-brand and series. */
+  function templateRoots(collectionId: string | null): TemplateRoot[] {
+    const chain = collectionId === null ? [] : lineage(collections, collections.get(collectionId));
+    return [null, ...chain.map((part) => part.id)].flatMap((id) => templateRoot(id) ?? []);
   }
 
   const skillRootsOf = (chain: SavedCollection[]): SkillRoot[] =>
@@ -416,6 +436,10 @@ export function createCollections(host: CollectionsHost) {
     },
 
     skillRoots,
+
+    templateRoot,
+
+    templateRoots,
 
     autonomous,
 
