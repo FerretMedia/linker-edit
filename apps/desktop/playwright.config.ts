@@ -37,10 +37,17 @@ if (!process.env.TEST_WORKER_INDEX) {
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ resolveHere: false }));
   // All agents signed in, without asking this computer's CLIs: CI has none signed in.
   const signedIn = (version: string, plan: string) => ({ state: "ready", version, account: { email: "editor@example.com", plan } });
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
   fs.writeFileSync(
     path.join(dir, "agents.json"),
     JSON.stringify({
-      claude: signedIn("2.1.316", "Claude Max"),
+      claude: {
+        ...signedIn("2.1.316", "Claude Max"),
+        models: [
+          { id: "claude-opus-5-5", name: "Opus 5.5", efforts, isDefault: true },
+          { id: "claude-fable-5-2", name: "Fable 5.2", efforts },
+        ],
+      },
       codex: signedIn("0.166.0", "ChatGPT Plus"),
       antigravity: { state: "ready", version: "1.5.20", account: null },
     }),

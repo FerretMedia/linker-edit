@@ -1,27 +1,39 @@
 <script lang="ts">
+  import Brain from "@lucide/svelte/icons/brain";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { isAgentInstalling, type AgentStatus, type Provider } from "#shared/protocol.ts";
+  import { isAgentInstalling, type AgentModel, type AgentStatus, type ModelSelection, type Provider } from "#shared/protocol.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
+  import { effortOptions, effortShown, keptEffort, listedModel } from "#lib/models.ts";
   import { agentStatusLine } from "#lib/settings.ts";
   import ProviderIcon from "./ProviderIcon.svelte";
 
+  // Like T3 Code's composer: the agent and model in one menu, grouped by agent, and the model's effort in another.
   let {
     provider,
+    model,
+    effort,
     agents,
     onSelect,
   }: {
     provider: Provider;
-    /** Missing from older servers. */
+    /** The thread's; null or missing is the agent's default. */
+    model?: string | null;
+    effort?: string | null;
+    /** Missing from older servers, which list no models either: then only agents are offered. */
     agents?: AgentStatus[];
-    onSelect: (provider: Provider) => void;
+    onSelect: (selection: ModelSelection) => void;
   } = $props();
-  let open = $state(false);
+  let open = $state<"model" | "effort" | null>(null);
   let root: HTMLDivElement;
 
   const DEFAULT_PROVIDERS: readonly Provider[] = ["claude", "codex"];
 
-  const choices = $derived(
+  const listed = $derived(listedModel(agents?.find((agent) => agent.provider === provider), model));
+  const efforts = $derived(listed ? effortOptions(listed) : []);
+  const effortText = $derived(effortShown(listed, effort));
+
+  const groups = $derived(
     (agents ? agents.map((agent) => agent.provider) : DEFAULT_PROVIDERS).map((value) => {
       const agent = agents?.find((each) => each.provider === value);
       const installing = isAgentInstalling(agent?.install);
@@ -36,57 +48,127 @@
             : agent?.state === "not_installed"
               ? `${PROVIDER_LABEL[value]} isn't installed`
               : undefined;
-      return { value, unavailable, reason, tooltip };
+      const models = unavailable ? [] : (agent?.models ?? []);
+      // The thread's own model still shows when the CLI no longer lists it.
+      const unlisted = value === provider && model && models.length && !models.some((each) => each.id === model) ? [{ id: model, name: model, efforts: [] }] : [];
+      return { value, agent, unavailable, reason, tooltip, models: [...models, ...unlisted] };
     }),
   );
 
-  function closeOnOutside(event: PointerEvent) {
-    if (open && !root.contains(event.target as Node)) open = false;
+  const isCurrent = (value: Provider, each: AgentModel) => value === provider && each.id === (model ?? listed?.id);
+
+  function pickModel(agent: AgentStatus, picked: AgentModel) {
+    open = null;
+    if (isCurrent(agent.provider, picked)) return;
+    // Another agent's model starts at that agent's effort for new threads; the same agent's keeps its own.
+    const from = agent.provider === provider ? effort : agent.newThreads?.effort;
+    onSelect({ provider: agent.provider, model: picked.id, effort: keptEffort(picked, from) });
   }
+
+  function closeOnOutside(event: PointerEvent) {
+    if (open && !root.contains(event.target as Node)) open = null;
+  }
+
+  const trigger = "flex h-7 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+  const menu = "absolute bottom-full left-0 z-50 mb-1.5 rounded-lg border bg-card p-1 shadow-lg shadow-black/10";
+  const item = "flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm transition-colors enabled:hover:bg-accent";
 </script>
 
-<svelte:window onpointerdown={closeOnOutside} onkeydown={(event) => event.key === "Escape" && (open = false)} />
+<svelte:window onpointerdown={closeOnOutside} onkeydown={(event) => event.key === "Escape" && (open = null)} />
 
-<div class="relative" bind:this={root}>
-  <button
-    type="button"
-    class="flex h-7 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-    aria-haspopup="menu"
-    aria-expanded={open}
-    onclick={() => (open = !open)}
-  >
-    <ProviderIcon {provider} class="size-3.5" />
-    {PROVIDER_LABEL[provider]}
-    <ChevronDown class="size-3 opacity-70" />
-  </button>
-  {#if open}
-    <div
-      class="absolute bottom-full left-0 z-50 mb-1.5 w-56 rounded-lg border bg-card p-1 shadow-lg shadow-black/10"
-      role="menu"
+<div class="flex items-center gap-0.5" bind:this={root}>
+  <div class="relative">
+    <button
+      type="button"
+      class={trigger}
+      aria-haspopup="menu"
+      aria-expanded={open === "model"}
+      title="Agent and model"
+      onclick={() => (open = open === "model" ? null : "model")}
     >
-      {#each choices as { value, unavailable, reason, tooltip } (value)}
-        <button
-          type="button"
-          role="menuitemradio"
-          aria-checked={provider === value}
-          disabled={unavailable}
-          title={tooltip}
-          class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm transition-colors enabled:hover:bg-accent {reason ? 'text-muted-foreground' : ''} {unavailable ? 'opacity-60' : ''}"
-          onclick={() => {
-            open = false;
-            if (value !== provider) onSelect(value);
-          }}
-        >
-          <ProviderIcon provider={value} class="size-3.5" />
-          <span class="flex-1 text-left">{PROVIDER_LABEL[value]}</span>
-          {#if reason}
-            <span class="text-2xs">{reason}</span>
+      <ProviderIcon {provider} class="size-3.5 shrink-0" />
+      <span class="max-w-40 truncate">{listed?.name ?? model ?? PROVIDER_LABEL[provider]}</span>
+      <ChevronDown class="size-3 shrink-0 opacity-70" />
+    </button>
+    {#if open === "model"}
+      <div class="{menu} max-h-[min(26rem,60vh)] w-64 overflow-y-auto" role="menu" aria-label="Agent and model">
+        {#each groups as { value, agent, unavailable, reason, tooltip, models } (value)}
+          {#if models.length && agent}
+            <div class="flex h-7 items-center gap-2 px-2 pt-1 text-xs text-muted-foreground" role="presentation">
+              <ProviderIcon provider={value} class="size-3.5" />
+              <span class="flex-1">{PROVIDER_LABEL[value]}</span>
+              {#if reason}<span class="text-2xs">{reason}</span>{/if}
+            </div>
+            {#each models as each (each.id)}
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={isCurrent(value, each)}
+                class="{item} pl-7.5"
+                onclick={() => pickModel(agent, each)}
+              >
+                <span class="min-w-0 flex-1 truncate text-left">{each.name}</span>
+                {#if isCurrent(value, each)}<Check class="size-3.5 shrink-0 text-muted-foreground" />{/if}
+              </button>
+            {/each}
+          {:else}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={provider === value}
+              disabled={unavailable}
+              title={tooltip}
+              class="{item} {reason ? 'text-muted-foreground' : ''} {unavailable ? 'opacity-60' : ''}"
+              onclick={() => {
+                open = null;
+                if (value !== provider) onSelect({ provider: value });
+              }}
+            >
+              <ProviderIcon provider={value} class="size-3.5" />
+              <span class="flex-1 text-left">{PROVIDER_LABEL[value]}</span>
+              {#if reason}<span class="text-2xs">{reason}</span>{/if}
+              {#if provider === value}<Check class="size-3.5 text-muted-foreground" />{/if}
+            </button>
           {/if}
-          {#if provider === value}
-            <Check class="size-3.5 text-muted-foreground" />
-          {/if}
-        </button>
-      {/each}
+        {/each}
+      </div>
+    {/if}
+  </div>
+  {#if effortText && listed}
+    <div class="relative">
+      <button
+        type="button"
+        class={trigger}
+        aria-haspopup="menu"
+        aria-expanded={open === "effort"}
+        title="Effort: more thinking is slower and uses more of your plan"
+        onclick={() => (open = open === "effort" ? null : "effort")}
+      >
+        <Brain class="size-3.5" />
+        {effortText}
+        <ChevronDown class="size-3 opacity-70" />
+      </button>
+      {#if open === "effort"}
+        <div class="{menu} w-44" role="menu" aria-label="Effort">
+          <p class="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Effort · {listed.name}</p>
+          {#each efforts as option (option.value)}
+            {@const checked = option.value === (effort ?? listed.defaultEffort ?? "")}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={checked}
+              class={item}
+              onclick={() => {
+                open = null;
+                if (!checked) onSelect({ provider, model: model ?? listed.id, effort: option.value || undefined });
+              }}
+            >
+              <span class="flex-1 text-left">{option.label}</span>
+              {#if checked}<Check class="size-3.5 text-muted-foreground" />{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
