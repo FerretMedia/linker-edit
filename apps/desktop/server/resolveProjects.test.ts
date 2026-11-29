@@ -77,6 +77,28 @@ class PM:
             return None
         self.current = Project(name, "made-id")
         return self.current
+    def ExportProject(self, name, path, stills=True):
+        log("ExportProject", self.path, name, path.replace("\\", "/").split("/")[-1], stills)
+        return not STATE.get("exportFails") and name in self.tree().get("projects", {})
+    def CloseProject(self, project):
+        log("CloseProject", project.GetName())
+        self.current = Project("Untitled Project", "untitled-id")
+        return True
+    def DeleteProject(self, name):
+        projects = self.tree().get("projects", {})
+        if name not in projects or self.current.GetName() == name:
+            return False
+        log("DeleteProject", self.path, name)
+        del projects[name]
+        return True
+    def ImportProject(self, path, name=None):
+        projects = self.tree().setdefault("projects", {})
+        # Resolve 21.1.2 refuses a name the folder has.
+        if name in projects:
+            return False
+        log("ImportProject", self.path, path.replace("\\", "/").split("/")[-1], name)
+        projects[name] = "imported-id"
+        return True
     def LoadCloudProject(self, settings):
         log("LoadCloudProject", settings)
         cloud = STATE.get("cloud", {})
@@ -253,6 +275,59 @@ describe.skipIf(!hasPython)("Resolve projects", () => {
     await refused({}, "Interview", 'already has a project named "Interview"');
     await refused({ current: ["Client X", "cx-id"], database: { DbType: "Cloud", DbName: "Local Database" } }, "Roastery", "doesn't have a local or network database open");
     await expect(fakeResolve({}).projects.create("a/b")).rejects.toThrow("couldn't make the project");
+  });
+
+  it("imports a handed-over .drp in place of this computer's older copy, open or not, after backing the copy up", async () => {
+    const replace = { drp: "C:/Projects/Interview/resolve/Interview.drp", backup: "C:/Projects/Interview/backups/Interview before.drp", projectId: "int-id" };
+    const link = { kind: "local", name: "Interview", projectId: null } as const;
+    const open = fakeResolve({ current: ["Interview", "int-id"] });
+    expect((await open.projects.open(link, { folder: ["Clients", "2026"] }, { onlyIfIdle: true, replace })).project).toEqual({ name: "Interview", id: "imported-id" });
+    expect(open.calls()).toEqual([
+      ["SaveProject", "Interview"],
+      ["ExportProject", ["Clients", "2026"], "Interview", "Interview before.drp", true],
+      ["CloseProject", "Interview"],
+      ["DeleteProject", ["Clients", "2026"], "Interview"],
+      ["ImportProject", ["Clients", "2026"], "Interview.drp", "Interview"],
+      ["LoadProject", ["Clients", "2026"], "Interview"],
+    ]);
+
+    const closed = fakeResolve({});
+    await closed.projects.open(link, {}, { replace });
+    expect(closed.calls()).toEqual([
+      ["SaveProject", "Promo"],
+      ["ExportProject", ["Clients", "2026"], "Interview", "Interview before.drp", true],
+      ["DeleteProject", ["Clients", "2026"], "Interview"],
+      ["ImportProject", ["Clients", "2026"], "Interview.drp", "Interview"],
+      ["LoadProject", ["Clients", "2026"], "Interview"],
+    ]);
+
+    const none = fakeResolve({});
+    await none.projects.open({ ...link, name: "Launch reel" }, {}, { replace: { ...replace, projectId: null } });
+    expect(none.calls().slice(1)).toEqual([["ImportProject", [], "Interview.drp", "Launch reel"], ["LoadProject", [], "Launch reel"]]);
+  });
+
+  it("deletes no copy it couldn't back up, and leaves another open project to the user", async () => {
+    const replace = { drp: "C:/x/Interview.drp", backup: "C:/x/backup.drp", projectId: "int-id" };
+    const link = { kind: "local", name: "Interview", projectId: null } as const;
+    const failing = fakeResolve({ exportFails: true });
+    await expect(failing.projects.open(link, {}, { replace })).rejects.toThrow("couldn't back up this computer's copy");
+    expect(failing.calls().map(([call]) => call)).not.toContain("DeleteProject");
+    const busy = fakeResolve({});
+    await expect(busy.projects.open(link, {}, { onlyIfIdle: true, replace })).rejects.toThrow('Resolve has "Promo" open');
+    expect(busy.calls()).toEqual([]);
+  });
+
+  it("exports a project for another device without opening it, saving it first when it's the open one", async () => {
+    const link = { kind: "local", name: "Interview", projectId: "int-id" } as const;
+    const closed = fakeResolve({});
+    await closed.projects.exportProject(link, {}, "C:/x/out.drp");
+    expect(closed.calls()).toEqual([["ExportProject", ["Clients", "2026"], "Interview", "out.drp", true]]);
+    const open = fakeResolve({ current: ["Interview", "int-id"] });
+    await open.projects.exportProject(link, { folder: ["Clients", "2026"] }, "C:/x/out.drp");
+    expect(open.calls()).toEqual([["SaveProject", "Interview"], ["ExportProject", ["Clients", "2026"], "Interview", "out.drp", true]]);
+    await expect(fakeResolve({}).projects.exportProject(link, { database: { type: "PostgreSQL", name: "Team", host: "10.0.0.5" } }, "C:/x/out.drp")).rejects.toThrow(
+      "Resolve has another database open",
+    );
   });
 
   it("says when Resolve can't find the project, back in the project it had open", async () => {

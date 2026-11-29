@@ -1115,6 +1115,8 @@ describe("app projects", () => {
       checkResolve: resolve.checkResolve,
       resolveProjects: {
         library: async () => ({ database: null, databases: [], projects: [] }),
+        exportProject: neverCreates,
+        relinkMedia: neverCreates,
         start: async () => false,
         open: neverCreates,
         create: async (name) => {
@@ -1174,6 +1176,8 @@ describe("app projects", () => {
           backupProject: async () => "backup.drp",
           resolveProjects: {
             library: async () => ({ database: null, databases: [], projects: [] }),
+            exportProject: neverCreates,
+            relinkMedia: neverCreates,
             create: neverCreates,
             start: async () => {
               resolve.current.status = opensAs;
@@ -1246,6 +1250,8 @@ describe("app projects", () => {
           backupProject: async () => "backup.drp",
           resolveProjects: {
             library: async () => ({ database: null, databases: [], projects: [] }),
+            exportProject: neverCreates,
+            relinkMedia: neverCreates,
             create: neverCreates,
             start: async () => false,
             open: async (link) => {
@@ -1427,6 +1433,8 @@ describe("app projects", () => {
     let fail = false;
     const resolveProjects: AppOptions["resolveProjects"] = {
       library: async () => ({ database: null, databases: [], projects: [] }),
+      exportProject: neverCreates,
+      relinkMedia: neverCreates,
       create: neverCreates,
       start: async () => false,
       open: async (link) => {

@@ -17,12 +17,17 @@ const day = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-$
 const fileStamp = (date: Date) => `${day(date)} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
 const nameStamp = (date: Date) => `${day(date)} ${pad(date.getHours())}.${pad(date.getMinutes())}`;
 
-/** Exports the open Resolve project into the folder's backups/, and keeps the newest KEEP_BACKUPS. */
-export async function backupProject(connection: ResolveConnection, dir: string, now = new Date()): Promise<string> {
+function backupsFolder(dir: string): string {
   const backups = path.join(dir, BACKUPS_DIR);
   fs.mkdirSync(backups, { recursive: true });
   const ignore = path.join(backups, ".gitignore");
   if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, "*\n");
+  return backups;
+}
+
+/** Exports the open Resolve project into the folder's backups/, and keeps the newest KEEP_BACKUPS. */
+export async function backupProject(connection: ResolveConnection, dir: string, now = new Date()): Promise<string> {
+  const backups = backupsFolder(dir);
   const { file } = await connection.runScript<{ file: string }>(
     "backup_project",
     { dir: backups.replaceAll("\\", "/"), stamp: fileStamp(now) },
@@ -31,6 +36,13 @@ export async function backupProject(connection: ResolveConnection, dir: string, 
   if (!fs.existsSync(file)) throw new Error(`Resolve said it exported the project, but there is no ${file}.`);
   pruneBackups(backups);
   return path.relative(dir, file);
+}
+
+/** Where this computer's copy of the Resolve project goes before a newer one from another device replaces it. */
+export function replacedCopyBackup(dir: string, name: string, now = new Date()): string {
+  const backups = backupsFolder(dir);
+  pruneBackups(backups);
+  return path.join(backups, `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "Project"} ${fileStamp(now)} replaced.drp`);
 }
 
 function pruneBackups(backups: string) {
