@@ -29,6 +29,7 @@ import { replayQuery } from "./providers/replay.ts";
 import { createRemoteAccess } from "./remote.ts";
 import { createResolveConnection } from "./resolve/connection.ts";
 import { runResolveTool } from "./resolve/run.ts";
+import { mainTimelineStills } from "./resolve/stills.ts";
 import { createResolveProjects } from "./resolveProjects.ts";
 import { checkResolve } from "./resolveStatus.ts";
 import { prepareWorkspace } from "./rules.ts";
@@ -129,6 +130,7 @@ const app = createApp({
     ? undefined
     : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
   preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve }),
+  timelineStills: (projectDir, dir, count) => mainTimelineStills(resolve, projectDir, dir, count),
   resolveProjects: createResolveProjects(resolve),
   resolveTools: (tool, input, dir, signal) => runResolveTool(resolve, tool, input, { dir, signal }),
   // A replayed turn never touches Resolve, so there is nothing to back up.
