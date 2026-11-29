@@ -107,9 +107,12 @@ export function createResolveHandoff(options: HandoffOptions) {
     records.set(project.id, drpMd5);
   }
 
+  /** Resolve here has an older copy than the .drp the lock came with, as when this computer hasn't opened what it was handed. */
+  const behind = (project: HandoffProject, lock: ResolveLock) => !!lock.drpMd5 && lock.drpMd5 !== record(project);
+
   function standingOf(project: HandoffProject, lock: ResolveLock | null): Standing {
     if (!lock) return { state: "free" };
-    if (same(lock.holder, me)) return { state: "here", lock, update: !!lock.drpMd5 && lock.drpMd5 !== record(project) };
+    if (same(lock.holder, me)) return { state: "here", lock, update: behind(project, lock) };
     return { state: "elsewhere", lock, stale: lockState(lock, now()) === "stale", asked: same(lock.wanted, me) };
   }
 
@@ -271,12 +274,19 @@ export function createResolveHandoff(options: HandoffOptions) {
 
     /**
      * Hands the project to the device that asked for it: exports it with exportTo, puts the .drp in resolve/, waits
-     * until a sync pass has it and the rest of the project on Drive, then writes the asker into the lock. Does
-     * nothing when nobody asked; run again after a failure, it starts over.
+     * until a sync pass has it and the rest of the project on Drive, then writes the asker into the lock. When Resolve
+     * here is behind the lock's .drp, that .drp goes on instead. Does nothing when nobody asked; run again after a
+     * failure, it starts over.
      */
     async handOff(project: HandoffProject, exportTo: (file: string) => Promise<void>): Promise<Device | null> {
       const lock = await fresh(project);
       if (!lock?.wanted || !same(lock.holder, me)) return null;
+      const to = lock.wanted;
+      const handOver = (drpMd5: string) => move(project, { kind: "handOff", by: me, drpMd5 }, (after) => !same(after?.holder, me));
+      if (behind(project, lock)) {
+        await handOver(lock.drpMd5!);
+        return { computerId: to.computerId, name: to.name, kind: to.kind };
+      }
       const temp = outbox(project, "export.drp");
       fs.rmSync(temp, { force: true });
       await exportTo(temp);
@@ -284,13 +294,13 @@ export function createResolveHandoff(options: HandoffOptions) {
       const at = `${RESOLVE_DIR}/${drpName(project.name)}`;
       fs.mkdirSync(path.join(project.dir, RESOLVE_DIR), { recursive: true });
       fs.renameSync(temp, path.join(project.dir, ...at.split("/")));
-      setRecord(project, md5);
       const synced = await options.syncNow(project.id);
       const [failed] = synced.failures;
       if (failed) throw new Error(`Couldn't put ${failed.path} on Google Drive: ${failed.message}`);
       if (synced.remote.files[at]?.md5 !== md5) throw new Error("The project's .drp changed while it went to Google Drive. Trying again shortly.");
-      const to = lock.wanted;
-      await move(project, { kind: "handOff", by: me, drpMd5: md5 }, (after) => !same(after?.holder, me));
+      await handOver(md5);
+      // Only once it went over: after a failed hand-off this computer edits on, and mustn't look behind the lock.
+      setRecord(project, md5);
       return { computerId: to.computerId, name: to.name, kind: to.kind };
     },
   };
