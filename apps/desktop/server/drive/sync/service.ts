@@ -94,6 +94,10 @@ export function createDriveSync(options: DriveSyncOptions) {
         set(entry, { state: "error", message: `Couldn't sync ${more.length > 0 ? `${more.length + 1} files, such as ` : ""}${first.path}. ${first.message}` });
       } else if (result.skipped.length > 0) {
         next = SOON;
+      } else if (result.unfit.length > 0) {
+        const [name, ...others] = result.unfit;
+        const which = others.length > 0 ? `${name} and ${others.length} more stay` : `${name} stays`;
+        set(entry, { state: "error", message: `${which} on Google Drive: Windows doesn't allow \\ : * ? " < > | in a name. Rename ${others.length > 0 ? "them" : "it"} there.` });
       } else {
         set(entry, { state: "synced" });
       }

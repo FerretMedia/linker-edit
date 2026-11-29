@@ -46,6 +46,8 @@ export interface SyncOptions {
   folderId: string;
   /** This computer's name, for conflict copies. */
   computer: string;
+  /** This computer's system, process.platform: Windows refuses names Drive allows. */
+  platform?: NodeJS.Platform;
   /** Bytes moved so far out of what this pass moves. */
   onProgress?: (done: number, total: number) => void;
   log?: (line: string) => void;
@@ -57,12 +59,17 @@ export interface SyncResult {
   failures: { path: string; message: string }[];
   /** A file changed while the pass worked on it, so it was left for the next one. */
   skipped: string[];
+  /** Files on Drive whose names this computer's system refuses, left there. */
+  unfit: string[];
   /** What Drive has in the project's folder after the pass, files that never sync included. */
   remote: RemoteView;
 }
 
 /** Why a pass can't start, worded for the user. */
 export class SyncStopped extends Error {}
+
+/** What Windows refuses in a name and Drive allows. A backslash would split the name into folders. */
+const WINDOWS_REFUSES = /[<>:"\\|?*\x00-\x1f]/;
 
 const dirOf = (file: string) => {
   const dir = path.posix.dirname(file);
@@ -95,10 +102,11 @@ function writeAtomically(file: string, value: unknown) {
   fs.renameSync(temp, file);
 }
 
-export async function syncProject({ drive, dir, folderId, computer, onProgress, log = () => {} }: SyncOptions): Promise<SyncResult> {
+export async function syncProject({ drive, dir, folderId, computer, platform = process.platform, onProgress, log = () => {} }: SyncOptions): Promise<SyncResult> {
   const manifestFile = path.join(dir, MANIFEST_FILE);
   const abs = (file: string) => path.join(dir, ...file.split("/"));
-  const result: SyncResult = { changed: [], failures: [], skipped: [], remote: { files: {}, folders: {} } };
+  const fits = (file: string) => platform !== "win32" || !WINDOWS_REFUSES.test(file);
+  const result: SyncResult = { changed: [], failures: [], skipped: [], unfit: [], remote: { files: {}, folders: {} } };
 
   const root = await drive.get(folderId).catch((error: unknown) => {
     if (error instanceof DriveError && error.status === 404) throw new SyncStopped("The project's folder on Google Drive is gone, or this account can't see it.");
@@ -133,7 +141,9 @@ export async function syncProject({ drive, dir, folderId, computer, onProgress, 
   const local = await scan(manifest.files);
   const view = remotePaths(manifest.remote, folderId);
   result.remote = view;
-  const actions = planSync({ base: manifest.files, local, remote: view.files, computer });
+  result.unfit = Object.keys(view.files).filter((file) => !fits(file));
+  const remote = Object.fromEntries(Object.entries(view.files).filter(([file]) => fits(file)));
+  const actions = planSync({ base: manifest.files, local, remote, computer });
 
   const uploading = new Set(actions.flatMap((action) => (action.kind === "upload" ? [action.path] : [])));
   if (Object.keys(manifest.uploads).some((file) => !uploading.has(file))) {
