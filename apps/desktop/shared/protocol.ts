@@ -79,6 +79,8 @@ export interface AgentStatus {
   models?: AgentModel[];
   /** What its new threads start with, from Settings → Agents. Missing from older servers. */
   newThreads?: ModelChoice;
+  /** Model ids left out of the composer's menu; it still shows the new-thread model and the open thread's. Missing from older servers. */
+  hiddenModels?: string[];
 }
 
 /**
@@ -765,6 +767,8 @@ export type ClientMessage =
   | { type: "set_default_provider"; provider: Provider }
   /** The model and effort an agent's new threads start with. */
   | ({ type: "set_agent_defaults" } & ModelSelection)
+  /** Shows or hides a model in the composer's menu; the model new threads start with can't be hidden. */
+  | { type: "set_model_hidden"; provider: Provider; model: string; hidden: boolean }
   /** Checks again whether each agent that's on works and is signed in. */
   | { type: "check_agents" }
   /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */

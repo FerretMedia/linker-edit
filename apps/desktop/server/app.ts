@@ -1919,6 +1919,12 @@ export function createApp(options: AppOptions) {
         if (refusal) toast(client, refusal);
         break;
       }
+      case "set_model_hidden": {
+        if (!isProvider(message.provider) || typeof message.model !== "string" || typeof message.hidden !== "boolean") break;
+        const refusal = agents.setModelHidden(message.provider, message.model, message.hidden);
+        if (refusal) toast(client, refusal);
+        break;
+      }
       case "check_agents":
         agents.check();
         break;

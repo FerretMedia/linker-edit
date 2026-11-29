@@ -413,9 +413,15 @@ export function createAgents({
   // A hand-edited file can't leave nothing to talk to.
   if (enabled.size === 0) for (const provider of PROVIDERS) enabled.add(provider);
   const newThreads = new Map(PROVIDERS.map((provider) => [provider, modelChoice(saved[provider] ?? {}) ?? {}]));
+  const hidden = new Map(PROVIDERS.map((provider) => [provider, new Set(saved[provider]?.hiddenModels)]));
   const persist = () =>
     settings?.save({
-      agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each), ...newThreads.get(each) }])) as Settings["agents"],
+      agents: Object.fromEntries(
+        PROVIDERS.map((each) => {
+          const hiddenModels = [...hidden.get(each)!];
+          return [each, { enabled: enabled.has(each), ...newThreads.get(each), ...(hiddenModels.length ? { hiddenModels } : {}) }];
+        }),
+      ) as Settings["agents"],
     });
   const found = new Map<Provider, Omit<AgentProbe, "state"> & Pick<AgentStatus, "state" | "checkedAt">>();
   const running = new Map<Provider, Promise<void>>();
@@ -442,6 +448,7 @@ export function createAgents({
       ...(install ? { install } : {}),
       models: last?.models ?? [],
       newThreads: newThreads.get(provider)!,
+      hiddenModels: [...hidden.get(provider)!],
     };
   }
 
@@ -550,6 +557,22 @@ export function createAgents({
       const refusal = choiceRefusal(provider, choice, newThreads.get(provider)!);
       if (refusal) return refusal;
       newThreads.set(provider, choice);
+      // What new threads start with is never hidden.
+      if (choice.model) hidden.get(provider)!.delete(choice.model);
+      persist();
+      changed();
+      return null;
+    },
+    /** Why it can't be hidden; null when it was shown or hidden. */
+    setModelHidden(provider: Provider, model: string, hide: boolean): string | null {
+      const models = found.get(provider)?.models ?? [];
+      const startsWith = newThreads.get(provider)!.model ?? models.find((each) => each.isDefault)?.id;
+      if (hide && model === startsWith) {
+        const name = models.find((each) => each.id === model)?.name ?? model;
+        return `New ${AGENTS[provider].label} threads start with ${name}, so it stays in the picker.`;
+      }
+      if (hide) hidden.get(provider)!.add(model);
+      else hidden.get(provider)!.delete(model);
       persist();
       changed();
       return null;

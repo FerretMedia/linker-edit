@@ -16,7 +16,11 @@ describe("settings", () => {
 
   it("keeps whether this computer has Resolve, which agents are on and what their new threads run, next to the approval mode", () => {
     const file = tempFile();
-    const agents = { claude: { enabled: true, model: "claude-fable-5-2", effort: "max" }, codex: { enabled: false }, antigravity: { enabled: true, effort: "low" } };
+    const agents = {
+      claude: { enabled: true, model: "claude-fable-5-2", effort: "max", hiddenModels: ["claude-opus-4-6"] },
+      codex: { enabled: false },
+      antigravity: { enabled: true, effort: "low" },
+    };
     fileSettings(file).save({ approvalMode: "ask" });
     fileSettings(file).save({ resolveHere: false });
     fileSettings(file).save({ defaultProvider: "antigravity", agents });
@@ -34,8 +38,17 @@ describe("settings", () => {
       JSON.stringify({ approvalMode: "yes", resolveHere: "no", autoSettleAfterDays: 0.5, defaultProvider: "gemini", agents: { codex: { enabled: "no" }, gemini: { enabled: false } } }),
     );
     expect(fileSettings(file).load()).toEqual({});
-    fs.writeFileSync(file, JSON.stringify({ agents: { codex: { enabled: false, model: 5, effort: "high" }, claude: null, antigravity: { model: " " } } }));
-    expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false, effort: "high" } } });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        agents: {
+          codex: { enabled: false, model: 5, effort: "high", hiddenModels: ["gpt-5.6-terra", 5, " ", null] },
+          claude: null,
+          antigravity: { model: " ", hiddenModels: "gemini-4-neon" },
+        },
+      }),
+    );
+    expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false, effort: "high", hiddenModels: ["gpt-5.6-terra"] } } });
     fs.writeFileSync(file, JSON.stringify({ autoSettleAfterDays: null }));
     expect(fileSettings(file).load()).toEqual({ autoSettleAfterDays: null });
   });

@@ -836,6 +836,39 @@ describe("app chats", () => {
     ]);
   });
 
+  it("hides a model from the composer's menu but not from a thread on it, and never the one new threads start with", async () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const { client, send, turnDone, choices } = setupWith({ probeAgent: listsModels, settings }, async () => {});
+    await modelsListed(client);
+    const hidden = () => client.state.agents?.find((agent) => agent.provider === "claude")?.hiddenModels;
+
+    // The CLI's default, then the model set for new threads: each refused in turn.
+    send({ type: "set_model_hidden", provider: "claude", model: "claude-opus-5-5", hidden: true });
+    send({ type: "set_agent_defaults", provider: "claude", model: "claude-haiku-4-5-20251001" });
+    send({ type: "set_model_hidden", provider: "claude", model: "claude-haiku-4-5-20251001", hidden: true });
+    expect(client.toasts).toEqual([
+      "New Claude threads start with Opus 5.5, so it stays in the picker.",
+      "New Claude threads start with Haiku 4.5, so it stays in the picker.",
+    ]);
+    expect(hidden()).toEqual([]);
+
+    send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "max" });
+    send({ type: "set_model_hidden", provider: "claude", model: "claude-fable-5-2", hidden: true });
+    expect(hidden()).toEqual(["claude-fable-5-2"]);
+    expect(saved.agents?.claude).toEqual({ enabled: true, model: "claude-haiku-4-5-20251001", hiddenModels: ["claude-fable-5-2"] });
+    // The thread on it keeps it, and can still change its effort.
+    expect(client.state).toMatchObject({ model: "claude-fable-5-2", effort: "max" });
+    send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "low" });
+    send({ type: "send", text: "cut it" });
+    await turnDone();
+    expect(choices).toEqual([{ model: "claude-fable-5-2", effort: "low" }]);
+
+    // Picking it for new threads shows it again.
+    send({ type: "set_agent_defaults", provider: "claude", model: "claude-fable-5-2" });
+    expect(hidden()).toEqual([]);
+  });
+
   it("starts a fresh session when the provider changes, and only then", async () => {
     const { client, send, sessions } = setup();
     send({ type: "set_provider", provider: "claude" });

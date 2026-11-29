@@ -13,8 +13,8 @@ export interface Settings {
   defaultProvider?: Provider;
   /** Quiet threads settle by themselves after this many days; null never. Missing is AUTO_SETTLE_DAYS.default. */
   autoSettleAfterDays?: number | null;
-  /** An agent missing here is on; its new threads start with its model and effort, or its default ones. */
-  agents?: Partial<Record<Provider, { enabled?: boolean } & ModelChoice>>;
+  /** An agent missing here is on; its new threads start with its model and effort, or its default ones. hiddenModels are left out of the composer's menu. */
+  agents?: Partial<Record<Provider, { enabled?: boolean; hiddenModels?: string[] } & ModelChoice>>;
 }
 
 export const isAutoSettleDays = (days: unknown): days is number =>
@@ -46,9 +46,15 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     const agents: Settings["agents"] = {};
     for (const [provider, value] of Object.entries(values.agents && typeof values.agents === "object" ? values.agents : {})) {
       if (!isProvider(provider) || !value || typeof value !== "object") continue;
-      const { enabled, model, effort } = value as { enabled?: unknown; model?: unknown; effort?: unknown };
+      const { enabled, model, effort, hiddenModels } = value as { enabled?: unknown; model?: unknown; effort?: unknown; hiddenModels?: unknown };
+      const hidden = Array.isArray(hiddenModels) ? hiddenModels.filter((id): id is string => typeof id === "string" && id.trim() !== "") : [];
       // Each field on its own: a broken effort doesn't lose the model.
-      const agent = { ...(typeof enabled === "boolean" ? { enabled } : {}), ...modelChoice({ model }), ...modelChoice({ effort }) };
+      const agent = {
+        ...(typeof enabled === "boolean" ? { enabled } : {}),
+        ...modelChoice({ model }),
+        ...modelChoice({ effort }),
+        ...(hidden.length ? { hiddenModels: hidden } : {}),
+      };
       if (Object.keys(agent).length > 0) agents[provider] = agent;
     }
     if (Object.keys(agents).length > 0) settings.agents = agents;
