@@ -17,6 +17,7 @@
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Clock from "@lucide/svelte/icons/clock";
+  import CloudUpload from "@lucide/svelte/icons/cloud-upload";
   import Copy from "@lucide/svelte/icons/copy";
   import Folder from "@lucide/svelte/icons/folder";
   import Hash from "@lucide/svelte/icons/hash";
@@ -47,6 +48,7 @@
     searchThreads,
     snoozePresets,
     sortProjects,
+    type CloudProject,
     type SidebarProject as Project,
     type SidebarThread,
   } from "#lib/sidebar.ts";
@@ -65,12 +67,15 @@
     meta,
     machines,
     projects,
+    cloudProjects,
+    driveMachines,
     loading,
     selected,
     send,
     onSelect,
     onNewThread,
     onAddProject,
+    onMirror,
     onProjectSettings,
     onSettings,
     onBrands,
@@ -83,6 +88,10 @@
     machines: { id: string; name: string; status: "connecting" | "connected" | "offline" }[];
     /** Every machine's projects together. */
     projects: Project[];
+    /** The projects on the machines' Google Drives that none of them has a copy of. */
+    cloudProjects: CloudProject[];
+    /** The machines signed in to Google Drive, whose projects can move there. */
+    driveMachines: string[];
     /** A machine hasn't said yet which projects it has. */
     loading: boolean;
     /** The open thread. */
@@ -92,6 +101,8 @@
     onSelect: (machineId: string, threadId: string) => void;
     onNewThread: (machineId: string, projectId: string) => void;
     onAddProject: () => void;
+    /** Asks where a copy of a project on the machine's Google Drive goes. */
+    onMirror: (machineId: string, folderId: string) => void;
     onProjectSettings: (machineId: string, projectId: string) => void;
     onSettings: () => void;
     onBrands: () => void;
@@ -424,6 +435,9 @@
         ...(project.link && !project.open
           ? [{ id: "open-in-resolve", label: "Open in Resolve", Icon: MonitorUp, onSelect: () => send(project.machineId, { type: "open_in_resolve", projectId: project.id }) }]
           : []),
+        ...(!project.drive && project.kind !== "setup" && driveMachines.includes(project.machineId)
+          ? [{ id: "move-to-drive", label: "Move to Drive", Icon: CloudUpload, onSelect: () => send(project.machineId, { type: "move_to_drive", projectId: project.id }) }]
+          : []),
         project.archived
           ? { id: "unarchive", label: "Unarchive project", Icon: ArchiveRestore, onSelect: () => update({ archived: false }) }
           : { id: "archive", label: "Archive project", Icon: Archive, onSelect: () => update({ archived: true }) },
@@ -560,14 +574,16 @@
       onNewThread={newThread}
     >
       {#snippet projectScope()}
-        {#if projects.length > 0}
+        {#if projects.length > 0 || cloudProjects.length > 0}
           <SidebarProjectScope
             projects={sortProjects(projects)}
+            {cloudProjects}
             {scope}
             {machineOf}
             machineStatus={(project) => status.get(project.machineId) ?? "offline"}
             onScope={setScope}
             {onAddProject}
+            onMirror={(project) => onMirror(project.machineId, project.folderId)}
             onPin={(project) => send(project.machineId, { type: "update_project", projectId: project.id, pinned: !project.pinned })}
             onProjectSettings={(project) => onProjectSettings(project.machineId, project.id)}
             onContextMenu={(project, x, y) => projectMenu(project, x, y)}

@@ -279,10 +279,42 @@ export function fakeGoogle(options: { bytesPerSecond?: number; latency?: number 
   return { server, calls, drive };
 }
 
+/**
+ * Linker-Edit's tree on the e2e Drive, as another computer left it: Week 1 in the series Weekly of a brand whose org
+ * the e2e person isn't in, so the specs that change brands never meet it.
+ */
+export const E2E_DRIVE_TREE = {
+  brand: { id: "org_drive", name: "Drive Studio", rules: "Cut tight." },
+  series: { id: "e2e-weekly", name: "Weekly", rules: "Hook in the first 2 seconds." },
+  project: { folderId: "e2e-week-1", name: "Week 1" },
+};
+
+function seedTree(drive: FakeDrive) {
+  const { brand, series, project } = E2E_DRIVE_TREE;
+  const text = (value: string) => Buffer.from(value);
+  const collection = (fields: { id: string; kind: string; name: string; parentId: string | null; orgId: string | null; rules: string }, parent: string) => {
+    const { rules, ...rest } = fields;
+    const file = { version: 1, ...rest, icon: { kind: "monogram", text: "", color: "blue" }, library: [], musicOnlyFromHere: false, autonomous: false, lessons: [], edits: [], updatedAt: "2026-11-28T09:00:00.000Z" };
+    const folder = drive.add({ name: fields.name, parent }).id;
+    drive.add({ name: "collection.json", parent: folder, content: text(JSON.stringify(file)) });
+    drive.add({ name: "SKILL.md", parent: folder, content: text(`---\nname: ${fields.name.toLowerCase().replace(/ /g, "-")}\ndescription: "Rules"\n---\n\n${rules}\n`) });
+    return folder;
+  };
+  const root = drive.add({ name: "Linker-Edit", parent: "root" }).id;
+  const brandFolder = collection({ ...brand, kind: "brand", parentId: null, orgId: brand.id }, root);
+  const seriesFolder = collection({ ...series, kind: "series", parentId: brand.id, orgId: null }, brandFolder);
+  drive.add({ id: project.folderId, name: project.name, parent: seriesFolder });
+  const link = { folderId: project.folderId, accountId: FAKE_GOOGLE_USER.permissionId };
+  const file = { version: 1, name: project.name, kind: "video", resolve: null, collection: { id: series.id, name: series.name }, drive: link };
+  drive.add({ name: "linker-edit.json", parent: project.folderId, content: text(`${JSON.stringify(file, null, 2)}\n`) });
+  drive.add({ name: "clip.mov", parent: project.folderId, content: Buffer.alloc(64 * 1024, 3) });
+}
+
 if (import.meta.main) {
   const port = Number(process.argv[2] ?? FAKE_GOOGLE_PORT);
   const google = fakeGoogle({ bytesPerSecond: E2E_DRIVE_SPEED });
   google.drive.add({ id: E2E_DRIVE_PROJECT.folderId, name: "Launch reel", parent: "root" });
   google.drive.add({ name: E2E_DRIVE_PROJECT.clip, parent: E2E_DRIVE_PROJECT.folderId, content: Buffer.alloc(E2E_DRIVE_PROJECT.clipSize, 7) });
+  seedTree(google.drive);
   google.server.listen(port, "127.0.0.1", () => console.log(`Fake Google on http://127.0.0.1:${port}`));
 }

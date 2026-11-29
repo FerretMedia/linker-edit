@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import Cloud from "@lucide/svelte/icons/cloud";
+  import CloudDownload from "@lucide/svelte/icons/cloud-download";
   import FilePlus from "@lucide/svelte/icons/file-plus-2";
   import FolderInput from "@lucide/svelte/icons/folder-input";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
@@ -21,19 +22,25 @@
 
   let {
     machines,
+    mirror: mirrorOf = null,
     onAdd,
+    onMirror,
     onClose,
   }: {
     /** Every machine, this computer first: the project is added on the one chosen, and its threads run there. */
     machines: MachineConnection[];
+    /** Opens on Google Drive with this project of the machine's Drive picked. */
+    mirror?: { machineId: string; folderId: string } | null;
     /** collectionId is the brand, sub-brand or series it goes in. */
     onAdd: (machineId: string, source: ProjectSource, collectionId: string | null) => void;
+    /** Keeps a copy of a project on the machine's Google Drive in a new folder inside dir. */
+    onMirror: (machineId: string, folderId: string, dir: string) => void;
     onClose: () => void;
   } = $props();
 
   // Like T3 Code, a first step chooses the machine when there's more than one.
   const multi = untrack(() => machines.length > 1);
-  let machineId = $state<string | null>(untrack(() => (multi ? null : (machines[0]?.id ?? null))));
+  let machineId = $state<string | null>(untrack(() => mirrorOf?.machineId ?? (multi ? null : (machines[0]?.id ?? null))));
   const machine = $derived(machines.find((entry) => entry.id === machineId) ?? null);
   const server = $derived(machine?.server ?? null);
   const resolve = $derived(server?.state?.resolve ?? { state: "checking" as const });
@@ -55,11 +62,15 @@
     { value: "open", label: "Open in Resolve", Icon: MonitorUp },
     { value: "library", label: "Database", Icon: HardDrive },
     { value: "cloud", label: "Cloud", Icon: Cloud },
+    { value: "drive", label: "Google Drive", Icon: CloudDownload },
     { value: "folder", label: "Folder", Icon: FolderInput },
   ] as const;
 
-  // An older server would add a project that isn't there.
-  const tabs = $derived(TABS.filter((item) => item.value !== "new" || server?.state?.createsProjects));
+  // An older server would add a project that isn't there, and a build without a Google client has no Drive.
+  const googleDrive = $derived(server?.state?.googleDrive ?? { state: "not_set_up" as const });
+  const tabs = $derived(
+    TABS.filter((item) => (item.value !== "new" || server?.state?.createsProjects) && (item.value !== "drive" || googleDrive.state !== "not_set_up")),
+  );
   const cloudOpen = $derived(resolve.state === "connected" && !!resolve.database && !["disk", "postgresql"].includes(resolve.database.type.toLowerCase()));
 
   const openProject = $derived(resolve.state === "connected" ? resolve.project : null);
@@ -68,7 +79,7 @@
     const open = machines.find((entry) => entry.id === id)?.server.state?.resolve;
     return open?.state === "connected" && open.project ? "open" : "library";
   }
-  let tab = $state(untrack(() => tabFor(machineId)));
+  let tab = $state<(typeof TABS)[number]["value"]>(untrack(() => (mirrorOf ? "drive" : tabFor(machineId))));
   function choose(id: string) {
     machineId = id;
     tab = tabFor(id);
@@ -100,6 +111,33 @@
       server.send({ type: "load_library" });
     });
   });
+
+  // --- Google Drive: the projects in Linker-Edit/ there, and where this computer keeps a copy ---
+  const onDrive = $derived(server?.state?.driveProjects ?? null);
+  let driveFilter = $state("");
+  let picked = $state<string | null>(untrack(() => mirrorOf?.folderId ?? null));
+  // The copy goes in the computer's projects folder unless the user picks another.
+  let pickedDir = $state<string | null>(null);
+  const mirrorDir = $derived(pickedDir ?? server?.state?.setup?.folders.projects ?? "");
+  const pickedProject = $derived(onDrive?.projects.find((project) => project.folderId === picked && !project.projectId) ?? null);
+  const driveProjects = $derived.by(() => {
+    const query = driveFilter.trim().toLowerCase();
+    return (onDrive?.projects ?? [])
+      .filter((project) => !query || [...project.place, project.name].join("/").toLowerCase().includes(query))
+      .toSorted((a, b) => [...a.place, a.name].join("/").localeCompare([...b.place, b.name].join("/")));
+  });
+
+  $effect(() => {
+    // Looks at Drive again each time the tab opens, for what other computers put there.
+    if (tab !== "drive" || !server) return;
+    untrack(() => server.send({ type: "refresh_drive" }));
+  });
+
+  function mirror() {
+    if (!machineId || !pickedProject || !mirrorDir.trim()) return;
+    onMirror(machineId, pickedProject.folderId, trimSeparators(mirrorDir.trim()));
+    onClose();
+  }
 
   const projects = $derived.by(() => {
     if (!library || "error" in library) return [];
@@ -204,7 +242,7 @@
         On {machine.name}
       </button>
     {/if}
-    {#if collections.length}
+    {#if collections.length && !(tab === "drive" && kind === "video")}
       <div class="flex flex-col gap-2 sm:flex-row">
         <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
           {COLLECTION_LABEL.brand.one}
@@ -458,6 +496,71 @@
         >
           Add
         </button>
+      {:else if tab === "drive"}
+        {#if googleDrive.state !== "signed_in"}
+          <p class="text-sm text-muted-foreground">
+            Sign in to Google Drive in <a class="text-primary hover:underline" href="#settings/account" onclick={onClose}>Settings</a> to add the projects
+            on it.
+          </p>
+        {:else}
+          <input class={field} placeholder="Filter projects" aria-label="Filter projects on Google Drive" bind:value={driveFilter} />
+          <div class="-mx-1 max-h-60 overflow-y-auto" role="radiogroup" aria-label="Projects on Google Drive">
+            {#each driveProjects as project (project.folderId)}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={picked === project.folderId}
+                disabled={!!project.projectId}
+                class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors disabled:opacity-60 {picked === project.folderId
+                  ? 'bg-primary/10'
+                  : 'hover:bg-accent disabled:hover:bg-transparent'}"
+                onclick={() => (picked = project.folderId)}
+              >
+                <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="truncate text-sm">{project.name}</span>
+                  <span class="truncate text-2xs text-muted-foreground">{project.place.join(" / ") || NO_COLLECTION}</span>
+                </span>
+                {#if project.projectId}
+                  <span class="shrink-0 text-2xs text-muted-foreground">On {machine.name}</span>
+                {/if}
+              </button>
+            {:else}
+              <p class="py-4 text-center text-xs text-muted-foreground">
+                {#if onDrive?.listing || !onDrive}
+                  Looking at Google Drive…
+                {:else if driveFilter.trim()}
+                  No projects match.
+                {:else}
+                  No projects on Google Drive yet. Put one there with Move to Drive in its menu in the sidebar.
+                {/if}
+              </p>
+            {/each}
+          </div>
+          {#if onDrive?.problem}
+            <p class="text-xs text-destructive">{onDrive.problem}</p>
+          {/if}
+          {#if pickedProject}
+            <PathField
+              bind:value={() => mirrorDir, (value) => (pickedDir = value)}
+              label="Keep a copy in"
+              title="Where the copy of {pickedProject.name} goes"
+              browse={browseFolders}
+            />
+            <div class="flex items-center gap-3">
+              <p class="min-w-0 flex-1 text-xs text-muted-foreground">
+                {pickedProject.name} downloads into a folder of its own there, and stays in sync with Google Drive both ways.
+              </p>
+              <button
+                type="button"
+                class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+                disabled={!mirrorDir.trim()}
+                onclick={mirror}
+              >
+                Mirror here
+              </button>
+            </div>
+          {/if}
+        {/if}
       {:else}
         <FolderPicker
           bind:value={folder}

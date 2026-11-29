@@ -46,7 +46,7 @@
   import { renderMarkdown } from "#lib/markdown.ts";
   import type { PreviewTarget } from "#lib/player.ts";
   import { sectionFromHash, settingsHash, type SettingsSection } from "#lib/settings.ts";
-  import { machineProjects } from "#lib/sidebar.ts";
+  import { cloudOnlyProjects, machineProjects } from "#lib/sidebar.ts";
   import { web } from "#lib/web.svelte.ts";
 
   const VIDEO_SUGGESTIONS = [
@@ -109,7 +109,9 @@
     if (active && server.state) machines.follow(active.id, server.state.threadId);
   });
 
-  let dialog = $state<{ kind: "add" } | { kind: "settings"; machineId: string; projectId: string } | null>(null);
+  let dialog = $state<
+    { kind: "add"; mirror?: { machineId: string; folderId: string } } | { kind: "settings"; machineId: string; projectId: string } | null
+  >(null);
 
   // The settings page replaces the app while open; its address is "#settings/<section>", so Back closes it.
   let settings = $state<SettingsSection | null>(sectionFromHash(location.hash));
@@ -221,6 +223,14 @@
   const sidebarProjects = $derived(
     machineProjects(machines.list.map((entry) => ({ id: entry.id, projects: entry.projects, offline: entry.status !== "connected" }))),
   );
+  const cloudProjects = $derived(
+    cloudOnlyProjects(
+      sidebarProjects,
+      machines.list.filter((entry) => entry.status === "connected").map((entry) => ({ id: entry.id, drive: entry.server.state?.driveProjects })),
+    ),
+  );
+  /** The machines signed in to Google Drive, where a project can move to Drive. */
+  const driveMachines = $derived(machines.list.filter((entry) => entry.server.state?.googleDrive?.state === "signed_in").map((entry) => entry.id));
   /** On a web address, signed in to an account with no computers yet. */
   const noComputers = $derived(web.phase.kind === "app" && machines.loaded && machines.list.length === 0);
 
@@ -498,6 +508,8 @@
       meta={active && app ? { machineId: active.id, app } : null}
       machines={sidebarMachines}
       projects={sidebarProjects}
+      {cloudProjects}
+      {driveMachines}
       loading={machines.list.some((entry) => entry.status !== "offline" && !entry.server.state && !entry.cached)}
       selected={active && app?.threadId ? { machineId: active.id, threadId: app.threadId } : null}
       send={sendTo}
@@ -507,6 +519,7 @@
         composer?.focus();
       }}
       onAddProject={() => (dialog = { kind: "add" })}
+      onMirror={(machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } })}
       onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
       onSettings={() => openSettings()}
       onBrands={openBrands}
@@ -867,7 +880,9 @@
   {#if dialog?.kind === "add"}
     <AddProjectDialog
       machines={machines.list}
+      mirror={dialog.mirror}
       onAdd={(machineId, source, collectionId) => sendAndOpen(machineId, { type: "add_project", source, ...(collectionId ? { collectionId } : {}) })}
+      onMirror={(machineId, folderId, dir) => sendAndOpen(machineId, { type: "mirror_from_drive", folderId, dir })}
       onClose={() => (dialog = null)}
     />
   {:else if settingsDialog}

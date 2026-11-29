@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectSummary, ThreadSummary } from "#shared/protocol.ts";
 import { deriveProjectIdentity, firstEmoji, monogramText, parseProjectIcon } from "#shared/project-icon.ts";
 import {
+  cloudOnlyProjects,
   createWorkingTracker,
   isUnread,
   isWoke,
@@ -238,6 +239,24 @@ describe("several machines", () => {
 
   it("finds threads on every machine", () => {
     expect(searchThreads(projects, "promo").map((entry) => entry.key)).toEqual(["this:t", "rig:t", "rig:u", "this:s"]);
+  });
+
+  it("lists a project on Google Drive as cloud only when no machine has a copy, once for two machines on one Drive", () => {
+    const withCopy = machineProjects([{ id: "rig", projects: [summary("p", [], { name: "Promo", drive: { folderId: "f-promo" } })], offline: false }]);
+    const onDrive = (projectId: string | null) => ({
+      listing: false,
+      problem: null,
+      projects: [
+        { folderId: "f-week", name: "Week 1", place: ["Ferret Media", "Weekly"], projectId: null },
+        { folderId: "f-promo", name: "Promo", place: ["Ferret Media"], projectId },
+      ],
+    });
+    const cloud = cloudOnlyProjects(withCopy, [
+      { id: "this", drive: onDrive(null) },
+      { id: "rig", drive: onDrive("p") },
+      { id: "laptop", drive: undefined },
+    ]);
+    expect(cloud).toEqual([{ folderId: "f-week", name: "Week 1", place: ["Ferret Media", "Weekly"], machineId: "this", key: "this:drive:f-week" }]);
   });
 });
 
