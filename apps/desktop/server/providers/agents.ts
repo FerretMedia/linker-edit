@@ -3,15 +3,22 @@
 // asks the CLI about itself and never sends a prompt.
 import * as fs from "node:fs";
 import * as os from "node:os";
-import type { SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
-import { isAgentInstalling, type AgentInstall, type AgentStatus, type Provider } from "../../shared/protocol.ts";
-import type { SettingsStore } from "../settings.ts";
+import type { ModelInfo, SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
+import {
+  isAgentInstalling,
+  type AgentInstall,
+  type AgentModel,
+  type AgentStatus,
+  type ModelChoice,
+  type Provider,
+} from "../../shared/protocol.ts";
+import type { Settings, SettingsStore } from "../settings.ts";
 import { probeAntigravity } from "./antigravity.ts";
 import type { AgentInstaller } from "./antigravity-install.ts";
-import { codexVersion, withClaude, withCodexAppServer } from "./cli.ts";
+import { claudeExecutable, codexExecutable, codexVersion, quoteExecutable, withClaude, withCodexAppServer, type CodexRequest } from "./cli.ts";
 
-/** What one check found. */
-export type AgentProbe = Pick<AgentStatus, "version" | "account" | "message"> & {
+/** What one check found. Without models, the last good check's stay. */
+export type AgentProbe = Pick<AgentStatus, "version" | "account" | "message" | "signInFullPath" | "models"> & {
   state: "ready" | "signed_out" | "not_installed" | "error";
   signIn?: string;
 };
@@ -49,6 +56,59 @@ export function claudeProbe(init: Pick<SDKControlInitializeResponse, "account" |
   return { state: "ready", version, account: { ...(email ? { email } : {}), ...(plan ? { plan } : {}) } };
 }
 
+/** Claude Code's models from its initialize answer, each alias folded into the model it runs, by that model's id. */
+export function claudeModels(models: ModelInfo[]): AgentModel[] {
+  const id = (info: ModelInfo) => info.resolvedModel || info.value;
+  const fallback = models.find((info) => info.value === "default");
+  const found = new Map<string, AgentModel>();
+  // "default" names no model of its own: it says which one is the default, and is listed only when nothing else is that one.
+  for (const info of fallback ? [...models.filter((each) => each !== fallback), fallback] : models) {
+    if (!id(info) || found.has(id(info))) continue;
+    found.set(id(info), {
+      id: id(info),
+      name: info.displayName || id(info),
+      efforts: info.supportsEffort ? (info.supportedEffortLevels ?? []) : [],
+      ...(fallback && id(fallback) === id(info) ? { isDefault: true } : {}),
+    });
+  }
+  return [...found.values()];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
+
+/** Codex's models from app-server's model/list, every page of it, leaving out the ones it hides. */
+export async function codexModels(request: CodexRequest): Promise<AgentModel[]> {
+  const found = new Map<string, AgentModel>();
+  let cursor: string | undefined;
+  // A cursor that never ends can't keep a check going.
+  for (let page = 0; page < 20; page++) {
+    const answer = await request("model/list", cursor ? { cursor } : {});
+    const entries = isRecord(answer) && Array.isArray(answer.data) ? answer.data.filter(isRecord) : [];
+    for (const entry of entries) {
+      const id = text(entry.model) ?? text(entry.id);
+      if (!id || entry.hidden === true || found.has(id)) continue;
+      const efforts = (Array.isArray(entry.supportedReasoningEfforts) ? entry.supportedReasoningEfforts : [])
+        .map((effort) => (isRecord(effort) ? text(effort.reasoningEffort) : undefined))
+        .filter((effort) => effort !== undefined);
+      const defaultEffort = text(entry.defaultReasoningEffort);
+      found.set(id, {
+        id,
+        name: text(entry.displayName) ?? id,
+        efforts,
+        ...(defaultEffort && efforts.includes(defaultEffort) ? { defaultEffort } : {}),
+        ...(entry.isDefault === true ? { isDefault: true } : {}),
+      });
+    }
+    cursor = isRecord(answer) ? text(answer.nextCursor) : undefined;
+    if (!cursor) break;
+  }
+  return [...found.values()];
+}
+
+/** A sign-in command run by the CLI's full path, quoted for this computer's terminal. */
+const byFullPath = (file: string | null, args: string) => (file ? { signInFullPath: `${quoteExecutable(file)} ${args}` } : {});
+
 /** The slice of `codex app-server`'s account/read answer this reads. */
 export interface CodexAccountResponse {
   account?: { type?: string; email?: string | null; planType?: string | null } | null;
@@ -78,13 +138,24 @@ export const AGENTS: Record<Provider, Agent> = {
     label: "Claude",
     bundled: true,
     signIn: "claude auth login",
-    probe: () => withClaude(os.tmpdir(), async (query) => claudeProbe(await query.initializationResult())),
+    probe: () =>
+      withClaude(os.tmpdir(), async (query) => {
+        const init = await query.initializationResult();
+        const models = claudeModels(init.models ?? []);
+        return { ...claudeProbe(init), ...(models.length ? { models } : {}), ...byFullPath(claudeExecutable(), "auth login") };
+      }),
   },
   codex: {
     label: "Codex",
     bundled: true,
     signIn: "codex login",
-    probe: (version) => withCodexAppServer(version, async (request) => codexProbe((await request("account/read", {})) as CodexAccountResponse, codexVersion())),
+    probe: (version) =>
+      withCodexAppServer(version, async (request) => {
+        const probe = codexProbe((await request("account/read", {})) as CodexAccountResponse, codexVersion());
+        // Signed out, Codex may list none; the last good list stays then.
+        const models = await codexModels(request).catch(() => []);
+        return { ...probe, ...(models.length ? { models } : {}), ...byFullPath(codexExecutable(), "login") };
+      }),
   },
   antigravity: {
     label: "Antigravity",
@@ -97,6 +168,13 @@ export const AGENTS: Record<Provider, Agent> = {
 export const PROVIDERS = Object.keys(AGENTS) as Provider[];
 
 export const isProvider = (value: unknown): value is Provider => typeof value === "string" && Object.hasOwn(AGENTS, value);
+
+/** A model and effort as a client or the settings file gave them; null when either isn't a name. */
+export function modelChoice({ model, effort }: { model?: unknown; effort?: unknown }): ModelChoice | null {
+  const name = (value: unknown) => value === undefined || (typeof value === "string" && value.trim() !== "");
+  if (!name(model) || !name(effort)) return null;
+  return { ...(model === undefined ? {} : { model: model as string }), ...(effort === undefined ? {} : { effort: effort as string }) };
+}
 
 type FakeAgentEntry = AgentProbe & {
   install?: Partial<AgentInstall>;
@@ -334,7 +412,12 @@ export function createAgents({
   const enabled = new Set(PROVIDERS.filter((provider) => saved[provider]?.enabled !== false));
   // A hand-edited file can't leave nothing to talk to.
   if (enabled.size === 0) for (const provider of PROVIDERS) enabled.add(provider);
-  const found = new Map<Provider, Pick<AgentStatus, "state" | "version" | "account" | "message" | "checkedAt"> & { signIn?: string }>();
+  const newThreads = new Map(PROVIDERS.map((provider) => [provider, modelChoice(saved[provider] ?? {}) ?? {}]));
+  const persist = () =>
+    settings?.save({
+      agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each), ...newThreads.get(each) }])) as Settings["agents"],
+    });
+  const found = new Map<Provider, Omit<AgentProbe, "state"> & Pick<AgentStatus, "state" | "checkedAt">>();
   const running = new Map<Provider, Promise<void>>();
   const probeEpoch = new Map<Provider, number>();
 
@@ -354,9 +437,24 @@ export function createAgents({
       account: state === "ready" ? (last?.account ?? null) : null,
       ...(state === "signed_out" || state === "not_installed" || state === "error" ? { message: last?.message } : {}),
       signIn: last?.signIn ?? AGENTS[provider].signIn,
+      ...(last?.signInFullPath ? { signInFullPath: last.signInFullPath } : {}),
       checkedAt: last?.checkedAt ?? null,
       ...(install ? { install } : {}),
+      models: last?.models ?? [],
+      newThreads: newThreads.get(provider)!,
     };
+  }
+
+  /** Why this agent can't run the choice; null when it can. What `kept` has already runs even when the CLI no longer lists it. */
+  function choiceRefusal(provider: Provider, choice: ModelChoice, kept: ModelChoice): string | null {
+    const { label } = AGENTS[provider];
+    const models = found.get(provider)?.models ?? [];
+    const model = models.find((each) => (choice.model === undefined ? each.isDefault : each.id === choice.model));
+    const keeps = choice.model === kept.model;
+    if (choice.model !== undefined && !model && !keeps) return `${label} doesn't list the model "${choice.model}". Check again in Settings → Agents.`;
+    if (choice.effort === undefined) return null;
+    if (model) return model.efforts.includes(choice.effort) ? null : `${model.name} doesn't take the effort "${choice.effort}".`;
+    return keeps && choice.effort === kept.effort ? null : `${label} hasn't listed which efforts ${choice.model ?? "its default model"} takes.`;
   }
 
   /** One check of an agent at a time; shown says "Checking…" until it's done, as when the user asked for it. */
@@ -377,7 +475,8 @@ export function createAgents({
       .then((result) => {
         running.delete(provider);
         if ((probeEpoch.get(provider) ?? 0) !== myEpoch) return;
-        found.set(provider, { ...result, checkedAt: new Date().toISOString() });
+        // A check that listed no models, as a failed one, keeps the last good list.
+        found.set(provider, { ...result, models: result.models ?? found.get(provider)?.models, checkedAt: new Date().toISOString() });
         changed();
       });
     running.set(provider, run);
@@ -414,7 +513,7 @@ export function createAgents({
       if (!current.canInstall) return current.message ?? `Automatic installation isn't available for ${AGENTS[provider].label}.`;
       if (!enabled.has(provider)) {
         enabled.add(provider);
-        settings?.save({ agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each) }])) });
+        persist();
       }
       changed();
       void installer.start().then(
@@ -443,6 +542,18 @@ export function createAgents({
       await recheckAfterChange(provider);
       return null;
     },
+    /** What its new threads start with. */
+    newThreads: (provider: Provider) => newThreads.get(provider)!,
+    choiceRefusal,
+    /** Why its new threads can't start with this; null when they will. */
+    setNewThreads(provider: Provider, choice: ModelChoice): string | null {
+      const refusal = choiceRefusal(provider, choice, newThreads.get(provider)!);
+      if (refusal) return refusal;
+      newThreads.set(provider, choice);
+      persist();
+      changed();
+      return null;
+    },
     /** Why it can't be turned on or off; null when it was. */
     setEnabled(provider: Provider, on: boolean): string | null {
       if (enabled.has(provider) === on) return null;
@@ -454,7 +565,7 @@ export function createAgents({
       }
       if (on) enabled.add(provider);
       else enabled.delete(provider);
-      settings?.save({ agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each) }])) });
+      persist();
       changed();
       if (on) void check(provider, true);
       return null;

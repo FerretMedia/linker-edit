@@ -14,17 +14,13 @@ describe("settings", () => {
     expect(fileSettings(file).load()).toEqual({ approvalMode: "ask" });
   });
 
-  it("keeps whether this computer has Resolve and which agents are on, next to the approval mode", () => {
+  it("keeps whether this computer has Resolve, which agents are on and what their new threads run, next to the approval mode", () => {
     const file = tempFile();
+    const agents = { claude: { enabled: true, model: "claude-fable-5-2", effort: "max" }, codex: { enabled: false }, antigravity: { enabled: true, effort: "low" } };
     fileSettings(file).save({ approvalMode: "ask" });
     fileSettings(file).save({ resolveHere: false });
-    fileSettings(file).save({ defaultProvider: "antigravity", agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: true } } });
-    expect(fileSettings(file).load()).toEqual({
-      approvalMode: "ask",
-      resolveHere: false,
-      defaultProvider: "antigravity",
-      agents: { claude: { enabled: true }, codex: { enabled: false }, antigravity: { enabled: true } },
-    });
+    fileSettings(file).save({ defaultProvider: "antigravity", agents });
+    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", resolveHere: false, defaultProvider: "antigravity", agents });
   });
 
   it("ignores a broken file and values it doesn't know", () => {
@@ -38,8 +34,8 @@ describe("settings", () => {
       JSON.stringify({ approvalMode: "yes", resolveHere: "no", autoSettleAfterDays: 0.5, defaultProvider: "gemini", agents: { codex: { enabled: "no" }, gemini: { enabled: false } } }),
     );
     expect(fileSettings(file).load()).toEqual({});
-    fs.writeFileSync(file, JSON.stringify({ agents: { codex: { enabled: false }, claude: null } }));
-    expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false } } });
+    fs.writeFileSync(file, JSON.stringify({ agents: { codex: { enabled: false, model: 5, effort: "high" }, claude: null, antigravity: { model: " " } } }));
+    expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false, effort: "high" } } });
     fs.writeFileSync(file, JSON.stringify({ autoSettleAfterDays: null }));
     expect(fileSettings(file).load()).toEqual({ autoSettleAfterDays: null });
   });

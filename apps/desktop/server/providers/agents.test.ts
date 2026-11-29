@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentInstall, Provider } from "../../shared/protocol.ts";
-import { claudeProbe, codexProbe, createAgents, type AgentProbe } from "./agents.ts";
+import { claudeModels, claudeProbe, codexModels, codexProbe, createAgents, type AgentProbe } from "./agents.ts";
 import type { AgentInstaller } from "./antigravity-install.ts";
 
 // The answers are the CLIs' own, as Claude Code 2.1.316 and Codex 0.166.0 gave them, signed in and out.
@@ -41,6 +41,84 @@ describe("agent checks", () => {
     const out = codexProbe({ account: null, requiresOpenaiAuth: true }, version);
     expect(out).toMatchObject({ state: "signed_out", version, account: null });
     expect(out.message).toContain('"codex login"');
+  });
+
+  it("lists Claude Code's models once each, by the model an alias runs, from its initialize answer", () => {
+    const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
+    const row = (value: string, resolvedModel: string, displayName: string, levels: readonly string[] | null = efforts) => ({
+      value,
+      resolvedModel,
+      displayName,
+      description: "",
+      ...(levels ? { supportsEffort: true, supportedEffortLevels: [...levels] as (typeof efforts)[number][] } : {}),
+    });
+    expect(
+      claudeModels([
+        row("default", "claude-opus-5-5", "Default (recommended)"),
+        row("opus", "claude-opus-5-5", "Opus 5.5"),
+        row("claude-fable-5-2", "claude-fable-5-2", "Fable 5.2"),
+        row("fable", "claude-fable-5-1", "Fable 5.1"),
+        row("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001", "Haiku 4.5", null),
+        row("claude-opus-4-6", "claude-opus-4-6", "Opus 4.6", ["low", "medium", "high", "max"]),
+      ]),
+    ).toEqual([
+      { id: "claude-opus-5-5", name: "Opus 5.5", efforts: [...efforts], isDefault: true },
+      { id: "claude-fable-5-2", name: "Fable 5.2", efforts: [...efforts] },
+      { id: "claude-fable-5-1", name: "Fable 5.1", efforts: [...efforts] },
+      { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", efforts: [] },
+      { id: "claude-opus-4-6", name: "Opus 4.6", efforts: ["low", "medium", "high", "max"] },
+    ]);
+  });
+
+  it("lists Codex's models from every page of app-server's model/list, leaving out hidden ones", async () => {
+    const asked: unknown[] = [];
+    const pages: unknown[] = [
+      {
+        data: [
+          {
+            id: "gpt-6-luna",
+            model: "gpt-6-luna",
+            displayName: "GPT-6-Luna",
+            hidden: false,
+            isDefault: true,
+            supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }],
+            defaultReasoningEffort: "medium",
+          },
+          { id: "codex-auto-review", model: "codex-auto-review", displayName: "Auto review", hidden: true, supportedReasoningEfforts: [] },
+        ],
+        nextCursor: "page-2",
+      },
+      {
+        data: [{ id: "gpt-5.6-terra", model: "gpt-5.6-terra", displayName: "GPT-5.6-Terra", supportedReasoningEfforts: [{ reasoningEffort: "ultra" }] }],
+        nextCursor: null,
+      },
+    ];
+    const models = await codexModels(async (method, params) => {
+      asked.push([method, params]);
+      return pages.shift();
+    });
+    expect(asked).toEqual([
+      ["model/list", {}],
+      ["model/list", { cursor: "page-2" }],
+    ]);
+    expect(models).toEqual([
+      { id: "gpt-6-luna", name: "GPT-6-Luna", efforts: ["low", "medium", "high"], defaultEffort: "medium", isDefault: true },
+      { id: "gpt-5.6-terra", name: "GPT-5.6-Terra", efforts: ["ultra"] },
+    ]);
+  });
+
+  it("keeps the last good model list when a check fails", async () => {
+    const opus = { id: "claude-opus-5-5", name: "Opus 5.5", efforts: ["high"], isDefault: true };
+    let answer: AgentProbe = { state: "ready", version: "2.1.316", account: null, models: [opus] };
+    let settle = () => {};
+    const agents = createAgents({ probe: async () => answer, changed: () => settle() });
+    const checked = () => new Promise<void>((resolve) => (settle = () => void (agents.state("claude") !== "checking" && resolve())));
+    await checked();
+    answer = { state: "error", version: "2.1.316", account: null, message: "Claude Code didn't answer in 20 seconds." };
+    const again = checked();
+    agents.check();
+    await again;
+    expect(agents.statuses()[0]).toMatchObject({ state: "error", models: [opus] });
   });
 
   it("handles not_installed in fallback, setEnabled, and refusal re-checks with custom sign-in commands", async () => {

@@ -2,8 +2,9 @@
 // Protocol details follow T3 Code's Antigravity ACP integration (MIT, see NOTICE).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import * as os from "node:os";
 import * as readline from "node:readline";
-import type { ApprovalMode, ToolStatus } from "../../shared/protocol.ts";
+import type { AgentModel, ApprovalMode, ModelChoice, ToolStatus } from "../../shared/protocol.ts";
 import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import type { AppConfig } from "../config.ts";
 import { EDITING_RULES, LINKER_MCP_NAME } from "../rules.ts";
@@ -34,6 +35,7 @@ export interface AntigravityProbe {
   account: { email?: string; plan?: string } | null;
   message?: string;
   signIn?: string;
+  models?: AgentModel[];
 }
 
 export class AcpRpcError extends Error {
@@ -221,6 +223,66 @@ const acpProbeEnv = (): NodeJS.ProcessEnv => ({
   AGY_CLI_DISABLE_AUTO_UPDATE: "true",
 });
 
+/** A select option of an ACP session's configOptions, its grouped choices flattened, as T3 Code reads them. */
+interface AcpSelect {
+  id: string;
+  currentValue?: string;
+  choices: { value: string; name: string }[];
+}
+
+function acpSelect(configOptions: unknown, match: (option: Record<string, unknown>) => boolean): AcpSelect | undefined {
+  const option = Array.isArray(configOptions) ? configOptions.find((each) => isRecord(each) && each.type === "select" && match(each)) : undefined;
+  if (!isRecord(option) || typeof option.id !== "string") return undefined;
+  const entries = (Array.isArray(option.options) ? option.options : []).flatMap((entry: unknown) =>
+    isRecord(entry) && Array.isArray(entry.options) ? entry.options : [entry],
+  );
+  const choices = entries.flatMap((entry: unknown) =>
+    isRecord(entry) && typeof entry.value === "string" && entry.value.trim()
+      ? [{ value: entry.value, name: typeof entry.name === "string" && entry.name.trim() ? entry.name : entry.value }]
+      : [],
+  );
+  return { id: option.id, ...(typeof option.currentValue === "string" ? { currentValue: option.currentValue } : {}), choices };
+}
+
+const modelSelect = (configOptions: unknown) => acpSelect(configOptions, (option) => option.id === "model" || option.category === "model");
+/** Antigravity 1.4 and later report a model's thinking as its own option, and only for the session's model. */
+const thoughtSelect = (configOptions: unknown) => acpSelect(configOptions, (option) => option.category === "thought_level");
+const configOptionsOf = (answer: unknown) => (isRecord(answer) && Array.isArray(answer.configOptions) ? answer.configOptions : undefined);
+
+/**
+ * Antigravity's models, from a session that is never prompted, so reading them costs nothing. A model's thought
+ * levels show only while it is the session's model, so each one is picked in turn, as T3 Code does.
+ */
+export async function antigravityModels(acp: Pick<AcpClient, "request">, cwd: string): Promise<AgentModel[]> {
+  const created = await acp.request("session/new", { cwd, mcpServers: [] });
+  const sessionId = isRecord(created) ? created.sessionId : undefined;
+  const model = modelSelect(configOptionsOf(created));
+  if (typeof sessionId !== "string" || !model) return [];
+  const levels = new Map<string, AcpSelect | undefined>();
+  if (model.currentValue) levels.set(model.currentValue, thoughtSelect(configOptionsOf(created)));
+  for (const { value } of model.choices) {
+    if (levels.has(value)) continue;
+    const answer = await acp.request("session/set_config_option", { sessionId, configId: model.id, value }).catch(() => undefined);
+    levels.set(value, thoughtSelect(configOptionsOf(answer)));
+  }
+  const seen = new Set<string>();
+  return model.choices.flatMap(({ value, name }) => {
+    if (seen.has(value)) return [];
+    seen.add(value);
+    const thought = levels.get(value);
+    const efforts = thought?.choices.map((choice) => choice.value) ?? [];
+    return [
+      {
+        id: value,
+        name,
+        efforts,
+        ...(thought?.currentValue && efforts.includes(thought.currentValue) ? { defaultEffort: thought.currentValue } : {}),
+        ...(value === model.currentValue ? { isDefault: true } : {}),
+      },
+    ];
+  });
+}
+
 export interface VerifyAntigravityOptions {
   spawnAcp?: SpawnAcp;
   timeoutMs?: number;
@@ -293,13 +355,15 @@ export async function probeAntigravity(
         agentVersion = typeof init?.agentInfo?.version === "string" ? init.agentInfo.version : null;
         try {
           await client.request("authenticate", { methodId: "oauth-personal" });
-          return { state: "ready", version: agentVersion, account: null, signIn };
         } catch (error) {
           if (isAntigravitySignInError(error)) {
             return { state: "signed_out", version: agentVersion, account: null, signIn, message: `Run "${signIn}" in a terminal, then check again.` };
           }
           return { state: "error", version: agentVersion, account: null, signIn, message: errorText(error) };
         }
+        // Only a signed-in Antigravity lists its models; the last good list stays when it can't.
+        const models = await antigravityModels(client, os.tmpdir()).catch(() => []);
+        return { state: "ready", version: agentVersion, account: null, signIn, ...(models.length ? { models } : {}) };
       })(),
       timeout.promise,
     ]);
