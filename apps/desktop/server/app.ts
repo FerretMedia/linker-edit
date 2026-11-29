@@ -40,9 +40,11 @@ import { libraryFile } from "./library/serve.ts";
 import { sortFolder } from "./library/sort.ts";
 import { describeFile, LIBRARY_IMPORT, LIBRARY_SEARCH, libraryImport, queryFromInput } from "./library/tools.ts";
 import type { LinkerService } from "./linker.ts";
+import type { GoogleAuth } from "./drive/auth.ts";
+import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { NEW_THREAD_SIDEBAR, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROJECT_KINDS } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
@@ -56,6 +58,7 @@ import { AUTO_SETTLE_DAYS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
+import type { StorageService } from "./storage/storage.ts";
 import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
 import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
@@ -104,6 +107,10 @@ export interface AppOptions {
   remote?: RemoteAccessService;
   /** The optional Linker account. */
   linker?: LinkerService;
+  /** The Google account for Drive; none in a build without Linker-Edit's Google client. */
+  google?: GoogleAuth;
+  /** Syncs the projects this computer mirrors from Google Drive. */
+  driveSync?: Pick<DriveSyncService, "start" | "stop" | "status" | "onStatus" | "onChanged">;
   /** Linker Connect: this computer at its own address at Linker, for your other computers. */
   connect?: ConnectService;
   /** Choices kept across restarts, such as supervised mode. */
@@ -118,6 +125,8 @@ export interface AppOptions {
   study?: StudyService;
   /** Token usage and subscription limits of this computer's Claude Code and Codex, for the usage page. */
   usage?: UsageService;
+  /** Disks and project sizes on this computer and the user's others, for Settings > Computers and storage. */
+  storage?: StorageService;
 }
 
 /** Starts the chat line that marks an approved edit; feedback rounds are counted from the last one. */
@@ -263,7 +272,12 @@ export function createApp(options: AppOptions) {
     });
     projects.set(saved.id, state);
     for (const thread of savedThreads) addThread(saved.id, thread);
+    syncDrive(saved);
     return state;
+  }
+
+  function syncDrive(saved: SavedProject) {
+    if (saved.drive && saved.mirrored) options.driveSync?.start(saved.id, saved.dir, saved.drive);
   }
 
   function addThread(projectId: string, saved: SavedThread): Thread {
@@ -600,6 +614,7 @@ export function createApp(options: AppOptions) {
       threads: projectThreads(saved.id).map((thread) => thread.summary()),
       setup: saved.kind === "setup",
       autonomous: collections.autonomous(saved),
+      sync: options.driveSync?.status(saved.id),
     }));
   }
 
@@ -643,6 +658,7 @@ export function createApp(options: AppOptions) {
       connect: options.connect?.status() ?? NO_CONNECT,
       computer: os.hostname(),
       linker: options.linker?.status() ?? { state: "signed_out", problem: null },
+      googleDrive: options.google?.status() ?? { state: "not_set_up" },
       collections: collections.summaries(),
       skills: collections.sharedSkills(),
     } satisfies Partial<AppMeta>;
@@ -680,6 +696,7 @@ export function createApp(options: AppOptions) {
       computer: shared.computer,
       setup: options.setup ?? null,
       linker: shared.linker,
+      googleDrive: shared.googleDrive,
       collections: shared.collections,
       skills: shared.skills,
     };
@@ -730,6 +747,15 @@ export function createApp(options: AppOptions) {
   options.remote?.onStatus(sendMeta);
   options.linker?.onStatus(() => {
     collections.syncBrands();
+    sendMeta();
+  });
+  options.google?.onStatus(sendMeta);
+  options.driveSync?.onStatus(sendMeta);
+  options.driveSync?.onChanged((projectId, files) => {
+    const project = projects.get(projectId);
+    // Another computer's name, icon or brand for the project came down with its linker-edit.json.
+    if (!project || !files.includes(PROJECT_FILE)) return;
+    project.saved = store.reload(project.saved);
     sendMeta();
   });
   options.connect?.onStatus(sendMeta);
@@ -1086,6 +1112,7 @@ export function createApp(options: AppOptions) {
     }
     projects.delete(projectId);
     store.removeProject(projectId);
+    options.driveSync?.stop(projectId);
     for (const [client, view] of clients) {
       if (view.threadId && !threads.has(view.threadId)) {
         clients.set(client, { threadId: defaultThread() });
@@ -1579,6 +1606,12 @@ export function createApp(options: AppOptions) {
       case "refresh_brands":
         options.linker?.listOrgs().catch((error: unknown) => toast(client, errorText(error)));
         break;
+      case "google_cancel_sign_in":
+        options.google?.cancel();
+        break;
+      case "google_sign_out":
+        void options.google?.signOut();
+        break;
       case "set_resolve_here":
         if (typeof message.resolveHere === "boolean") setResolveHere(message.resolveHere);
         break;
@@ -1684,6 +1717,16 @@ export function createApp(options: AppOptions) {
     handleMessage,
     refreshResolve,
     prepareTranscription,
+    /** Puts a project in a folder on Google Drive and keeps this computer's copy in sync with it, both ways. */
+    mirrorOnDrive(projectId: string, drive: DriveLink) {
+      const project = projects.get(projectId);
+      if (!project) throw new Error("That project isn't in Linker-Edit.");
+      project.saved = { ...project.saved, drive, mirrored: true };
+      store.saveProject(project.saved);
+      project.history?.commitProjectFile("Put the project on Google Drive").catch((error: unknown) => console.error("Couldn't commit linker-edit.json", error));
+      syncDrive(project.saved);
+      sendMeta();
+    },
     /** A newer release the UI offers, or null. */
     setUpdate(version: string | null) {
       if (version === update) return;
@@ -1699,6 +1742,15 @@ export function createApp(options: AppOptions) {
     },
     previewFile: (name: string) => options.preview?.file(name) ?? null,
     usage: options.usage ?? null,
+    storage: options.storage ?? null,
+    /** This computer's report. Brands' setup threads hold no footage, so their folders aren't measured. */
+    measureStorage: () => {
+      if (!options.storage) return Promise.reject(new Error("Storage isn't measured in this build."));
+      const measured = [...projects.values()]
+        .filter(({ saved }) => !saved.setup)
+        .map(({ saved }) => ({ projectId: saved.id, name: projectName(saved), dir: saved.dir }));
+      return options.storage.measure((options.connect?.status() ?? NO_CONNECT).computerId, measured);
+    },
     playableTimeline: async (projectId: string | null, id: string | null, commit: string | null) => {
       const project = projectId ? projects.get(projectId) : undefined;
       if (!project?.history) throw new Error("This project has no edit history, so there is nothing to play.");

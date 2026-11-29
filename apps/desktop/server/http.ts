@@ -9,6 +9,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type Computer, type Hello, type LinkedComputer } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import type { LinkerService } from "./linker.ts";
+import type { GoogleAuth } from "./drive/auth.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import type { Sessions } from "./connect/sessions.ts";
 import type { WebOrigins } from "./connect/webOrigins.ts";
@@ -177,6 +178,9 @@ const noRemote: RemoteRoutes = { gate: () => null, computers: async () => [] };
 /** Signing in with Linker in the browser; see server/linker.ts. */
 export type LinkerRoutes = Pick<LinkerService, "start" | "finish">;
 
+/** Signing in to Google Drive in the browser; see server/drive/auth.ts. */
+export type GoogleRoutes = Pick<GoogleAuth, "start">;
+
 /** Linker Connect (server/connect/connect.ts): this computer's tunnel, and opening your other computers. */
 export type ConnectRoutes = Pick<ConnectService, "host" | "admit" | "redeem" | "open" | "others" | "sessionOn"> & {
   sessions: Pick<Sessions, "enter" | "check" | "onRevoke" | "ticket" | "checkTicket">;
@@ -272,6 +276,7 @@ export function createServer(
   remote: RemoteRoutes = noRemote,
   linker?: LinkerRoutes,
   connect?: ConnectRoutes,
+  google?: GoogleRoutes,
 ): http.Server {
   const gate = remote.gate;
   const connectHost = () => connect?.host() ?? null;
@@ -361,13 +366,18 @@ export function createServer(
       json(200, { app: "linker-edit", name: os.hostname(), version: app.version, protocol: PROTOCOL_VERSION } satisfies Hello);
       return;
     }
-    if (urlPath === "/api/machines" || urlPath.startsWith("/machines/")) {
+    if (urlPath === "/api/machines" || urlPath === "/api/machines/storage" || urlPath.startsWith("/machines/")) {
       if (!fromOwnWindow(req)) {
         json(403, { error: "Not allowed." });
         return;
       }
       if (urlPath.startsWith("/machines/")) await machines.proxy(req, res);
-      else json(200, await machines.list(query.get("fresh") === "1"));
+      else if (urlPath === "/api/machines") json(200, await machines.list(query.get("fresh") === "1"));
+      else if (!app.storage) json(404, { error: "Storage isn't measured in this build." });
+      else {
+        const id = query.get("id") ?? "";
+        json(200, await app.storage.card(id, () => machines.ask(id, "/api/storage")));
+      }
       return;
     }
     if (source !== "local" && connect) {
@@ -506,6 +516,20 @@ export function createServer(
       }
       return;
     }
+    if (urlPath === "/api/google/sign-in") {
+      if (!google) {
+        page(404, "Google Drive isn't set up", "This build of Linker-Edit can't sign in to Google.");
+      } else if (source !== "local") {
+        // Google sends the browser back to 127.0.0.1, which is only this computer.
+        page(403, "Sign in on the computer itself", "Google can only sign in on the computer Linker-Edit runs on.");
+      } else {
+        google
+          .start()
+          .then((location) => res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end())
+          .catch((error: unknown) => page(502, "Couldn't start signing in", error instanceof Error ? error.message : String(error)));
+      }
+      return;
+    }
     if (urlPath === "/api/transcribe") {
       handleAgentCall(apiToken, req, res, (body) => transcribe(app, body));
       return;
@@ -546,6 +570,14 @@ export function createServer(
         .playableTimeline(query.get("project") || null, query.get("id") || null, query.get("commit") || null)
         .then((timeline) => (timeline ? json(200, timeline) : json(404, { error: "That timeline isn't in Resolve or in that save." })))
         .catch((error: unknown) => json(500, { error: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
+    // What this computer's disks and projects take, for the computer that shows every computer's.
+    if (urlPath === "/api/storage") {
+      app.measureStorage().then(
+        (report) => json(200, report),
+        (error: unknown) => json(500, { error: error instanceof Error ? error.message : String(error) }),
+      );
       return;
     }
     if (urlPath === "/api/usage" || urlPath === "/api/usage/limits") {

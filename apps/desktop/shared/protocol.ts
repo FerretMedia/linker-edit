@@ -106,7 +106,16 @@ export interface ProjectSummary extends ProjectSidebarState {
   setup: boolean;
   /** Its agent makes the first cut without asking: its own choice, or its brand's, sub-brand's or series'. */
   autonomous: boolean;
+  /** Only for a project on Google Drive that this computer mirrors. Missing from older servers. */
+  sync?: DriveSync;
 }
+
+/** How a mirrored project's sync with Google Drive stands on its computer. */
+export type DriveSync =
+  | { state: "synced" }
+  /** Bytes moved out of what this pass moves; total is 0 until the pass knows. */
+  | { state: "syncing"; done: number; total: number }
+  | { state: "error"; message: string };
 
 /** What a new video starts from. Only the title and the footage folder are needed. */
 export interface VideoBrief {
@@ -314,6 +323,16 @@ export type LinkerAccount =
       appUrl: string;
     };
 
+/** The Google account whose Drive keeps the projects, signed in on this computer. */
+export type GoogleDrive =
+  /** This build has no Google OAuth client, so it can't sign in to Google. */
+  | { state: "not_set_up" }
+  /** problem is why the last sign-in failed or ended, worded for the user. */
+  | { state: "signed_out"; problem: string | null }
+  /** Waiting for the browser to come back from Google. */
+  | { state: "signing_in" }
+  | { state: "signed_in"; email: string; name: string | null };
+
 /**
  * What GET /api/hello answers, which is how a page or another computer recognizes Linker-Edit. protocol is raised
  * only for a change that breaks a page of another version talking to this server (your own web address).
@@ -424,6 +443,29 @@ export interface Machine {
 export interface Machines {
   machines: Machine[];
 }
+
+/** Where a project is with Google Drive on this computer; until Drive sync lands, no project has one. */
+export type MirrorState = "cloud" | "downloading" | "mirrored" | "error";
+
+/** GET /api/storage: this computer's disks, and the space each project takes on it. */
+export interface ComputerStorage {
+  /** This computer's id at Linker (LinkerConnect.computerId); "" in builds without Linker Connect. */
+  computerId: string;
+  /** Every disk that holds a project, and the one with Linker-Edit's own data. */
+  disks: { path: string; label: string; totalBytes: number; freeBytes: number }[];
+  /** Largest first. localBytes is null when the project's folder isn't there, as on a drive that's unplugged. */
+  projects: { projectId: string; name: string; localBytes: number | null; cloudBytes: number | null; mirror: MirrorState | null }[];
+  measuredAt: string;
+}
+
+/**
+ * GET /api/machines/storage?id=<machine>: a computer's storage as this computer's server got it. One that doesn't
+ * answer shows the last report it gave, with why.
+ */
+export type StorageCard =
+  | { state: "fresh"; report: ComputerStorage }
+  | { state: "stale"; report: ComputerStorage; problem: string }
+  | { state: "none"; problem: string };
 
 /** GET /api/computers: this computer's name, and the user's other computers found over Tailscale. */
 export interface Computers {
@@ -537,6 +579,8 @@ export interface AppMeta {
   /** Null in tests and builds that don't say. */
   setup: ComputerSetup | null;
   linker: LinkerAccount;
+  /** Missing from older servers. */
+  googleDrive?: GoogleDrive;
   /** Every brand, sub-brand and series, brands first, each in the order it was made. */
   collections: CollectionSummary[];
   /** The skills every project gets: Linker-Edit's and your own. Missing from older servers. */
@@ -610,6 +654,9 @@ export type ClientMessage =
   | { type: "linker_sign_out" }
   /** Asks Linker again which orgs, so which brands, the person is in. */
   | { type: "refresh_brands" }
+  /** Stops waiting for a Google sign-in started in the browser (GET /api/google/sign-in starts one). */
+  | { type: "google_cancel_sign_in" }
+  | { type: "google_sign_out" }
   /** Downloads the speech engine now, or stops that download. */
   | { type: "transcription_setup" }
   | { type: "transcription_cancel" }
