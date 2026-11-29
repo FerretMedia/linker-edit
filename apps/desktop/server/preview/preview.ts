@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ResolveConnection } from "../resolve/connection.ts";
+import { shrinkImage } from "../resolve/media.ts";
 import { renderTimeline } from "../resolve/render.ts";
 
 /** What a render reports as it goes. */
@@ -15,12 +16,20 @@ export interface PreviewRenderer {
   render(timelineId: string | null, onEvent: (event: PreviewEvent) => void): { stop(): void };
   /** The rendered preview with this file name, or null. */
   file(name: string): string | null;
+  /** The picture of a timeline at a time in seconds, as Resolve exports it with color and effects. */
+  still(timelineId: string, seconds: number): Promise<{ data: Buffer; type: string }>;
 }
 
 const PREVIEW_FILE = /^preview-\d+\.mp4$/;
 
 /** A small MP4 of a timeline for the preview panel, rendered by Resolve. */
-export function createPreviewRenderer(options: { dir: string; connection: ResolveConnection; pollMs?: number }): PreviewRenderer {
+export function createPreviewRenderer(options: {
+  dir: string;
+  connection: ResolveConnection;
+  pollMs?: number;
+  /** Shrinks stills to JPEGs; without it they go out as Resolve's full-size PNGs. */
+  ffmpeg?: () => string;
+}): PreviewRenderer {
   const { dir, connection, pollMs = 500 } = options;
   return {
     render(timelineId, onEvent) {
@@ -49,6 +58,29 @@ export function createPreviewRenderer(options: { dir: string; connection: Resolv
     file(name) {
       const file = path.join(dir, name);
       return PREVIEW_FILE.test(name) && fs.existsSync(file) ? file : null;
+    },
+    async still(timelineId, seconds) {
+      fs.mkdirSync(dir, { recursive: true });
+      const out = fs.mkdtempSync(path.join(dir, "still-"));
+      try {
+        const { stills } = await connection.runScript<{ stills: { file: string; ok: boolean }[] }>(
+          "timeline_stills",
+          { timeline: timelineId, seconds: [seconds], dir: out.replaceAll("\\", "/"), size: 960 },
+          30,
+        );
+        const exported = stills[0];
+        if (!exported?.ok || !fs.existsSync(exported.file)) throw new Error("Resolve exported no picture there. Is a dialog open in Resolve?");
+        let ffmpeg: string | null = null;
+        try {
+          ffmpeg = options.ffmpeg?.() ?? null;
+        } catch {
+          // Without ffmpeg the full-size still goes out.
+        }
+        const file = await shrinkImage(ffmpeg, exported.file, 960);
+        return { data: fs.readFileSync(file), type: file.endsWith(".jpg") ? "image/jpeg" : "image/png" };
+      } finally {
+        fs.rmSync(out, { recursive: true, force: true });
+      }
     },
   };
 }

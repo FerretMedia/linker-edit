@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseProjectIcon } from "../../shared/project-icon.ts";
-import type { ChatItem, ContextUsage, LocalLink, ProjectIcon, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
+import { parseProjectKind } from "../../shared/project-kind.ts";
+import type { ChatItem, ContextUsage, LocalLink, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
 
 /** A thread as kept on disk, so a restart continues it. The sidebar fields are null in files from before them. */
 export interface SavedThread extends Omit<ThreadSidebarState, "createdAt"> {
@@ -25,6 +26,7 @@ export interface SavedProject {
   dir: string;
   /** Null shows the linked Resolve project's name. */
   name: string | null;
+  kind: ProjectKind;
   link: ResolveLink | null;
   local: LocalLink;
   /** In linker-edit.json, so a teammate sees the same icon. */
@@ -34,10 +36,19 @@ export interface SavedProject {
   archived: boolean;
   /** The workspace or series it is in. Missing in files from before workspaces. */
   collection?: ProjectCollection | null;
-  /** Holds its collection's setup threads rather than a Resolve project; see ProjectSummary.setup. */
-  setup?: boolean;
   /** Whether its agent makes the first cut without asking; missing follows its series or workspace. */
   autonomous?: boolean;
+  /** Its folder on Google Drive; missing for a project that isn't on Drive. */
+  drive?: DriveLink;
+  /** This computer keeps a copy of the project on Drive and syncs it both ways. */
+  mirrored?: boolean;
+}
+
+/** In linker-edit.json, so every computer syncs the same Drive folder. */
+export interface DriveLink {
+  folderId: string;
+  /** Drive's id for the Google account, so a computer signed in to another account leaves it alone. */
+  accountId: string;
 }
 
 /** The sidebar fields of a thread that has none yet. */
@@ -77,6 +88,8 @@ export interface ProjectStore {
   /** Registers a folder that already has a linker-edit.json, with the threads it has. */
   adopt(dir: string): { project: SavedProject; threads: SavedThread[] };
   saveProject(project: SavedProject): void;
+  /** The project as its files say now, after another computer's linker-edit.json came down from Drive. */
+  reload(project: SavedProject): SavedProject;
   /** Only forgets the project; its folder stays. */
   removeProject(id: string): void;
   saveThread(project: SavedProject, thread: SavedThread): void;
@@ -93,13 +106,20 @@ const VERSION = 1;
 interface ProjectFile {
   version: number;
   name: string | null;
+  /** Missing in files from before project kinds, which have only setup. */
+  kind?: ProjectKind;
   resolve: ResolveLink | null;
   /** Missing in files from before project icons. */
   icon?: ProjectIcon | null;
   collection?: ProjectCollection;
+  /** Written beside kind "setup" too, for an older Linker-Edit that reads only this. */
   setup?: boolean;
   autonomous?: boolean;
+  drive?: DriveLink;
 }
+
+/** This computer's side of a project: its link's local half, and the plan's Mirror for a project on Drive. */
+type LocalJson = LocalLink & { mirror?: { state: "mirrored" } };
 
 interface RegistryEntry {
   id: string;
@@ -226,28 +246,32 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
 
   function readProject({ id, dir, pinned, archived }: RegistryEntry): SavedProject {
     let file: ProjectFile | null = null;
-    let local: LocalLink = {};
+    let saved: LocalJson = {};
     try {
       file = readJson<ProjectFile>(path.join(dir, PROJECT_FILE));
       if (file && file.version !== VERSION) file = null;
-      local = readJson<LocalLink>(path.join(stateDir(dir), "local.json")) ?? {};
+      saved = readJson<LocalJson>(path.join(stateDir(dir), "local.json")) ?? {};
     } catch (error) {
       onError(error);
     }
+    const { mirror, ...local } = saved;
     // Files from before workspaces have none.
     const collection = file?.collection;
+    const drive = file?.drive;
     return {
       id,
       dir,
       name: file?.name ?? null,
+      kind: parseProjectKind(file ?? {}),
       link: file?.resolve ?? null,
       local,
       icon: parseProjectIcon(file?.icon),
       pinned: pinned === true,
       archived: archived === true,
       ...(collection && typeof collection.id === "string" ? { collection: { id: collection.id, name: String(collection.name ?? "") } } : {}),
-      ...(file?.setup === true ? { setup: true } : {}),
       ...(typeof file?.autonomous === "boolean" ? { autonomous: file.autonomous } : {}),
+      ...(typeof drive?.folderId === "string" && typeof drive.accountId === "string" ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
+      ...(mirror?.state === "mirrored" ? { mirrored: true } : {}),
     };
   }
 
@@ -306,14 +330,17 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       const file: ProjectFile = {
         version: VERSION,
         name: project.name,
+        kind: project.kind,
         resolve: project.link,
         ...(project.icon ? { icon: project.icon } : {}),
         ...(project.collection ? { collection: { id: project.collection.id, name: project.collection.name } } : {}),
-        ...(project.setup ? { setup: true } : {}),
+        ...(project.kind === "setup" ? { setup: true } : {}),
         ...(project.autonomous === undefined ? {} : { autonomous: project.autonomous }),
+        ...(project.drive ? { drive: project.drive } : {}),
       };
       writeJson(path.join(project.dir, PROJECT_FILE), file);
-      writeJson(path.join(stateDir(project.dir), "local.json"), project.local);
+      const local: LocalJson = { ...project.local, ...(project.mirrored ? { mirror: { state: "mirrored" } } : {}) };
+      writeJson(path.join(stateDir(project.dir), "local.json"), local);
       const entry = registry.projects.find((candidate) => candidate.id === project.id);
       if (entry && (entry.pinned === true) !== project.pinned) entry.pinned = project.pinned;
       if (entry && (entry.archived === true) !== project.archived) entry.archived = project.archived;
@@ -363,6 +390,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       return { project: readProject({ id, dir: resolved }), threads: readThreads(resolved) };
     },
     saveProject,
+    reload: ({ id, dir, pinned, archived }) => readProject({ id, dir, pinned, archived }),
     removeProject(id) {
       registry = { ...registry, projects: registry.projects.filter((entry) => entry.id !== id) };
       saveRegistry();

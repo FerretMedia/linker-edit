@@ -29,6 +29,7 @@ import { createCollections } from "./collections/collections.ts";
 import type { CollectionStore } from "./collections/store.ts";
 import { memoryCollectionStore } from "./collections/testing.ts";
 import { READ_SKILL, readSkill, type SkillRoot } from "./skills/skills.ts";
+import type { SkillsApi } from "./skills/sync.ts";
 import { ADD_LESSON, isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections/tools.ts";
 import { isStudyTool, type StudyService } from "./study/study.ts";
 import { browseFolders, expandHome } from "./folders.ts";
@@ -40,10 +41,13 @@ import { libraryFile } from "./library/serve.ts";
 import { sortFolder } from "./library/sort.ts";
 import { describeFile, LIBRARY_IMPORT, LIBRARY_SEARCH, libraryImport, queryFromInput } from "./library/tools.ts";
 import type { LinkerService } from "./linker.ts";
+import type { GoogleAuth } from "./drive/auth.ts";
+import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { NEW_THREAD_SIDEBAR, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
+import { PROJECT_KINDS } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
@@ -55,6 +59,7 @@ import { AUTO_SETTLE_DAYS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
+import type { StorageService } from "./storage/storage.ts";
 import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
 import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
@@ -84,8 +89,12 @@ export interface AppOptions {
   prepareFolder?: (dir: string, rules: string) => void;
   /** Brands, sub-brands and series; kept in memory only without it. */
   collections?: CollectionStore;
-  /** Skills every project gets, most general first. */
+  /** Linker-Edit's skills, which every project gets. */
   skills?: SkillRoot[];
+  /** The folder of your own skills, which every project gets too. */
+  ownSkills?: string;
+  /** Linker's copy of your own skills and your brands', and where a skill changed on both sides keeps this computer's copy. */
+  linkerSkills?: { api: SkillsApi; bin: string };
   /** Runs one of Linker-Edit's own Resolve tools for an agent working in the project folder dir. */
   resolveTools?: (
     tool: string,
@@ -103,6 +112,10 @@ export interface AppOptions {
   remote?: RemoteAccessService;
   /** The optional Linker account. */
   linker?: LinkerService;
+  /** The Google account for Drive; none in a build without Linker-Edit's Google client. */
+  google?: GoogleAuth;
+  /** Syncs the projects this computer mirrors from Google Drive. */
+  driveSync?: Pick<DriveSyncService, "start" | "stop" | "status" | "onStatus" | "onChanged">;
   /** Linker Connect: this computer at its own address at Linker, for your other computers. */
   connect?: ConnectService;
   /** Choices kept across restarts, such as supervised mode. */
@@ -117,6 +130,8 @@ export interface AppOptions {
   study?: StudyService;
   /** Token usage and subscription limits of this computer's Claude Code and Codex, for the usage page. */
   usage?: UsageService;
+  /** Disks and project sizes on this computer and the user's others, for Settings > Computers and storage. */
+  storage?: StorageService;
 }
 
 /** Starts the chat line that marks an approved edit; feedback rounds are counted from the last one. */
@@ -218,8 +233,10 @@ export function createApp(options: AppOptions) {
   const collections = createCollections({
     store: options.collections ?? memoryCollectionStore(),
     skills: options.skills ?? [],
+    ownSkills: options.ownSkills,
     projects: () => [...projects.values()].map((project) => project.saved),
     orgs: () => options.linker?.orgs() ?? null,
+    linkerSkills: options.linkerSkills && { ...options.linkerSkills, account: () => options.linker?.userId() ?? null },
     setCollection(projectId, collection, commitMessage) {
       const project = projects.get(projectId);
       if (!project) return;
@@ -237,7 +254,7 @@ export function createApp(options: AppOptions) {
 
   function projectName(saved: SavedProject): string {
     // Follows a rename of what it sets up.
-    if (saved.setup) return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
+    if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
   const resolveBusy = () => turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || toolCalls > 0;
@@ -254,8 +271,7 @@ export function createApp(options: AppOptions) {
   function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
-    // A setup project has no Resolve project, so nothing to keep a history of.
-    state.history = saved.setup ? undefined : options.createHistory?.(saved.dir, (open) => {
+    state.history = !PROJECT_KINDS[saved.kind].ownsResolveProject ? undefined : options.createHistory?.(saved.dir, (open) => {
       const link = state.saved.link;
       if (!link) return null;
       const same = link.projectId && open.id ? link.projectId === open.id : link.name === open.name;
@@ -263,7 +279,12 @@ export function createApp(options: AppOptions) {
     });
     projects.set(saved.id, state);
     for (const thread of savedThreads) addThread(saved.id, thread);
+    syncDrive(saved);
     return state;
+  }
+
+  function syncDrive(saved: SavedProject) {
+    if (saved.drive && saved.mirrored) options.driveSync?.start(saved.id, saved.dir, saved.drive);
   }
 
   function addThread(projectId: string, saved: SavedThread): Thread {
@@ -275,7 +296,7 @@ export function createApp(options: AppOptions) {
         options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved)),
       history: () => project.history,
       backup: () => (options.backupProject ? options.backupProject(project.saved.dir) : Promise.resolve(null)),
-      changeRefusal: async () => (visit ? VISIT_REFUSAL : project.saved.setup ? SETUP_REFUSAL : midTurnRefusal(project)),
+      changeRefusal: async () => (visit ? VISIT_REFUSAL : PROJECT_KINDS[project.saved.kind].ownsResolveProject ? midTurnRefusal(project) : SETUP_REFUSAL),
       endTurn: endVisit,
       claim() {
         if (resolveBusy()) return false;
@@ -352,7 +373,7 @@ export function createApp(options: AppOptions) {
   /** Why a thread of this project can't run against Resolve now; null when it can. */
   function projectRefusal(project: ProjectState): string | null {
     const open = openProject(resolve);
-    if (!open || project.saved.setup) return null;
+    if (!open || !PROJECT_KINDS[project.saved.kind].ownsResolveProject) return null;
     const { link } = project.saved;
     if (link) {
       if (isLinkedProject(link, project.saved.local, open)) return null;
@@ -410,8 +431,8 @@ export function createApp(options: AppOptions) {
   }
 
   async function checkBeforeTurn(project: ProjectState, ask: Ask | null): Promise<{ refusal: string } | { notice: string | null }> {
-    // Never linked to whatever Resolve has open: it studies files.
-    if (project.saved.setup) return { notice: null };
+    // Never linked to whatever Resolve has open.
+    if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return { notice: null };
     await refreshResolve();
     const refusal = projectRefusal(project);
     const { link } = project.saved;
@@ -432,7 +453,7 @@ export function createApp(options: AppOptions) {
       const visited = projects.get(visit.projectId);
       return visited && isOpen(visited) ? null : "Resolve doesn't have the visited project open any more. Call end_visit.";
     }
-    if (project.saved.setup) return null;
+    if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return null;
     if (!openProject(resolve)) await refreshResolve();
     if (resolve.state === "not_running") return "Resolve isn't running. Start it with start_resolve.";
     if (resolve.state === "blocked") {
@@ -449,7 +470,7 @@ export function createApp(options: AppOptions) {
   function listProjects(): string {
     const listed = [...projects.values()].flatMap((project) => {
       const { saved } = project;
-      if (!saved.link || saved.setup) return [];
+      if (!saved.link || !PROJECT_KINDS[saved.kind].ownsResolveProject) return [];
       return [
         {
           name: projectName(saved),
@@ -467,7 +488,7 @@ export function createApp(options: AppOptions) {
   /** The visit_project tool: another project in Resolve, read only, until end_visit or the end of the turn. */
   async function visitProject(own: ProjectState, input: Record<string, unknown>, thread: Thread, signal: AbortSignal | undefined): Promise<string> {
     const wanted = typeof input.project === "string" ? input.project.trim() : "";
-    const matches = [...projects.values()].filter(({ saved }) => saved.link && !saved.setup && (projectName(saved) === wanted || saved.id === wanted));
+    const matches = [...projects.values()].filter(({ saved }) => saved.link && PROJECT_KINDS[saved.kind].ownsResolveProject && (projectName(saved) === wanted || saved.id === wanted));
     const target = matches[0];
     if (!target?.saved.link || matches.length > 1) {
       throw new Error(matches.length > 1 ? `More than one project is called "${wanted}".` : `There is no project "${wanted}" in Linker-Edit. list_projects lists them.`);
@@ -528,7 +549,7 @@ export function createApp(options: AppOptions) {
       }
       default:
         if (visit) throw new Error(VISIT_REFUSAL);
-        if (project.saved.setup) throw new Error(SETUP_REFUSAL);
+        if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) throw new Error(SETUP_REFUSAL);
         return holdingResolve(() => startResolve(turn.thread, project, turn.signal));
     }
   }
@@ -589,6 +610,7 @@ export function createApp(options: AppOptions) {
     return [...projects.values()].map(({ saved }) => ({
       id: saved.id,
       name: projectName(saved),
+      kind: saved.kind,
       dir: saved.dir,
       link: saved.link,
       local: saved.local,
@@ -597,8 +619,9 @@ export function createApp(options: AppOptions) {
       pinned: saved.pinned,
       archived: saved.archived,
       threads: projectThreads(saved.id).map((thread) => thread.summary()),
-      setup: saved.setup === true,
+      setup: saved.kind === "setup",
       autonomous: collections.autonomous(saved),
+      sync: options.driveSync?.status(saved.id),
     }));
   }
 
@@ -642,8 +665,11 @@ export function createApp(options: AppOptions) {
       connect: options.connect?.status() ?? NO_CONNECT,
       computer: os.hostname(),
       linker: options.linker?.status() ?? { state: "signed_out", problem: null },
+      googleDrive: options.google?.status() ?? { state: "not_set_up" },
       collections: collections.summaries(),
       skills: collections.sharedSkills(),
+      ownSkills: collections.ownSkills(),
+      ownSkillsSync: collections.ownSkillsSync(),
     } satisfies Partial<AppMeta>;
   }
 
@@ -670,6 +696,7 @@ export function createApp(options: AppOptions) {
       context: entry?.thread.context ?? null,
       blocked: entry ? blockedFor(entry.thread, entry.projectId) : null,
       createsProjects: true,
+      skillsFromGit: true,
       opening,
       applying,
       reopen: previous && entry && project?.saved.link && !entry.thread.busy && isOpen(project) ? previous.link.name : null,
@@ -679,8 +706,11 @@ export function createApp(options: AppOptions) {
       computer: shared.computer,
       setup: options.setup ?? null,
       linker: shared.linker,
+      googleDrive: shared.googleDrive,
       collections: shared.collections,
       skills: shared.skills,
+      ownSkills: shared.ownSkills,
+      ownSkillsSync: shared.ownSkillsSync,
     };
   }
 
@@ -729,6 +759,19 @@ export function createApp(options: AppOptions) {
   options.remote?.onStatus(sendMeta);
   options.linker?.onStatus(() => {
     collections.syncBrands();
+    sendMeta();
+    void collections.syncSkills();
+  });
+  void collections.syncSkills();
+  // Unref'd: it never keeps a server, or a test, from exiting.
+  setInterval(() => void collections.syncSkills(), 60_000).unref();
+  options.google?.onStatus(sendMeta);
+  options.driveSync?.onStatus(sendMeta);
+  options.driveSync?.onChanged((projectId, files) => {
+    const project = projects.get(projectId);
+    // Another computer's name, icon or brand for the project came down with its linker-edit.json.
+    if (!project || !files.includes(PROJECT_FILE)) return;
+    project.saved = store.reload(project.saved);
     sendMeta();
   });
   options.connect?.onStatus(sendMeta);
@@ -800,14 +843,14 @@ export function createApp(options: AppOptions) {
   /** A project's PROJECT.md as it is on disk. A setup project has none. */
   function publishProjectFile(projectId: string, client?: Client) {
     const saved = projects.get(projectId)?.saved;
-    if (!saved || saved.setup) return;
+    if (!saved || !PROJECT_KINDS[saved.kind].panels.includes("file")) return;
     const message: ServerMessage = { type: "project_file", projectId, file: path.join(saved.dir, PROJECT_NOTES_FILE), text: readProjectFile(saved.dir) };
     for (const target of client ? [client] : clients.keys()) send(target, message);
   }
 
   function saveProjectFile(client: Client, projectId: string, text: unknown) {
     const saved = projects.get(projectId)?.saved;
-    if (!saved || saved.setup || typeof text !== "string") return;
+    if (!saved || !PROJECT_KINDS[saved.kind].panels.includes("file") || typeof text !== "string") return;
     const refusal = writeProjectFile(saved.dir, text);
     if (refusal) return toast(client, refusal);
     // Codex reads it from AGENTS.md, so that follows at once.
@@ -965,7 +1008,7 @@ export function createApp(options: AppOptions) {
       select(client, defaultThread(existing.saved.id));
       return;
     }
-    const state = addProject(store.create({ name: null, ...next, collection }));
+    const state = addProject(store.create({ name: null, kind: "video", ...next, collection }));
     state.history?.commitProjectFile(`Link to Resolve project "${next.link.name}"`).catch((error: unknown) => console.error(error));
     select(client, defaultThread(state.saved.id));
   }
@@ -1043,7 +1086,7 @@ export function createApp(options: AppOptions) {
   /** A video started from its brief. Its files are written when nothing can refuse the turn any more, so a refused start can be sent again. */
   function startVideo(client: Client, current: { thread: Thread; projectId: string }, sent: unknown) {
     const project = projects.get(current.projectId);
-    if (!project || project.saved.setup || current.thread.busy) return;
+    if (!project || project.saved.kind !== "video" || current.thread.busy) return;
     const brief = parseBrief(sent);
     if ("refusal" in brief) return toast(client, brief.refusal);
     const taken = briefRefusal(project.saved.dir, brief);
@@ -1062,7 +1105,7 @@ export function createApp(options: AppOptions) {
   function relink(client: Client, projectId: string) {
     const project = projects.get(projectId);
     const open = openProject(resolve);
-    if (project?.saved.setup) return;
+    if (project && !PROJECT_KINDS[project.saved.kind].ownsResolveProject) return;
     if (!project || !open) {
       if (project) toast(client, "Open the project in Resolve first, then link it.");
       return;
@@ -1085,6 +1128,7 @@ export function createApp(options: AppOptions) {
     }
     projects.delete(projectId);
     store.removeProject(projectId);
+    options.driveSync?.stop(projectId);
     for (const [client, view] of clients) {
       if (view.threadId && !threads.has(view.threadId)) {
         clients.set(client, { threadId: defaultThread() });
@@ -1355,7 +1399,7 @@ export function createApp(options: AppOptions) {
     if ("refusal" in turn) return { text: turn.refusal, isError: true };
     if (!run) return { text: "Linker-Edit can't reach Resolve's tools here.", isError: true };
     const project = projects.get(turn.projectId)!;
-    if (project.saved.setup) return { text: SETUP_REFUSAL, isError: true };
+    if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return { text: SETUP_REFUSAL, isError: true };
     try {
       const result = await holdingResolve(() =>
         libraryImport(input, {
@@ -1423,10 +1467,10 @@ export function createApp(options: AppOptions) {
   function openSetup(client: Client, collectionId: string) {
     const collection = collections.get(collectionId);
     if (!collection) return;
-    const existing = [...projects.values()].find((project) => project.saved.setup && project.saved.collection?.id === collectionId);
+    const existing = [...projects.values()].find((project) => project.saved.kind === "setup" && project.saved.collection?.id === collectionId);
     const project =
       existing ??
-      addProject(store.create({ name: `${collection.name} setup`, link: null, local: {}, collection: { id: collection.id, name: collection.name }, setup: true }));
+      addProject(store.create({ name: `${collection.name} setup`, kind: "setup", link: null, local: {}, collection: { id: collection.id, name: collection.name } }));
     select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
   }
 
@@ -1548,6 +1592,21 @@ export function createApp(options: AppOptions) {
       case "browse_folders":
         if (typeof message.path === "string") void sendFolders(client, message.requestId, message.path);
         break;
+      case "import_skills":
+        void collections.importSkills(message.id ?? null, message.files).then((result) => send(client, { type: "skills_imported", requestId: message.requestId, result }));
+        break;
+      case "remove_skill":
+        void collections.removeSkill(message.id ?? null, message.name).then((refusal) => refusal && toast(client, refusal));
+        break;
+      case "import_skills_from_git":
+      case "update_skills_from_git": {
+        const { requestId } = message;
+        const id = message.id ?? null;
+        void (message.type === "import_skills_from_git" ? collections.importSkillsFromGit(id, message.url) : collections.updateSkillsFromGit(id)).then((result) =>
+          send(client, { type: "skills_imported", requestId, result }),
+        );
+        break;
+      }
       case "refresh_remote_access":
         void options.remote?.refresh();
         break;
@@ -1577,6 +1636,12 @@ export function createApp(options: AppOptions) {
         break;
       case "refresh_brands":
         options.linker?.listOrgs().catch((error: unknown) => toast(client, errorText(error)));
+        break;
+      case "google_cancel_sign_in":
+        options.google?.cancel();
+        break;
+      case "google_sign_out":
+        void options.google?.signOut();
         break;
       case "set_resolve_here":
         if (typeof message.resolveHere === "boolean") setResolveHere(message.resolveHere);
@@ -1683,6 +1748,16 @@ export function createApp(options: AppOptions) {
     handleMessage,
     refreshResolve,
     prepareTranscription,
+    /** Puts a project in a folder on Google Drive and keeps this computer's copy in sync with it, both ways. */
+    mirrorOnDrive(projectId: string, drive: DriveLink) {
+      const project = projects.get(projectId);
+      if (!project) throw new Error("That project isn't in Linker-Edit.");
+      project.saved = { ...project.saved, drive, mirrored: true };
+      store.saveProject(project.saved);
+      project.history?.commitProjectFile("Put the project on Google Drive").catch((error: unknown) => console.error("Couldn't commit linker-edit.json", error));
+      syncDrive(project.saved);
+      sendMeta();
+    },
     /** A newer release the UI offers, or null. */
     setUpdate(version: string | null) {
       if (version === update) return;
@@ -1698,6 +1773,15 @@ export function createApp(options: AppOptions) {
     },
     previewFile: (name: string) => options.preview?.file(name) ?? null,
     usage: options.usage ?? null,
+    storage: options.storage ?? null,
+    /** This computer's report. Brands' setup threads hold no footage, so their folders aren't measured. */
+    measureStorage: () => {
+      if (!options.storage) return Promise.reject(new Error("Storage isn't measured in this build."));
+      const measured = [...projects.values()]
+        .filter(({ saved }) => saved.kind !== "setup")
+        .map(({ saved }) => ({ projectId: saved.id, name: projectName(saved), dir: saved.dir }));
+      return options.storage.measure((options.connect?.status() ?? NO_CONNECT).computerId, measured);
+    },
     playableTimeline: async (projectId: string | null, id: string | null, commit: string | null) => {
       const project = projectId ? projects.get(projectId) : undefined;
       if (!project?.history) throw new Error("This project has no edit history, so there is nothing to play.");
@@ -1709,7 +1793,17 @@ export function createApp(options: AppOptions) {
       const replaces = timeline && !commit ? readOrigins(project.saved.dir)[timeline.id] : undefined;
       return timeline && replaces ? { ...timeline, replaces } : timeline;
     },
+    /** A picture of a timeline in the project open in Resolve, for comparing the AI version with the one it replaces. */
+    timelineStill: async (projectId: string | null, id: string, seconds: number) => {
+      const project = projectId ? projects.get(projectId) : undefined;
+      if (!project || !options.preview) throw new Error("There is nothing to show a picture of here.");
+      if (resolveBusy()) throw new Error("Resolve is busy with a turn, a render or an open. Compare when it's done.");
+      const refusal = projectRefusal(project);
+      if (refusal) throw new Error(refusal);
+      return options.preview.still(id, seconds);
+    },
     busy: resolveBusy,
+    syncSkills: collections.syncSkills,
     /**
      * One of Linker-Edit's Resolve tools, called by an agent's "linker" MCP server. Only the thread with a
      * turn running may use Resolve, and in "ask" mode changes wait for the user, for every agent alike.
@@ -1723,7 +1817,7 @@ export function createApp(options: AppOptions) {
       const project = projects.get(turn.projectId)!;
       try {
         if (APP_TOOLS.has(tool)) return { text: await appTool(tool, input, turn), isError: false };
-        if (project.saved.setup && !visit && !usesNoResolve(tool, input)) return { text: SETUP_REFUSAL, isError: true };
+        if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject && !visit && !usesNoResolve(tool, input)) return { text: SETUP_REFUSAL, isError: true };
         if (visit && refusedInVisit(definition)) return { text: VISIT_REFUSAL, isError: true };
         const wrong = usesNoResolve(tool, input) ? null : await midTurnRefusal(project);
         if (wrong) return { text: wrong, isError: true };

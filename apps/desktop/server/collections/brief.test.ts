@@ -12,7 +12,7 @@ import { linkerWithOrgs, memoryCollectionStore } from "./testing.ts";
 
 type Script = (app: App) => Promise<void>;
 
-const project = (id: string): SavedProject => ({ id, dir: `/projects/${id}`, name: id, link: null, local: {}, icon: null, pinned: false, archived: false });
+const project = (id: string): SavedProject => ({ id, dir: `/projects/${id}`, name: id, kind: "video", link: null, local: {}, icon: null, pinned: false, archived: false });
 
 /** An app whose agent turns run the scripts in order, each calling the agents' tools as an MCP server would. */
 function setup(...scripts: Script[]) {
@@ -89,20 +89,21 @@ describe("a setup thread", () => {
     const shorts = byName("Shorts").id;
     send({ type: "setup_collection", id: shorts });
 
-    const setupProject = client.state.projects.find((candidate) => candidate.setup)!;
-    expect(setupProject).toMatchObject({ name: "Shorts setup", link: null });
+    const setupProject = client.state.projects.find((candidate) => candidate.kind === "setup")!;
+    // Pages of older releases read only setup.
+    expect(setupProject).toMatchObject({ name: "Shorts setup", link: null, setup: true });
     expect(client.state.projectId).toBe(setupProject.id);
     expect(byName("Shorts")).toMatchObject({ setupProjectId: setupProject.id, projectIds: [] });
-    expect(projects.projects.get(setupProject.id)).toMatchObject({ setup: true, collection: { name: "Shorts" } });
+    expect(projects.projects.get(setupProject.id)).toMatchObject({ kind: "setup", collection: { name: "Shorts" } });
 
     // Asked again, the same thread opens; a rename shows in its name.
     const threadId = client.state.threadId;
-    send({ type: "select_thread", threadId: client.state.projects.find((candidate) => !candidate.setup)!.threads[0]!.id });
+    send({ type: "select_thread", threadId: client.state.projects.find((candidate) => candidate.kind === "video")!.threads[0]!.id });
     send({ type: "setup_collection", id: shorts });
     expect(client.state.threadId).toBe(threadId);
-    expect(client.state.projects.filter((candidate) => candidate.setup)).toHaveLength(1);
+    expect(client.state.projects.filter((candidate) => candidate.kind === "setup")).toHaveLength(1);
     send({ type: "update_collection", id: shorts, name: "Clips" });
-    expect(client.state.projects.find((candidate) => candidate.setup)!.name).toBe("Clips setup");
+    expect(client.state.projects.find((candidate) => candidate.kind === "setup")!.name).toBe("Clips setup");
 
     // It stays with its sub-brand, and goes when the sub-brand is deleted.
     send({ type: "move_project", projectId: setupProject.id, collectionId: null });

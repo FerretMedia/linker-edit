@@ -26,7 +26,7 @@ const STATE = {
   },
   media: {
     name: "Master",
-    clips: [{ id: "m1", name: "m1.mov", path: "D:/Footage/m1.mov", props: { FPS: 25, Type: "Video" } }],
+    clips: [{ id: "m1", name: "m1.mov", path: "D:/Footage/m1.mov", props: { FPS: 25, Type: "Video", Resolution: "1920x1080" } }],
     folders: [{ name: "Interviews", clips: [{ id: "m2", name: "m2.mov", path: "D:/Footage/Interviews/m2.mov", props: { FPS: 25 } }] }],
   },
 };
@@ -124,6 +124,41 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     const { tool, calls } = resolve();
     expect(await tool("duplicate_timeline", {})).toMatchObject({ name: "AI - Edit copy", copied_from: { id: "t1", name: "Edit" } });
     expect(calls()[0]).toEqual(["DuplicateTimeline", "Edit", "AI - Edit copy"]);
+  });
+
+  it("reframes a copy of a timeline at the new size, set to fill its frame, and says which clip each came from", async () => {
+    const { connection, calls } = resolve();
+    const result = await connection.runScript<{ clips: unknown[] }>("reframe_prepare", { width: 1080, height: 1920, shape: "vertical" });
+    expect(result).toMatchObject({ name: "AI - Edit vertical", width: "1080", height: "1920", in_place: false, sizing: "scaleToCrop", copied_from: { id: "t1", name: "Edit" } });
+    expect(result.clips).toEqual([
+      { id: "i1-copy", source_id: "i1", name: "m1.mov", track: 1, start: 90000, end: 90050, resolution: "1920x1080" },
+      { id: "i2-copy", source_id: "i2", name: "m2.mov", track: 1, start: 90050, end: 90100, resolution: null },
+    ]);
+    expect(calls()).toEqual([
+      ["DuplicateTimeline", "Edit", "AI - Edit vertical"],
+      ["SetSetting", "AI - Edit vertical", "useCustomSettings", "1"],
+      ["SetSetting", "AI - Edit vertical", "timelineResolutionWidth", "1080"],
+      ["SetSetting", "AI - Edit vertical", "timelineResolutionHeight", "1920"],
+      ["SetSetting", "AI - Edit vertical", "timelineInputResMismatchBehavior", "scaleToCrop"],
+      ["SetCurrentTimeline", "AI - Edit vertical"],
+    ]);
+  });
+
+  it("reframes an AI timeline already at the size itself, and copies any other", async () => {
+    const vertical = { timelineResolutionWidth: "1080", timelineResolutionHeight: "1920" };
+    const timelines = [
+      { id: "t3", name: "AI - Short", settings: vertical, video: [[clip(90000, 90050, "v1")]], audio: [] },
+      { id: "t4", name: "Short", settings: vertical, video: [[clip(90000, 90050, "v2")]], audio: [] },
+    ];
+    const { connection, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines } });
+    const inPlace = await connection.runScript<{ clips: { id: string; source_id: string }[] }>("reframe_prepare", { timeline: "AI - Short", width: 1080, height: 1920, shape: "vertical" });
+    expect(inPlace).toMatchObject({ name: "AI - Short", in_place: true, clips: [{ id: "v1", source_id: "v1" }] });
+    expect(calls()).toEqual([
+      ["SetSetting", "AI - Short", "useCustomSettings", "1"],
+      ["SetSetting", "AI - Short", "timelineInputResMismatchBehavior", "scaleToCrop"],
+      ["SetCurrentTimeline", "AI - Short"],
+    ]);
+    expect(await connection.runScript("reframe_prepare", { timeline: "Short", width: 1080, height: 1920, shape: "vertical" })).toMatchObject({ name: "AI - Short vertical", in_place: false });
   });
 
   it("changes only AI timelines", async () => {
@@ -229,5 +264,27 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     const names = async (only: string | null) => (await readResolveSnapshot(connection, { only })).timelines.map((timeline) => timeline.name);
     expect(await names(null)).toEqual(["Edit"]);
     expect(await names("t2")).toEqual(["AI - Cut"]);
+  });
+
+  it("has Resolve export stills at times in seconds from the timeline's start, leaving the playhead and page alone", async () => {
+    const { connection, calls } = resolve();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
+    const result = await connection.runScript<{ stills: { frame: number; file: string; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [0.4, 2], dir, size: 960 });
+    // 25 fps, starting at one hour: 0.4 s in is frame 90010; 2 s in is past the timeline's end at 90025.
+    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90010, ok: true }, { frame: 90050, ok: false }]);
+    expect(fs.existsSync(result.stills[0]!.file)).toBe(true);
+    expect(calls()).toEqual([
+      ["ExportFrame", "AI - Cut", 10, { outputType: "file", maxDimension: 960, quality: 90 }],
+      ["ExportFrame", "AI - Cut", 50, { outputType: "file", maxDimension: 960, quality: 90 }],
+    ]);
+  });
+
+  it("moves the playhead to export stills on a Resolve without ExportFrame, and puts it back", async () => {
+    const { connection, calls } = resolve({ ...STATE, resolve_before_21_1_2: true });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
+    const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [1.2], dir });
+    // 25 fps, starting at one hour: 1.2 s in is frame 90030.
+    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90030, ok: true }]);
+    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual(["01:00:01:05", "01:00:00:00"]);
   });
 });

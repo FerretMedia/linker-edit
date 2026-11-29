@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
-import type { AppState, ClientMessage, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
+import type { AppState, ClientMessage, DriveSync, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
@@ -74,7 +74,9 @@ function connected(project: string | null, projectId: string | null = null): Res
 
 const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 
-type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber">> & {
+type HarnessOptions = Partial<
+  Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "driveSync">
+> & {
   store?: ReturnType<typeof memoryProjectStore>;
   history?: History;
 };
@@ -120,6 +122,7 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
     applyTimeline: options.applyTimeline,
     settings: options.settings,
     transcriber: options.transcriber,
+    driveSync: options.driveSync,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -860,6 +863,7 @@ describe("app preview", () => {
         return { stop: () => ((render.stopped = true), onEvent({ event: "error", message: "Preview stopped.", stopped: true })) };
       },
       file: () => null,
+      still: async () => ({ data: Buffer.from("png"), type: "image/png" }),
     };
     return { renderer, renders };
   }
@@ -885,12 +889,14 @@ describe("app preview", () => {
     send({ type: "render_preview" });
     expect(client.state.items).toEqual([]);
     expect(renders).toHaveLength(1);
+    await expect(app.timelineStill(client.state.projectId, "t1", 2)).rejects.toThrow("Resolve is busy");
 
     renders[0]!.emit({ event: "start", timeline: { id: "t1", name: "AI - Cut" } });
     renders[0]!.emit({ event: "progress", percent: 40 });
     expect(client.state.preview).toEqual({ state: "rendering", timeline: { id: "t1", name: "AI - Cut" }, percent: 40 });
     renders[0]!.emit({ event: "done", file: "/previews/preview-1.mp4" });
     expect(client.state.preview).toMatchObject({ state: "ready", url: "/preview/preview-1.mp4", outdated: false });
+    expect(await app.timelineStill(client.state.projectId, "t1", 2)).toEqual({ data: Buffer.from("png"), type: "image/png" });
 
     send({ type: "send", text: "cut it" });
     await turnDone();
@@ -916,6 +922,7 @@ describe("app projects", () => {
     id: name.toLowerCase(),
     dir: `/projects/${name}`,
     name: null,
+    kind: "video",
     link: { kind: "local", name, projectId },
     local: {},
     icon: null,
@@ -931,7 +938,7 @@ describe("app projects", () => {
   }
 
   it("shows a preview only in its own project's threads", () => {
-    const preview: PreviewRenderer = { render: () => ({ stop() {} }), file: () => null };
+    const preview: PreviewRenderer = { render: () => ({ stop() {} }), file: () => null, still: async () => ({ data: Buffer.from("png"), type: "image/png" }) };
     const { client, send } = setupWith({
       store: memoryProjectStore([{ project: linked("Interview", null) }, { project: linked("Promo", null) }]),
       preview,
@@ -946,7 +953,7 @@ describe("app projects", () => {
 
   it("doesn't preview another Resolve project as this project's", async () => {
     const renders: (string | null)[] = [];
-    const preview: PreviewRenderer = { render: (id) => (renders.push(id), { stop() {} }), file: () => null };
+    const preview: PreviewRenderer = { render: (id) => (renders.push(id), { stop() {} }), file: () => null, still: async () => ({ data: Buffer.from("png"), type: "image/png" }) };
     const { app, client, send } = setupWith({
       store: memoryProjectStore([{ project: linked("Interview", "int-id") }]),
       checkResolve: async () => connected("Promo", "promo-id"),
@@ -958,6 +965,7 @@ describe("app projects", () => {
     expect(renders).toEqual([]);
     expect(client.toasts).toEqual([expect.stringContaining('Resolve has "Promo" open')]);
     await expect(app.playableTimeline("interview", null, null)).rejects.toThrow('Resolve has "Promo" open');
+    await expect(app.timelineStill("interview", "t1", 2)).rejects.toThrow('Resolve has "Promo" open');
     // A saved version comes from the edit history, not from Resolve.
     expect(await app.playableTimeline("interview", "t1", "abc1234")).toEqual({ id: "t1" });
   });
@@ -1320,7 +1328,7 @@ describe("app projects", () => {
 
     it("lets a setup thread look, asking before it leaves what the user is working in, and goes back to that", async () => {
       const results: { text: string; isError: boolean }[] = [];
-      const brand: SavedProject = { ...workspaceProject, id: "brand", setup: true, collection: { id: "c", name: "Ferret" } };
+      const brand: SavedProject = { ...workspaceProject, id: "brand", kind: "setup", collection: { id: "c", name: "Ferret" } };
       const { app, client, send, turnDone, opens, ran } = twoProjects([interview, promo, linked("Doc", "doc-id"), brand], async (call) => {
         for (const [tool, input] of [
           ["list_timelines", {}],
@@ -1454,6 +1462,40 @@ describe("app projects", () => {
     expect(client.state.projects.map((project) => project.id)).toEqual(["workspace"]);
     expect(client.state.projectId).toBe("workspace");
     expect([...store.projects.keys()]).toEqual(["workspace"]);
+  });
+
+  it("syncs the projects this computer mirrors on Google Drive, and shows how each stands", () => {
+    const drive = { folderId: "f1", accountId: "a1" };
+    const calls: string[] = [];
+    const statuses = new Map<string, DriveSync>();
+    const listeners = { status: () => {}, changed: (_projectId: string, _files: string[]) => {} };
+    const driveSync: NonNullable<AppOptions["driveSync"]> = {
+      start: (id, dir, link) => void calls.push(`start ${id} ${dir} ${link.folderId}`),
+      stop: (id) => void calls.push(`stop ${id}`),
+      status: (id) => statuses.get(id),
+      onStatus: (listener) => void (listeners.status = listener),
+      onChanged: (listener) => void (listeners.changed = listener),
+    };
+    const store = memoryProjectStore([{ project: linked("Doc", "doc-id", { drive, mirrored: true }) }, { project: { ...workspaceProject, drive } }]);
+    const { app, client, send } = setupWith({ store, driveSync });
+    const doc = () => client.state.projects.find((project) => project.id === "doc")!;
+    expect(calls).toEqual(["start doc /projects/Doc f1"]);
+
+    app.mirrorOnDrive("workspace", drive);
+    expect(calls).toEqual(["start doc /projects/Doc f1", "start workspace /work f1"]);
+    expect(store.projects.get("workspace")).toMatchObject({ drive, mirrored: true });
+
+    statuses.set("doc", { state: "syncing", done: 50, total: 200 });
+    listeners.status();
+    expect(doc().sync).toEqual({ state: "syncing", done: 50, total: 200 });
+
+    // Another computer renamed it, and its linker-edit.json came down.
+    store.projects.set("doc", { ...store.projects.get("doc")!, name: "Doc v2" });
+    listeners.changed("doc", ["media/clip.mov", "linker-edit.json"]);
+    expect(doc().name).toBe("Doc v2");
+
+    send({ type: "remove_project", projectId: "doc" });
+    expect(calls.at(-1)).toBe("stop doc");
   });
 });
 

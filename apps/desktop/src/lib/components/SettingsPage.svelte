@@ -1,11 +1,13 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import AudioLines from "@lucide/svelte/icons/audio-lines";
+  import BookOpen from "@lucide/svelte/icons/book-open";
   import Check from "@lucide/svelte/icons/check";
   import Clapperboard from "@lucide/svelte/icons/clapperboard";
   import Copy from "@lucide/svelte/icons/copy";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Globe from "@lucide/svelte/icons/globe";
+  import HardDrive from "@lucide/svelte/icons/hard-drive";
   import Info from "@lucide/svelte/icons/info";
   import Library from "@lucide/svelte/icons/library";
   import LogIn from "@lucide/svelte/icons/log-in";
@@ -14,7 +16,8 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage } from "#shared/protocol.ts";
+  import { AUTO_SETTLE_DAYS, type AppMeta, type ClientMessage, type SkillImportResult } from "#shared/protocol.ts";
+  import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
@@ -22,11 +25,13 @@
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { sidebarPrefs } from "#lib/sidebarPrefs.svelte.ts";
   import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
+  import ComputersStorageSettings from "./ComputersStorageSettings.svelte";
   import LinkerConnectSettings from "./LinkerConnectSettings.svelte";
   import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
   import Segmented from "./Segmented.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import SettingsRow from "./SettingsRow.svelte";
+  import SkillsList from "./SkillsList.svelte";
   import Switch from "./Switch.svelte";
 
   let {
@@ -40,6 +45,7 @@
     onLibrary,
     onSignOut = null,
     send,
+    importSkills,
     onClose,
   }: {
     /** The settings of this machine: each of the user's computers has its own. */
@@ -57,17 +63,20 @@
     onSignOut?: (() => void) | null;
     /** To this machine. */
     send: (message: ClientMessage) => void;
+    /** Into your own skills (null), or a brand's, sub-brand's or series'. */
+    importSkills: (id: string | null, from: SkillImport) => Promise<SkillImportResult | { error: string }>;
     onClose: () => void;
   } = $props();
 
-  const ICONS = { general: Settings2, resolve: Clapperboard, transcription: AudioLines, remote: Globe, account: UserRound, about: Info };
+  const ICONS = { general: Settings2, skills: BookOpen, resolve: Clapperboard, transcription: AudioLines, remote: Globe, storage: HardDrive, account: UserRound, about: Info };
   const title = $derived(SETTINGS_SECTIONS.find((entry) => entry.id === section)?.label ?? "Settings");
 
   // Its remote access and Linker account settings below talk to it too.
   provideHost(() => host);
-  // Linker sends the browser back to 127.0.0.1, so signing in only works on the computer Linker-Edit runs on.
+  // Linker and Google send the browser back to 127.0.0.1, so signing in only works on the computer Linker-Edit runs on.
   const onThisComputer = $derived(host.local);
   const SIGN_IN = $derived(host.url("/api/linker/sign-in"));
+  const GOOGLE_SIGN_IN = $derived(host.url("/api/google/sign-in"));
 
   let theme = $state<Theme>(loadTheme());
   function pickTheme(next: Theme) {
@@ -354,6 +363,21 @@
               {/if}
             {/if}
           </SettingsGroup>
+        {:else if section === "skills"}
+          <SettingsGroup title="Your own skills" description="For every project, with or without a brand. A brand, sub-brand or series has skills of its own on the Brands page.">
+            {#if app.ownSkills}
+              <SkillsList
+                skills={app.ownSkills}
+                shared={app.skills ?? []}
+                about="How one kind of work is done, such as color grading. The agent sees the list and reads a skill only when the work needs it."
+                sync={app.ownSkillsSync}
+                onImport={(from) => importSkills(null, from)}
+                onRemove={(name) => send({ type: "remove_skill", id: null, name })}
+              />
+            {:else}
+              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't import skills yet." />
+            {/if}
+          </SettingsGroup>
         {:else if section === "resolve"}
           <SettingsGroup title="Status">
             <SettingsRow label={status.title}>
@@ -460,6 +484,8 @@
               />
             </div>
           </section>
+        {:else if section === "storage"}
+          <ComputersStorageSettings />
         {:else if section === "account"}
           <SettingsGroup title="Linker" description="Optional. Brings your Linker account, and later its projects, to Linker-Edit. Nothing else needs it.">
             {#if app.linker.state === "signed_in"}
@@ -515,6 +541,44 @@
               </SettingsRow>
             {/if}
           </SettingsGroup>
+
+          {#if app.googleDrive}
+            {@const drive = app.googleDrive}
+            <SettingsGroup title="Google Drive" description="Where Linker-Edit will keep your projects for all your computers. It sees only the files it makes and the ones you pick.">
+              {#if drive.state === "not_set_up"}
+                <SettingsRow label="Not set up in this build" description="This Linker-Edit has no Google sign-in yet, so it can't use Google Drive." />
+              {:else if drive.state === "signed_in"}
+                <SettingsRow label={drive.email} description={drive.name ? `Signed in as ${drive.name}.` : "Signed in."}>
+                  <button type="button" class="{button} flex items-center gap-1.5 text-destructive" onclick={() => send({ type: "google_sign_out" })}>
+                    <LogOut class="size-3.5" />
+                    Sign out
+                  </button>
+                </SettingsRow>
+              {:else if drive.state === "signing_in"}
+                <SettingsRow label="Finish signing in in your browser" description="Linker-Edit is waiting for Google to send you back.">
+                  <a class={button + " flex items-center"} href={GOOGLE_SIGN_IN} target="_blank" rel="noreferrer">Open it again</a>
+                  <button type="button" class={button} onclick={() => send({ type: "google_cancel_sign_in" })}>Cancel</button>
+                </SettingsRow>
+              {:else}
+                <SettingsRow
+                  label="Not signed in"
+                  description={onThisComputer ? "Signing in opens Google in your browser." : `Sign in on ${app.computer} itself: Google sends your browser back to it.`}
+                >
+                  {#snippet detail()}
+                    {#if drive.problem}
+                      <p class="mt-1 text-xs text-destructive">{drive.problem}</p>
+                    {/if}
+                  {/snippet}
+                  {#if onThisComputer}
+                    <a class="{primaryButton} flex items-center gap-1.5" href={GOOGLE_SIGN_IN} target="_blank" rel="noreferrer">
+                      <LogIn class="size-3.5" />
+                      Sign in
+                    </a>
+                  {/if}
+                </SettingsRow>
+              {/if}
+            </SettingsGroup>
+          {/if}
         {:else if section === "about"}
           <SettingsGroup title="Linker-Edit">
             <SettingsRow label="Version {releaseName(app.version)}">

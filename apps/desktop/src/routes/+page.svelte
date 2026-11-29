@@ -12,7 +12,9 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
+  import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { ChatItem, ClientMessage, HistoryEntry, Provider } from "#shared/protocol.ts";
+  import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
   import ApprovalCard from "#lib/components/ApprovalCard.svelte";
@@ -27,6 +29,7 @@
   import NewVideoStarter from "#lib/components/NewVideoStarter.svelte";
   import ThreadStarter from "#lib/components/ThreadStarter.svelte";
   import ToolRow from "#lib/components/ToolRow.svelte";
+  import TurnSteps from "#lib/components/TurnSteps.svelte";
   import UsagePage from "#lib/components/usage/UsagePage.svelte";
   import WorkingIndicator from "#lib/components/WorkingIndicator.svelte";
   import { ServerConnection } from "#lib/connection.svelte.ts";
@@ -225,29 +228,57 @@
     composer?.focus();
   }
 
-  // The side panels show a Resolve project's timelines; a setup thread has none.
   const PANELS = [
     { name: "preview", label: "Preview", Icon: MonitorPlay },
     { name: "history", label: "History", Icon: History },
     { name: "file", label: "Project file", Icon: FileText },
   ] as const;
+  /** The open project's panels; a video project's while none is open. */
+  const panels = $derived(PROJECT_KINDS[project?.kind ?? "video"].panels);
 
   // ToolSearch is the agent loading tool schemas: plumbing, not work the user cares about.
   const HIDDEN_TOOLS = new Set(["ToolSearch"]);
 
-  // Consecutive tool calls render as one work group, like T3 Code's work log.
-  type Row = { kind: "item"; item: ChatItem } | { kind: "tools"; id: string; items: Extract<ChatItem, { kind: "tool" }>[] };
-  const rows = $derived.by(() => {
+  // Consecutive tool calls render as one work group, like T3 Code's work log. A long editing turn shows its stages
+  // instead, from its first tool call on, with what it says after that below them.
+  type ToolItem = Extract<ChatItem, { kind: "tool" }>;
+  type Row =
+    | { kind: "item"; item: ChatItem }
+    | { kind: "tools"; id: string; items: ToolItem[] }
+    | { kind: "stages"; id: string; stages: TurnStages; tools: ToolItem[]; running: boolean; items: ChatItem[] };
+
+  function turnRows(turn: ChatItem[], running: boolean): Row[] {
+    const tools = turn.filter((item): item is ToolItem => item.kind === "tool" && !HIDDEN_TOOLS.has(item.name));
+    // A brand's setup thread studies videos; it doesn't edit one.
+    const stages = project?.kind === "setup" ? null : turnStages(tools);
     const result: Row[] = [];
-    for (const item of app?.items ?? []) {
+    let staged: Extract<Row, { kind: "stages" }> | null = null;
+    for (const item of turn) {
       const last = result.at(-1);
       if (item.kind === "tool") {
         if (HIDDEN_TOOLS.has(item.name)) continue;
-        if (last?.kind === "tools") last.items.push(item);
+        if (stages) {
+          if (!staged) result.push((staged = { kind: "stages", id: item.id, stages, tools, running, items: [] }));
+        } else if (last?.kind === "tools") last.items.push(item);
         else result.push({ kind: "tools", id: item.id, items: [item] });
+      } else if (staged) {
+        staged.items.push(item);
       } else {
         result.push({ kind: "item", item });
       }
+    }
+    return result;
+  }
+
+  const rows = $derived.by(() => {
+    const items = app?.items ?? [];
+    const result: Row[] = [];
+    // A turn is a user message and everything up to the next one.
+    let start = 0;
+    for (let end = 1; end <= items.length; end += 1) {
+      if (end < items.length && items[end]!.kind !== "user") continue;
+      result.push(...turnRows(items.slice(start, end), end === items.length && !!app?.busy));
+      start = end;
     }
     return result;
   });
@@ -302,7 +333,7 @@
   /** The thread whose New video form is open. */
   let startingVideo = $state<string | null>(null);
   const projectFile = $derived(server.projectFile && server.projectFile.projectId === app?.projectId ? server.projectFile : null);
-  const canStartVideo = $derived(!!project && !project.setup && projectFile?.text.trim() === "");
+  const canStartVideo = $derived(project?.kind === "video" && projectFile?.text.trim() === "");
 
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
 
@@ -397,6 +428,7 @@
     onLibrary={() => openLibrary()}
     onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
     send={(message) => shown.server.send(message)}
+    importSkills={(id, from) => shown.server.importSkills(id, from)}
     onClose={closeSettings}
   />
 {:else if brands && settingsMachine && settingsApp}
@@ -414,6 +446,7 @@
         closeSettings();
       } else shown.server.send(message);
     }}
+    importSkills={(id, from) => shown.server.importSkills(id, from)}
     onClose={closeSettings}
   />
 {:else if library && app}
@@ -519,7 +552,7 @@
               <Library class="size-3.5" />
               Library
             </button>
-            {#each project?.setup ? [] : PANELS as toggle (toggle.name)}
+            {#each PANELS.filter((toggle) => panels.includes(toggle.name)) as toggle (toggle.name)}
               <button
                 type="button"
                 class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors {panel === toggle.name
@@ -566,7 +599,7 @@
         {:else}
           <div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller} onscroll={onScroll}>
             <div class="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-4 px-5 py-6">
-              {#if app.items.length === 0 && project?.setup && collection}
+              {#if app.items.length === 0 && project?.kind === "setup" && collection}
                 <ThreadStarter
                   title="Teach Linker-Edit how {collection.name} is edited"
                   intro="Point at videos and Resolve projects you've finished. The agent studies them, asks what it can't see, and proposes the rules for you to accept. It only looks at projects you've added here, opening them one by one in Resolve."
@@ -639,32 +672,44 @@
                 </button>
               {/if}
 
-              {#each shownRows as row (row.kind === "tools" ? row.id : row.item.id)}
+              {#snippet chatItem(item: ChatItem)}
+                {#if item.kind === "user"}
+                  <div class="flex justify-end">
+                    <div class="max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                      {item.text}
+                    </div>
+                  </div>
+                {:else if item.kind === "assistant"}
+                  <div class="prose-chat px-1 select-text">{@html renderMarkdown(item.text)}</div>
+                {:else if item.kind === "notice"}
+                  {#if item.tone === "error"}
+                    <div
+                      class="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-sm text-destructive"
+                    >
+                      <CircleAlert class="mt-0.5 size-4 shrink-0" />
+                      <span class="min-w-0 whitespace-pre-wrap">{item.text}</span>
+                    </div>
+                  {:else}
+                    <div class="px-1 text-xs text-muted-foreground">{item.text}</div>
+                  {/if}
+                {/if}
+              {/snippet}
+
+              {#each shownRows as row (row.kind === "item" ? row.item.id : row.id)}
                 {#if row.kind === "tools"}
                   <div class="flex flex-col">
                     {#each row.items as tool (tool.id)}
                       <ToolRow item={tool} />
                     {/each}
                   </div>
-                {:else if row.item.kind === "user"}
-                  <div class="flex justify-end">
-                    <div class="max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap">
-                      {row.item.text}
-                    </div>
-                  </div>
-                {:else if row.item.kind === "assistant"}
-                  <div class="prose-chat px-1 select-text">{@html renderMarkdown(row.item.text)}</div>
-                {:else if row.item.kind === "notice"}
-                  {#if row.item.tone === "error"}
-                    <div
-                      class="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-sm text-destructive"
-                    >
-                      <CircleAlert class="mt-0.5 size-4 shrink-0" />
-                      <span class="min-w-0 whitespace-pre-wrap">{row.item.text}</span>
-                    </div>
-                  {:else}
-                    <div class="px-1 text-xs text-muted-foreground">{row.item.text}</div>
-                  {/if}
+                {:else if row.kind === "stages"}
+                  <TurnSteps stages={row.stages} tools={row.tools} running={row.running}>
+                    {#each row.items as item (item.id)}
+                      {@render chatItem(item)}
+                    {/each}
+                  </TurnSteps>
+                {:else}
+                  {@render chatItem(row.item)}
                 {/if}
               {/each}
 
@@ -728,9 +773,9 @@
       {/if}
     </main>
 
-    {#if !app}
-      <!-- Nothing to show beside the chat yet. -->
-    {:else if panel === "history" && !project?.setup}
+    {#if !app || !panel || !panels.includes(panel)}
+      <!-- Nothing to show beside the chat. -->
+    {:else if panel === "history"}
       <HistoryPanel
         entries={historyEntries}
         threadId={app.threadId}
@@ -738,7 +783,7 @@
         onRestore={restore}
         onPreview={(id, commit) => openPreview({ id, commit })}
       />
-    {:else if panel === "file" && !project?.setup}
+    {:else if panel === "file"}
       {#key app.projectId}
         <ProjectFilePanel
           file={projectFile}
@@ -746,7 +791,7 @@
           onClose={() => (panel = null)}
         />
       {/key}
-    {:else if panel === "preview" && !project?.setup}
+    {:else if panel === "preview"}
       <PreviewPanel
         projectId={app.projectId}
         preview={app.preview}
