@@ -46,6 +46,7 @@ import { libraryFile } from "./library/serve.ts";
 import { sortFolder } from "./library/sort.ts";
 import { describeFile, LIBRARY_IMPORT, LIBRARY_SEARCH, libraryImport, queryFromInput } from "./library/tools.ts";
 import type { LinkerService } from "./linker.ts";
+import { answerLocally, SIGNED_OUT, type LinkerRelay } from "./linkerTools.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
@@ -129,6 +130,8 @@ export interface AppOptions {
   remote?: RemoteAccessService;
   /** The optional Linker account. */
   linker?: LinkerService;
+  /** Linker's own tools for the agents, with that account; see linkerTools.ts. */
+  linkerTools?: LinkerRelay;
   /** The Google account for Drive; none in a build without Linker-Edit's Google client. */
   google?: GoogleAuth;
   /** Syncs the projects this computer mirrors from Google Drive. */
@@ -1774,6 +1777,15 @@ export function createApp(options: AppOptions) {
     return result;
   }
 
+  /** A message from the calling thread's "linker_cool" MCP server, for Linker's own tools. In supervised mode Linker's changes wait for the user. */
+  async function linkerMcp(message: unknown, caller: unknown) {
+    const entry = typeof caller === "string" ? threads.get(caller) : undefined;
+    if (!entry?.thread.busy) return answerLocally(message, "No Linker-Edit turn is running for this thread, so Linker's tools are refused.");
+    if (!options.linkerTools) return answerLocally(message, SIGNED_OUT);
+    const { thread } = entry;
+    return options.linkerTools(message, approvalMode === "ask" ? (tool, input) => thread.requestApproval(tool, input) : undefined);
+  }
+
   /**
    * Edit template: a graphic project whose one graphic is the template itself, in the library, made on first use and
    * in the template's brand, sub-brand or series.
@@ -2247,6 +2259,7 @@ export function createApp(options: AppOptions) {
     briefTool,
     skillTool,
     graphicTool,
+    linkerMcp,
     /** A library file for the library page to play, or null when it isn't one; see library/serve.ts. */
     libraryFile: (folderId: string, rel: string) => libraryFile(allLibraryFolders(), folderId, rel),
     /** Rescans every library folder, so files added or changed while the app was closed show up. */

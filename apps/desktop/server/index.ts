@@ -17,6 +17,7 @@ import { fileLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";
 import { ffmpegProbe } from "./library/scan.ts";
 import { createLinker } from "./linker.ts";
+import { createLinkerRelay } from "./linkerTools.ts";
 import { createLinkerSkills } from "./skills/linkerSkills.ts";
 import { prepareCloudflared } from "./connect/cloudflared.ts";
 import { createConnect } from "./connect/connect.ts";
@@ -158,6 +159,7 @@ const app = createApp({
   }),
   remote,
   linker,
+  linkerTools: createLinkerRelay({ accessToken: linker.accessToken, mcpUrl: config.linker.mcpUrl }),
   google,
   driveSync,
   connect,
