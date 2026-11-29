@@ -1,16 +1,19 @@
-// The agents' study tools on the "linker" MCP server: measuring finished videos (study_media) and lining a
-// finished video up with its raw footage (compare_cut). Neither needs Resolve.
+// The agents' study tools on the "linker" MCP server: measuring finished videos (study_media), lining a finished
+// video up with its raw footage (compare_cut) and finding the retakes in raw footage (find_retakes). None needs Resolve.
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { VIDEO } from "../library/scan.ts";
+import { findSilences } from "../resolve/media.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import type { Transcript } from "../transcribe/whisper.ts";
 import { compareCut, tokens } from "./compare.ts";
 import { measureVideo, STUDY_VERSION, type Study } from "./measure.ts";
+import { findRetakes } from "./retakes.ts";
 
 export const STUDY_MEDIA = "study_media";
 export const COMPARE_CUT = "compare_cut";
+export const FIND_RETAKES = "find_retakes";
 
 export const STUDY_TOOLS = [
   {
@@ -42,9 +45,24 @@ export const STUDY_TOOLS = [
     },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: FIND_RETAKES,
+    description:
+      'Find the false starts and retakes in media files on this computer: words said again, a cue such as "sorry, let me say that again" or "nog een keer", and sentences that stop and start over. Returns per file each retake\'s drop range (cut it out; it ends where the take kept in its place starts) and that kept take, in seconds from the file\'s start, with the words of both. Cut edges come from the pauses in the audio. Transcribes first and shares transcribe\'s cache, so pass the same files.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        files: { type: "array", items: { type: "string" }, description: "Absolute paths of video or audio files." },
+        language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl". Leave out to detect it per file.' },
+        threshold_db: { type: "number", description: "Quieter than this counts as a pause, in dB. Defaults to -35; use -45 for quiet rooms, -25 for noisy ones." },
+      },
+      required: ["files"],
+    },
+    annotations: { readOnlyHint: true },
+  },
 ];
 
-export const isStudyTool = (name: string) => name === STUDY_MEDIA || name === COMPARE_CUT;
+export const isStudyTool = (name: string) => name === STUDY_MEDIA || name === COMPARE_CUT || name === FIND_RETAKES;
 
 const MAX_STUDIED = 8;
 const MAX_RAW = 60;
@@ -201,10 +219,32 @@ export function createStudy(options: StudyOptions) {
     return { text: JSON.stringify({ ...comparison, ...(failed.length ? { raw_not_transcribed: failed } : {}) }) };
   }
 
+  async function retakes(input: Record<string, unknown>): Promise<{ text: string }> {
+    const files = strings(input.files);
+    if (files.length === 0) throw new Error("Pass at least one file path in files.");
+    const language = typeof input.language === "string" ? input.language : undefined;
+    const thresholdDb = typeof input.threshold_db === "number" ? input.threshold_db : -35;
+    const results = await options.transcribe(files, language);
+    const found = await Promise.all(
+      results.map(async (result) => {
+        if ("error" in result) return { file: result.file, error: result.error };
+        let silences: [number, number][] = [];
+        try {
+          silences = (await findSilences(options.ffmpeg(), result.file, { minSilence: 0.2, thresholdDb, padding: 0 })).silences;
+        } catch {
+          // The cuts fall on the word times then, and the result says so.
+        }
+        return { file: result.file, cuts: silences.length ? "in pauses" : "on word times", retakes: findRetakes(result.transcript.segments, silences) };
+      }),
+    );
+    return { text: JSON.stringify({ files: found }) };
+  }
+
   return {
     /** Runs one of the study tools; signal stops a measurement when the turn is stopped. */
     run(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; images?: string[] }> {
-      return tool === STUDY_MEDIA ? studyMedia(input, signal) : compare(input);
+      if (tool === STUDY_MEDIA) return studyMedia(input, signal);
+      return tool === COMPARE_CUT ? compare(input) : retakes(input);
     },
   };
 }

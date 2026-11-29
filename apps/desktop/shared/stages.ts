@@ -1,0 +1,97 @@
+// The stages of an edit, as skills/video-editing walks through them, and which of the agent's tool calls belong to
+// which. The chat shows a long turn as these stages instead of its tool rows; nothing about them is stored.
+import type { ChatItem } from "./protocol.ts";
+
+export const STAGES = ["Take stock", "Plan", "Rough cut", "Cover", "Sound", "Titles", "Color", "Check"] as const;
+export type Stage = (typeof STAGES)[number];
+
+type ToolItem = Extract<ChatItem, { kind: "tool" }>;
+type Input = Record<string, unknown>;
+
+const LINKER_PREFIX = "mcp__linker__";
+
+/** read_skill's skills by the stage they are read before. */
+const SKILL_STAGE: Record<string, Stage> = {
+  "cutting-speech": "Rough cut",
+  sound: "Sound",
+  "titles-and-captions": "Titles",
+  "color-grading": "Color",
+};
+
+const LIBRARY_STAGE: Record<string, Stage> = { footage: "Cover", music: "Sound", sfx: "Sound", graphics: "Titles", luts: "Color" };
+
+const writesPlan = (path: unknown) => typeof path === "string" && /(^|[\\/])plan\.md$/i.test(path);
+
+/**
+ * Linker-Edit's tools by bare name, and the agent's own file tools. A tool used in every stage, such as get_timeline
+ * or list_media, is in no stage. Some tools are listed before they exist (find_retakes, add_captions, reframe).
+ */
+const TOOL_STAGE: Record<string, Stage | ((input: Input) => Stage | null)> = {
+  import_media: "Take stock",
+  organize_media: "Take stock",
+  transcribe: "Take stock",
+  transcribe_in_resolve: "Take stock",
+  get_transcription: "Take stock",
+  detect_scene_cuts: "Take stock",
+  // Frames of a media file are footage being looked at; frames of a timeline are an edit being checked.
+  view_frames: (input) => (input.file ? "Take stock" : "Check"),
+  // video-editing's own SKILL.md is read first; one of its files, such as interview.md, picks the kind of video.
+  read_skill: (input) => (input.name === "video-editing" ? (input.file ? "Plan" : null) : (SKILL_STAGE[String(input.name)] ?? null)),
+  Write: (input) => (writesPlan(input.file_path) ? "Plan" : null),
+  Edit: (input) => (writesPlan(input.file_path) ? "Plan" : null),
+  "edit files": (input) => (Array.isArray(input) && input.some((change: Input | null) => writesPlan(change?.path)) ? "Plan" : null),
+  create_timeline: "Rough cut",
+  find_silences: "Rough cut",
+  find_retakes: "Rough cut",
+  remove_clips: "Rough cut",
+  reframe: "Rough cut",
+  // The story goes on track 1; B-roll on a video track above it, music and effects on an audio track below it.
+  add_clips: (input) => {
+    const first = (Array.isArray(input.clips) ? input.clips[0] : undefined) as Input | undefined;
+    if (typeof first?.track !== "number" || first.track <= 1) return "Rough cut";
+    return first.type === "audio" ? "Sound" : "Cover";
+  },
+  library_search: (input) => LIBRARY_STAGE[String(input.kind)] ?? null,
+  set_clip_properties: (input) => (input.properties && typeof input.properties === "object" && "AudioVolume" in input.properties ? "Sound" : null),
+  add_title: "Titles",
+  add_captions: "Titles",
+  set_color: "Color",
+  render_options: "Check",
+  render_timeline: "Check",
+  study_media: "Check",
+};
+
+/** The stage a tool call belongs to; null for tools in no stage, Resolve's own run_script among them. */
+function stageOf(tool: Pick<ToolItem, "name" | "input">): Stage | null {
+  const name = tool.name.startsWith(LINKER_PREFIX) ? tool.name.slice(LINKER_PREFIX.length) : tool.name;
+  const entry = Object.hasOwn(TOOL_STAGE, name) ? TOOL_STAGE[name] : undefined;
+  if (typeof entry !== "function") return entry ?? null;
+  return entry(tool.input !== null && typeof tool.input === "object" ? (tool.input as Input) : {});
+}
+
+export interface TurnStages {
+  /** The stages the turn touched, in STAGES order, each with its tool calls in the order they ran. */
+  steps: { stage: Stage; tools: ToolItem[] }[];
+  /** The stage of the turn's last call that has one: where a running turn is now. */
+  latest: Stage;
+}
+
+/** A turn of one or two tool calls shows them as they are. */
+const MIN_TOOLS = 3;
+
+/** A turn's stages, from its tool calls in order; null when it is too short or none of its calls has a stage. */
+export function turnStages(tools: readonly ToolItem[]): TurnStages | null {
+  if (tools.length < MIN_TOOLS) return null;
+  const byStage = new Map<Stage, ToolItem[]>();
+  let latest: Stage | null = null;
+  for (const tool of tools) {
+    const stage = stageOf(tool);
+    if (!stage) continue;
+    const calls = byStage.get(stage);
+    if (calls) calls.push(tool);
+    else byStage.set(stage, [tool]);
+    latest = stage;
+  }
+  if (!latest) return null;
+  return { steps: STAGES.flatMap((stage) => (byStage.has(stage) ? [{ stage, tools: byStage.get(stage)! }] : [])), latest };
+}

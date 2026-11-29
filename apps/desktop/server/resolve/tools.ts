@@ -184,6 +184,34 @@ const tools: ResolveTool[] = [
     },
   },
   {
+    name: "reframe",
+    kind: "write",
+    description:
+      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        shape: { type: "string", enum: ["vertical", "square"], description: 'Defaults to "vertical".' },
+        name: { type: "string", description: 'For the copy. Defaults to "<timeline> <shape>"; "AI - " is added.' },
+        clips: {
+          type: "array",
+          description: "Clips to place by hand, by their id on timeline: where the subject is in the clip's own picture.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              x: { type: "number", minimum: 0, maximum: 1, description: "From the picture's left edge, 0 to 1: 0.5 is the middle." },
+              y: { type: "number", minimum: 0, maximum: 1, description: "From its top edge, 0 to 1. Defaults to 0.5." },
+            },
+            required: ["id", "x"],
+          },
+        },
+        smart_reframe: { type: "boolean", description: "Defaults to true. Off, clips not in clips stay centred." },
+      },
+    },
+  },
+  {
     name: "add_clips",
     kind: "write",
     description:

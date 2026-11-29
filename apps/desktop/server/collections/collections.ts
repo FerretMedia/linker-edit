@@ -7,23 +7,41 @@ import {
   type CollectionSummary,
   type IconColor,
   type LinkerOrg,
+  type SkillImportResult,
+  type SkillSync,
+  type SkippedFile,
 } from "../../shared/protocol.ts";
 import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { agentRules, AUTONOMOUS_RULES, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
-import { listSkills, removeSkill, savedSkills, saveSkill, skillsSection, type SkillRoot } from "../skills/skills.ts";
+import { formatBytes, SKILL_IMPORT_LIMITS } from "../../shared/skillImport.ts";
+import { parseGitLink } from "../../shared/gitSource.ts";
+import { GitError, skillsFromGit, updatesFromGit } from "../skills/git.ts";
+import { parseSkillImport, type ImportedSkill } from "../skills/import.ts";
+import { listSkills, removeSkill, savedSkills, skillsSection, writeSkills, type SkillRoot } from "../skills/skills.ts";
+import { createSkillSync, type SkillsApi, type SyncFolder } from "../skills/sync.ts";
 import { exampleName, RULES_FILE, skillBody, type CollectionStore, type SavedCollection } from "./store.ts";
 
 /** What the brands, sub-brands and series need from the app around them. */
 export interface CollectionsHost {
   store: CollectionStore;
-  /** Skills every project gets, most general first. */
+  /** Linker-Edit's skills, which every project gets. */
   skills: SkillRoot[];
+  /** Where your own skills are, which every project gets too. */
+  ownSkills?: string;
   projects(): SavedProject[];
   /** The Linker orgs of the person signed in, as Linker last listed them; null when nobody is signed in. */
   orgs(): LinkerOrg[] | null;
+  /** Linker's copy of your own skills and each brand's; without it they stay on this computer. */
+  linkerSkills?: {
+    api: SkillsApi;
+    /** Linker's id for the person signed in; null when nobody is. */
+    account(): string | null;
+    /** Where a skill changed both here and on Linker keeps this computer's copy. */
+    bin: string;
+  };
   /** Saves the project in its new brand, sub-brand or series, or in none; commitMessage is for its edit history. */
   setCollection(projectId: string, collection: ProjectCollection | null, commitMessage: string): void;
   /** Takes a deleted collection's setup threads out of the app. */
@@ -57,7 +75,7 @@ const MAX_NAME = 80;
 const MAX_RULES = 20_000;
 
 const isMessage = (message: ClientMessage): message is CollectionMessage =>
-  ["create_collection", "update_collection", "delete_collection", "move_project", "remove_lesson", "remove_example", "save_skill", "remove_skill"].includes(message.type);
+  ["create_collection", "update_collection", "delete_collection", "move_project", "remove_lesson", "remove_example"].includes(message.type);
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
@@ -155,8 +173,31 @@ export function createCollections(host: CollectionsHost) {
       return dir ? [{ label: label(part), dir }] : [];
     });
 
+  /** The skills every project gets: Linker-Edit's, then your own. */
+  const sharedRoots: SkillRoot[] = [...host.skills, ...(host.ownSkills ? [{ label: "Your own", dir: host.ownSkills }] : [])];
+
   /** Where this project's skills are, most general first. */
-  const skillRoots = (project: SavedProject): SkillRoot[] => [...host.skills, ...skillRootsOf(collectionChain(collections, project))];
+  const skillRoots = (project: SavedProject): SkillRoot[] => [...sharedRoots, ...skillRootsOf(collectionChain(collections, project))];
+
+  /** Your own skills' folder for null, else the collection's; null when it's gone. */
+  const skillsOf = (id: string | null): string | null => (id === null ? (host.ownSkills ?? null) : collections.has(id) ? skillsDir(id) : null);
+  // A skill of the same name as one above it adds to that one, so it needs no description.
+  const skillsAbove = (id: string | null) =>
+    new Set(listSkills(id === null ? host.skills : [...sharedRoots, ...skillRootsOf(lineage(collections, collections.get(id)).slice(0, -1))]).map((skill) => skill.name));
+  /** Into a folder that syncs, Linker takes them first. */
+  const write = async (dir: string, skills: ImportedSkill[], skipped: SkippedFile[]): Promise<SkillImportResult | { error: string }> => {
+    const written = await (sync ? sync.write(dir, skills) : writeSkills(dir, skills));
+    if ("error" in written) return written;
+    if (written.imported.length) host.changed();
+    return { ...written, skipped: [...skipped, ...written.skipped] };
+  };
+  const fromGit = async (run: () => Promise<SkillImportResult | { error: string }>): Promise<SkillImportResult | { error: string }> => {
+    try {
+      return await run();
+    } catch (error) {
+      return { error: error instanceof GitError ? error.message : `Couldn't get the skills from Git: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  };
 
   /** Why nothing new can go in this collection's brand: the person isn't in its Linker org, or isn't signed in. */
   function closedRefusal(collection: SavedCollection): string | null {
@@ -166,6 +207,33 @@ export function createCollections(host: CollectionsHost) {
     return orgs
       ? `You're not in "${root.name}" on Linker any more, so it takes nothing new.`
       : `Sign in to Linker to put things in the ${COLLECTION_LABEL.brand.lower} "${root.name}".`;
+  }
+
+  /** The folders of skills that sync with Linker: your own, and each brand's whose org the person is in. */
+  function syncFolders(): SyncFolder[] {
+    const orgs = host.orgs() ?? [];
+    return [
+      ...(host.ownSkills ? [{ dir: host.ownSkills, owner: "me", name: "your own skills" }] : []),
+      ...[...collections.values()].flatMap((collection) => {
+        const dir = skillsDir(collection.id);
+        const { orgId } = collection;
+        return collection.kind === "brand" && orgId && dir && orgs.some((org) => org.id === orgId) ? [{ dir, owner: orgId, name: collection.name }] : [];
+      }),
+    ];
+  }
+
+  const linkerSkills = host.linkerSkills;
+  const sync = linkerSkills && createSkillSync({ ...linkerSkills, folders: syncFolders, changed: () => host.changed() });
+
+  /** How a collection's skills stand with Linker, or your own for null. */
+  function skillSync(collection: SavedCollection | null): SkillSync {
+    const dir = collection ? skillsDir(collection.id) : host.ownSkills;
+    const status = dir && sync?.status(dir);
+    if (status) return status;
+    const local = (text: string): SkillSync => ({ state: "local", text, skipped: [] });
+    if (collection && collection.kind !== "brand") return local(`On this computer only, like the ${COLLECTION_LABEL[collection.kind].lower} itself`);
+    if (!linkerSkills?.account()) return local("On this computer only. Sign in to Linker to sync them");
+    return local(collection ? `On this computer only. You're not in ${collection.name} on Linker` : "On this computer only");
   }
 
   /** Why a collection of this kind can't go in parentId; null when it can. */
@@ -358,13 +426,70 @@ export function createCollections(host: CollectionsHost) {
           lessons: collection.lessons,
           examples: store.examples(collection.id),
           skills: savedSkills(skillsDir(collection.id) ?? ""),
+          skillsSync: skillSync(collection),
           setupProjectId: projects.find((project) => project.setup && project.collection?.id === collection.id)?.id ?? null,
           edits: collection.edits,
         }));
     },
 
-    /** The skills every project gets. */
+    /** Linker-Edit's skills. */
     sharedSkills: () => listSkills(host.skills).map(({ name, description }) => ({ name, description })),
+
+    ownSkills: () => (host.ownSkills ? savedSkills(host.ownSkills) : []),
+
+    ownSkillsSync: () => skillSync(null),
+
+    /** Brings your own skills and your brands' together with Linker's; on start, on signing in, and every minute. */
+    syncSkills: async () => sync?.sync(),
+
+    /**
+     * import_skills: the skills in dropped files, written to your own (id null) or a collection's. Into a folder that
+     * syncs, Linker takes them first.
+     */
+    async importSkills(id: string | null, dropped: { path: string; base64: string }[]): Promise<SkillImportResult | { error: string }> {
+      const dir = skillsOf(id);
+      if (!dir) return { error: id === null ? "This Linker-Edit keeps no skills of your own." : GONE };
+      const files = Array.isArray(dropped)
+        ? dropped.flatMap((file) => (typeof file?.path === "string" && typeof file.base64 === "string" ? [{ path: file.path, bytes: Buffer.from(file.base64, "base64") }] : []))
+        : [];
+      const size = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+      if (size > SKILL_IMPORT_LIMITS.dropBytes) return { error: `That's ${formatBytes(size)}. Drop up to ${formatBytes(SKILL_IMPORT_LIMITS.dropBytes)} at a time.` };
+      const { skills, skipped } = parseSkillImport(files, { above: skillsAbove(id) });
+      return write(dir, skills, skipped);
+    },
+
+    /** import_skills_from_git: the skills in a repo, or in its folder the link points at. */
+    async importSkillsFromGit(id: string | null, url: unknown): Promise<SkillImportResult | { error: string }> {
+      const dir = skillsOf(id);
+      if (!dir) return { error: id === null ? "This Linker-Edit keeps no skills of your own." : GONE };
+      const source = typeof url === "string" ? parseGitLink(url) : null;
+      if (!source) return { error: "That isn't a link to a Git repository, such as https://github.com/owner/repo." };
+      return fromGit(async () => {
+        const { skills, skipped, from } = await skillsFromGit(source, skillsAbove(id));
+        const written = await write(dir, skills, skipped);
+        return "error" in written ? written : { ...written, from: [from] };
+      });
+    },
+
+    /** update_skills_from_git: what changed in Git since, for the skills imported from it. */
+    async updateSkillsFromGit(id: string | null): Promise<SkillImportResult | { error: string }> {
+      const dir = skillsOf(id);
+      if (!dir) return { error: id === null ? "This Linker-Edit keeps no skills of your own." : GONE };
+      return fromGit(async () => {
+        const { skills, skipped, current, from } = await updatesFromGit(dir, skillsAbove(id));
+        const written = await write(dir, skills, skipped);
+        return "error" in written ? written : { ...written, current, from };
+      });
+    },
+
+    /** remove_skill: deletes the skill's folder, and Linker's copy when the folder syncs. Returns why it couldn't, or null. */
+    async removeSkill(id: string | null, name: string): Promise<string | null> {
+      const dir = skillsOf(id);
+      if (!dir || typeof name !== "string") return null;
+      const refusal = await (sync ? sync.remove(dir, name) : removeSkill(dir, name));
+      if (!refusal) host.changed();
+      return refusal;
+    },
 
     get: (id: string): SavedCollection | undefined => collections.get(id),
 
@@ -505,18 +630,6 @@ export function createCollections(host: CollectionsHost) {
         case "remove_example":
           if (typeof message.name === "string") store.removeExample(message.id, message.name);
           break;
-        case "save_skill": {
-          const own = collections.get(message.id);
-          const dir = own && skillsDir(own.id);
-          // A skill of the same name as one above it adds to that one.
-          if (dir) refusal = saveSkill(dir, message, listSkills([...host.skills, ...skillRootsOf(lineage(collections, own).slice(0, -1))]));
-          break;
-        }
-        case "remove_skill": {
-          const dir = collections.has(message.id) && skillsDir(message.id);
-          if (dir) refusal = removeSkill(dir, message.name);
-          break;
-        }
       }
       if (!refusal) host.changed();
       return refusal;
