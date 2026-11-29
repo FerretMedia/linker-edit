@@ -49,9 +49,44 @@ export async function withClaude<T>(cwd: string, use: (query: Query) => Promise<
   }
 }
 
+/** A program's path as a terminal on this platform takes it, spaces and quotes included. */
+export function quoteExecutable(file: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? `"${file.replaceAll('"', '\\"')}"` : `'${file.replaceAll("'", "'\\''")}'`;
+}
+
+/** The Claude Code binary the Agent SDK runs: its package for this computer, looked up as the SDK does. */
+export function claudeExecutable(): string | null {
+  const resolve = createRequire(fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk"))).resolve;
+  const { platform, arch } = process;
+  const packages = platform === "linux" ? [`linux-${arch}`, `linux-${arch}-musl`] : [`${platform}-${arch}`];
+  for (const name of packages) {
+    try {
+      return resolve(`@anthropic-ai/claude-agent-sdk-${name}/claude${platform === "win32" ? ".exe" : ""}`);
+    } catch {
+      // Not this one.
+    }
+  }
+  return null;
+}
+
 /** The Codex CLI that @openai/codex-sdk runs, started through its Node launcher so every platform finds its binary. */
 function codexLauncher(): string {
   return createRequire(fileURLToPath(import.meta.resolve("@openai/codex-sdk"))).resolve("@openai/codex/bin/codex.js");
+}
+
+/** The Codex binary that launcher starts, from its package for this computer. */
+export function codexExecutable(): string | null {
+  try {
+    const pkg = createRequire(codexLauncher()).resolve(`@openai/codex-${process.platform}-${process.arch}/package.json`);
+    const vendor = path.join(path.dirname(pkg), "vendor");
+    for (const triple of fs.readdirSync(vendor)) {
+      const file = path.join(vendor, triple, "bin", process.platform === "win32" ? "codex.exe" : "codex");
+      if (fs.existsSync(file)) return file;
+    }
+  } catch {
+    // No package for this computer.
+  }
+  return null;
 }
 
 /** The version of the Codex CLI that comes with Linker-Edit. */

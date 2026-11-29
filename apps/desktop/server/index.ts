@@ -28,7 +28,9 @@ import { createSessions } from "./connect/sessions.ts";
 import { createWebOrigins } from "./connect/webOrigins.ts";
 import { createPreviewRenderer } from "./preview/preview.ts";
 import { fileProjectStore } from "./projects/store.ts";
-import { AGENTS, fakeProbe } from "./providers/agents.ts";
+import { AGENTS, createFakeAgents } from "./providers/agents.ts";
+import { createAntigravityInstaller } from "./providers/antigravity-install.ts";
+import { createAntigravitySession } from "./providers/antigravity.ts";
 import { createClaudeSession } from "./providers/claude.ts";
 import { createCodexSession } from "./providers/codex.ts";
 import { applyTimeline, backupProject } from "./resolve/versions.ts";
@@ -84,7 +86,10 @@ try {
 
 // LINKER_EDIT_FAKE_AGENTS, for tests and screenshots, names a JSON file of each agent's check result, read with
 // every check, in place of asking the agents' CLIs.
-const fakeAgents = process.env.LINKER_EDIT_FAKE_AGENTS;
+const fakeAgents = process.env.LINKER_EDIT_FAKE_AGENTS ? createFakeAgents(process.env.LINKER_EDIT_FAKE_AGENTS) : null;
+const antigravityInstaller = fakeAgents
+  ? undefined
+  : createAntigravityInstaller({ toolsDir: config.toolsDir, override: config.antigravity, version: VERSION });
 
 // The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
 // puts a stand-in in its place, with the project in the state file it names.
@@ -149,15 +154,26 @@ const app = createApp({
   },
   templates: path.join(path.dirname(config.configFile), "templates"),
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
-  createSession: (provider, approvalMode, dir, resumeId, rules, scope) => {
+  createSession: (provider, approvalMode, dir, resumeId, rules, scope, choice) => {
     const projectConfig = { ...config, workspaceDir: dir };
     const replayed = replays[PROJECT_KINDS[scope.kind].worksIn];
-    return provider === "codex"
-      ? createCodexSession(projectConfig, approvalMode, resumeId, scope)
-      : createClaudeSession(projectConfig, approvalMode, { runQuery: replayed ? replayQuery(replayed) : undefined, resumeId, rules, scope });
+    if (replayed) {
+      return createClaudeSession(projectConfig, approvalMode, { runQuery: replayQuery(replayed), resumeId, rules, scope, choice });
+    }
+    switch (provider) {
+      case "claude":
+        return createClaudeSession(projectConfig, approvalMode, { resumeId, rules, scope, choice });
+      case "codex":
+        return createCodexSession(projectConfig, approvalMode, resumeId, scope, choice);
+      case "antigravity":
+        return createAntigravitySession(projectConfig, approvalMode, { resumeId, rules, scope, choice, version: VERSION });
+    }
   },
   checkResolve: () => checkResolve(resolve),
-  probeAgent: fakeAgents ? fakeProbe(fakeAgents) : (provider) => AGENTS[provider].probe(VERSION),
+  probeAgent: fakeAgents
+    ? fakeAgents.probe
+    : (provider) => AGENTS[provider].probe(VERSION, { toolsDir: config.toolsDir, antigravity: config.antigravity }),
+  agentInstallers: fakeAgents ? fakeAgents.installers : { antigravity: antigravityInstaller },
   histories: {
     // A replayed turn never touched Resolve, so there is nothing to save.
     resolve: replay ? undefined : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),

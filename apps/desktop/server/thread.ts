@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ApprovalMode, ApprovalRequest, ChatItem, ContextUsage, Provider, ThreadSidebarState, ThreadSummary } from "../shared/protocol.ts";
+import type { ApprovalMode, ApprovalRequest, ChatItem, ContextUsage, ModelChoice, Provider, ThreadSidebarState, ThreadSummary } from "../shared/protocol.ts";
 import { handoffSummary, withHandoff } from "./handoff.ts";
 import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
 import { threadTitle, type SavedThread } from "./projects/store.ts";
@@ -9,7 +9,8 @@ import type { ItemPatch, ProviderSession, TurnSink } from "./providers/types.ts"
 /** What a thread needs from the app around it. */
 export interface ThreadHost {
   approvalMode(): ApprovalMode;
-  createSession(provider: Provider, resumeId?: string): ProviderSession;
+  /** choice is the thread's model and effort, read when each turn starts. */
+  createSession(provider: Provider, choice: () => ModelChoice, resumeId?: string): ProviderSession;
   /** The project's edit history; undefined when saving is off. */
   history(): History | undefined;
   /** Takes Resolve for a turn; false while another turn, a render or an open has it. */
@@ -72,6 +73,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   const id = saved.id;
   let title = saved.title;
   let provider: Provider = saved.provider;
+  let choice: ModelChoice = { model: saved.model, effort: saved.effort };
   let items: ChatItem[] = saved.items;
   let context: ContextUsage | null = saved.context;
   const createdAt = saved.createdAt;
@@ -95,12 +97,13 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   // Set once the thread is deleted, so a turn that is still winding down can't write into it.
   let disposed = false;
   const approvals = new Map<string, { request: ApprovalRequest; settle: (allow: boolean) => void }>();
-  let session = host.createSession(provider, saved.resumeId ?? undefined);
+  const chosen = () => choice;
+  let session = host.createSession(provider, chosen, saved.resumeId ?? undefined);
   // Until a turn of it succeeds: the provider may have dropped the conversation since.
   let resumed = saved.resumeId != null;
 
   function record(): SavedThread {
-    return { id, title, provider, resumeId: session.resumeId(), items, context, createdAt, updatedAt, archivedAt, ...sidebar };
+    return { id, title, provider, ...choice, resumeId: session.resumeId(), items, context, createdAt, updatedAt, archivedAt, ...sidebar };
   }
 
   // An empty thread is kept in memory only, so unused new threads don't pile up across restarts.
@@ -265,7 +268,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
           if (!signal.aborted) await turnSession.send(prompt, sink, signal);
         } catch (error) {
           if (!resumed || produced || signal.aborted || !live() || session !== turnSession) throw error;
-          session = host.createSession(provider);
+          session = host.createSession(provider, chosen);
           resumed = false;
           sink.notice(`Couldn't continue the earlier conversation (${message(error)}), so a new one started with a summary of this chat.`);
           await session.send(await primeNewSession(text, earlier), sink, signal);
@@ -303,12 +306,22 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     settleAllApprovals(false);
   }
 
-  /** The chat goes on; the new agent gets a summary of it with the next message. */
-  function setProvider(next: Provider) {
-    if (next === provider) return;
+  /**
+   * From the next message. The same agent goes on with its conversation on the new model or effort; another agent
+   * gets a summary of the chat.
+   */
+  function select(next: Provider, nextChoice: ModelChoice) {
+    if (next === provider) {
+      if (nextChoice.model === choice.model && nextChoice.effort === choice.effort) return;
+      choice = nextChoice;
+      host.changed();
+      save();
+      return;
+    }
     stop();
     provider = next;
-    session = host.createSession(provider);
+    choice = nextChoice;
+    session = host.createSession(provider, chosen);
     resumed = false;
     context = null;
     if (items.some((item) => item.kind === "user")) {
@@ -330,6 +343,9 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     },
     get provider() {
       return provider;
+    },
+    get choice(): ModelChoice {
+      return choice;
     },
     get context() {
       return context;
@@ -370,7 +386,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       stop();
       host.changed();
     },
-    setProvider,
+    select,
     /** True when the request was this thread's. */
     approve(requestId: string, allow: boolean): boolean {
       const entry = approvals.get(requestId);
