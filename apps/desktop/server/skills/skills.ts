@@ -123,7 +123,7 @@ const capped = (text: string) => (text.length <= MAX_TEXT ? text : `${text.slice
 
 /**
  * The skills in these roots, most general root first. The most specific description and kind win. With a kind of
- * project, only the skills for it and those for every kind.
+ * project, only the skills of the kinds it lists and those for every kind.
  */
 export function listSkills(roots: SkillRoot[], forKind?: ProjectKind): Skill[] {
   const skills = new Map<string, Skill>();
@@ -142,7 +142,7 @@ export function listSkills(roots: SkillRoot[], forKind?: ProjectKind): Skill[] {
       skills.set(name, { name, description: description(text) || skill.description, kind: kindOf(text) ?? skill.kind, sources: [...skill.sources, { label, file }] });
     }
   }
-  return [...skills.values()].filter(({ kind }) => !forKind || !kind || kind === forKind).sort((a, b) => a.name.localeCompare(b.name));
+  return [...skills.values()].filter(({ kind }) => !forKind || !kind || PROJECT_KINDS[forKind].skills.includes(kind)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The skills in one folder, as the app lists them. */

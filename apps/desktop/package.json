@@ -17,6 +17,8 @@
     "desktop/preload.cjs",
     "server/resolve/scripts/*.py",
     "server/gimp/bridge.py",
+    "figma-plugin/code.ts",
+    "figma-plugin/ui.html",
     "server/overlay/fonts",
     "skills",
     "NOTICE",
@@ -37,11 +39,12 @@
     "start": "node server/index.ts",
     "prepare": "svelte-kit sync || echo \"\"",
     "prepack": "node scripts/copy-root-files.ts",
-    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p figma-plugin",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:live": "node scripts/live-check.ts",
     "test:gimp": "node scripts/gimp-check.ts",
+    "test:figma": "node scripts/figma-check.ts",
     "record-fixture": "node scripts/record-fixture.ts"
   },
   "dependencies": {
@@ -54,6 +57,7 @@
     "ws": "^8.22.1"
   },
   "devDependencies": {
+    "@figma/plugin-typings": "^1.143.0",
     "@lucide/svelte": "^1.67.0",
     "@playwright/test": "^1.65.0",
     "@sveltejs/adapter-static": "^4.0.1",

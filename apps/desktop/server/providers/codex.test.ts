@@ -144,20 +144,23 @@ describe("Codex session", () => {
           disabled_tools: expect.arrayContaining(["launch_resolve", "run_script", "run_script_unsafe", "delete_lut"]),
         },
         linker: { env: { LINKER_EDIT_TOKEN: "test-token" } },
+        // Linker's own tools: the Linker-Edit server asks before Linker's changes, so Codex doesn't.
+        linker_cool: { env: { LINKER_EDIT_TOKEN: "test-token" }, default_tools_approval_mode: "approve", tool_timeout_sec: 3600 },
       },
     });
   });
 
   it("leaves Resolve's own MCP server out when this computer has none", () => {
     const options = codexOptions({ ...testConfig, resolveMcp: { command: null } });
-    expect(Object.keys((options.config as { mcp_servers: object }).mcp_servers)).toEqual(["linker"]);
+    expect(Object.keys((options.config as { mcp_servers: object }).mcp_servers)).toEqual(["linker", "linker_cool"]);
   });
 
-  it("tells Codex a graphic project is a graphic, and gives it only the linker server with its thread and kind", () => {
+  it("tells Codex a graphic project is a graphic, and gives it the linker server with its thread and kind, and Linker's own tools", () => {
     const config = codexOptions(testConfig, { thread: "thread-7", kind: "graphic" }).config as { developer_instructions: string; mcp_servers: Record<string, { env?: object }> };
     expect(config.developer_instructions).toMatch(/^This is a graphic in Linker-Edit, made in GIMP, not a code repository/);
     expect(codexOptions(testConfig).config).toMatchObject({ developer_instructions: expect.stringMatching(/^This is a video edit in Linker-Edit, not a code repository/) });
-    expect(Object.keys(config.mcp_servers)).toEqual(["linker"]);
+    expect(Object.keys(config.mcp_servers)).toEqual(["linker", "linker_cool"]);
     expect(config.mcp_servers.linker!.env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
+    expect(config.mcp_servers.linker_cool!.env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7" });
   });
 });

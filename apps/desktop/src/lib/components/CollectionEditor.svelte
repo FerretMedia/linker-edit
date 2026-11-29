@@ -43,8 +43,8 @@
     /** The skills every project gets, which this one's can add to. */
     sharedSkills: { name: string }[];
     onUpdate: (changes: { name?: string; icon?: Icon; rules?: string; parentId?: string | null; autonomous?: boolean }) => void;
-    /** Opens its setup thread, where the agent studies example videos and proposes the rules. */
-    onSetup: () => void;
+    /** Opens its setup thread, where the agent studies example videos and proposes the rules; null on a computer not for video. */
+    onSetup: (() => void) | null;
     onRemoveLesson: (lessonId: string) => void;
     onRemoveExample: (name: string) => void;
     onImportSkills: (from: SkillImport) => Promise<SkillImportResult | { error: string }>;
@@ -152,15 +152,17 @@
     description={projectNames.length ? projectNames.join(", ") : "None yet. Put a project in it from Add project or the project's settings."}
   />
 
-  <SettingsRow
-    label="Set up with AI"
-    description="Point the agent at videos and Resolve projects you've finished. It studies them, asks what it can't see, and proposes these rules for you to accept."
-  >
-    <button type="button" class="{button} flex items-center gap-1.5" onclick={onSetup}>
-      <Sparkles class="size-3.5" />
-      {collection.setupProjectId ? "Open setup" : "Set up with AI"}
-    </button>
-  </SettingsRow>
+  {#if onSetup}
+    <SettingsRow
+      label="Set up with AI"
+      description="Point the agent at videos and Resolve projects you've finished. It studies them, asks what it can't see, and proposes these rules for you to accept."
+    >
+      <button type="button" class="{button} flex items-center gap-1.5" onclick={onSetup}>
+        <Sparkles class="size-3.5" />
+        {collection.setupProjectId ? "Open setup" : "Set up with AI"}
+      </button>
+    </SettingsRow>
+  {/if}
 
   <SettingsRow
     label="Works on its own"

@@ -13,8 +13,7 @@ Paths are from the repository root; the app is in `apps/desktop`. Read the root
 
 `npm run dev` has fixed ports (Vite on 5317, proxying to 4317), so serve a
 build on a port of your own instead, as the e2e tests do. Make a folder outside
-the repository, say `<tmp>/le-agent`, with two files:
-
+the repository, say `<tmp>/le-agent`, with
 `linker-edit.config.json`, which keeps every folder in there and leaves Resolve
 out (an empty `resolveMcp` reads as "no Resolve on this computer", like CI):
 
@@ -26,15 +25,15 @@ out (an empty `resolveMcp` reads as "no Resolve on this computer", like CI):
   "previewDir": "<tmp>/le-agent/previews",
   "transcriptsDir": "<tmp>/le-agent/transcripts",
   "toolsDir": "<tmp>/le-agent/tools",
+  "whisperCli": "<tmp>/le-agent/tools/whisper-cli",
   "resolveMcp": ""
 }
 ```
 
-`settings.json`, so the server doesn't download the 1.5 GB speech engine:
-
-```json
-{ "resolveHere": false }
-```
+and three empty files standing for the 1.5 GB speech engine, which a video
+editor downloads by itself: `tools/whisper-cli`,
+`tools/models/ggml-large-v3-turbo-q8_0.bin` and
+`tools/models/ggml-silero-v5.1.2.bin`.
 
 Then build and start the server from `apps/desktop` in the background, keeping
 its PID:

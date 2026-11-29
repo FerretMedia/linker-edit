@@ -10,9 +10,11 @@ test.beforeAll(async ({}, testInfo) => {
   template = await templateState(String(testInfo.project.use.baseURL));
 });
 
-async function threeMachines(page: Page) {
-  await page.route("**/api/machines", (route) =>
-    route.fulfill({
+/** The list answers once found resolves. */
+async function threeMachines(page: Page, found: Promise<void> = Promise.resolve()) {
+  await page.route("**/api/machines", async (route) => {
+    await found;
+    await route.fulfill({
       json: {
         machines: [
           { id: "this", name: "Studio-PC", version: template.version, via: "this", online: true, base: "" },
@@ -20,8 +22,8 @@ async function threeMachines(page: Page) {
           { id: "laptop", name: "Laptop", version: "", via: "tailscale", online: false, base: "/machines/laptop" },
         ],
       },
-    }),
-  );
+    });
+  });
   const laptop = { name: "Laptop", projects: [project("old", "Old trailer", [thread("t9", "Trailer cut", { busy: true })])] };
   await page.addInitScript((cached) => localStorage.setItem("linker-edit:machines", JSON.stringify({ laptop: cached })), laptop);
   // The same thread id on two machines: only the machine tells them apart.
@@ -34,11 +36,15 @@ async function threeMachines(page: Page) {
   return { here, rig };
 }
 
-test("the sidebar lists every computer's threads together, working at once, and an offline one's as they were", async ({ page }) => {
-  const { here, rig } = await threeMachines(page);
+test("the sidebar lists this computer's threads at once, then every computer's together, working at once, and an offline one's as they were", async ({ page }) => {
+  // Finding the other computers takes seconds when one is asleep: held until this computer's threads show.
+  let found = () => {};
+  const { here, rig } = await threeMachines(page, new Promise<void>((resolve) => (found = resolve)));
   await page.goto("/");
   const sidebar = page.getByRole("navigation", { name: "Threads" });
   const card = (title: string) => sidebar.getByTestId("sidebar-row-card").filter({ hasText: title });
+  await expect(card("Captions")).toBeVisible();
+  found();
 
   // One turn running on each computer: both on the Working shelf, each row saying its computer.
   const working = sidebar.getByTestId("sidebar-working-shelf-toggle");

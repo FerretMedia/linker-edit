@@ -49,7 +49,7 @@
   });
 
   /** What a project of a kind is, where it isn't its Resolve project. */
-  const KIND_LINE: Partial<Record<ProjectKind, string>> = { graphic: "Graphic, made in GIMP" };
+  const KIND_LINE: Partial<Record<ProjectKind, string>> = { graphic: "Graphic, made in GIMP", design: "Graphic design, made in Figma" };
   const tooltip = $derived(
     [
       KIND_LINE[project.kind] ?? (project.link ? `${project.link.name} · ${LIBRARY_LABEL[project.link.kind]}` : "Not linked to a Resolve project yet"),

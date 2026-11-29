@@ -7,6 +7,9 @@ playwright-report/
 dist/
 release/
 .desktop-stage/
+# Gradle and Kotlin (packages/mobile-core); its output goes to build/, above.
+.gradle/
+.kotlin/
 # Copied from the repository root when the npm package is packed.
 apps/desktop/README.md
 apps/desktop/LICENSE
