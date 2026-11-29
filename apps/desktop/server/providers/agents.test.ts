@@ -38,9 +38,12 @@ describe("agent checks", () => {
     // A model provider of the user's own needs no OpenAI sign-in.
     expect(codexProbe({ account: null, requiresOpenaiAuth: false }, version)).toEqual({ state: "ready", version, account: null });
 
-    const out = codexProbe({ account: null, requiresOpenaiAuth: true }, version);
+    const out = codexProbe({ account: null, requiresOpenaiAuth: true }, version, {});
     expect(out).toMatchObject({ state: "signed_out", version, account: null });
     expect(out.message).toContain('"codex login"');
+    // app-server doesn't count CODEX_API_KEY, which codex exec runs turns with; OPENAI_API_KEY counts for neither.
+    expect(codexProbe({ account: null, requiresOpenaiAuth: true }, version, { CODEX_API_KEY: "sk-test" })).toEqual({ state: "ready", version, account: { plan: "API key" } });
+    expect(codexProbe({ account: null, requiresOpenaiAuth: true }, version, { CODEX_API_KEY: " ", OPENAI_API_KEY: "sk-test" }).state).toBe("signed_out");
   });
 
   it("lists Claude Code's models once each, by the model an alias runs, from its initialize answer", () => {
