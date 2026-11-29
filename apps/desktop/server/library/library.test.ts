@@ -114,6 +114,7 @@ describe("scanning a library folder", () => {
     const outside = temp("outside");
     write(path.join(dir, "Logo.png"));
     write(path.join(dir, "Lower third.mov"));
+    write(path.join(dir, "Thumbnail.xcf"));
     write(path.join(dir, "Song.wav"));
     write(path.join(dir, "Teal.cube"));
     write(path.join(outside, "Secret.png"));
@@ -121,9 +122,9 @@ describe("scanning a library folder", () => {
     const scan = async (kind: LibraryFolder["kind"]) =>
       (await scanFolder(folder(dir, kind, kind), { cacheDir: temp("cache"), probe: countingProbe() })).files.map((file) => file.rel);
     expect(linked).toBe(true);
-    expect(await scan("graphics")).toEqual(["Logo.png", "Lower third.mov"]);
+    expect(await scan("graphics")).toEqual(["Logo.png", "Lower third.mov", "Thumbnail.xcf"]);
     expect(await scan("luts")).toEqual(["Teal.cube"]);
-    expect(await scan("other")).toEqual(["Logo.png", "Lower third.mov", "Song.wav", "Teal.cube"]);
+    expect(await scan("other")).toEqual(["Logo.png", "Lower third.mov", "Song.wav", "Teal.cube", "Thumbnail.xcf"]);
   });
 
   it("reads duration, channels and loudness from ffmpeg's log", () => {
