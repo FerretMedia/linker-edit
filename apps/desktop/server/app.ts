@@ -1747,7 +1747,7 @@ export function createApp(options: AppOptions) {
     measureStorage: () => {
       if (!options.storage) return Promise.reject(new Error("Storage isn't measured in this build."));
       const measured = [...projects.values()]
-        .filter(({ saved }) => !saved.setup)
+        .filter(({ saved }) => saved.kind !== "setup")
         .map(({ saved }) => ({ projectId: saved.id, name: projectName(saved), dir: saved.dir }));
       return options.storage.measure((options.connect?.status() ?? NO_CONNECT).computerId, measured);
     },

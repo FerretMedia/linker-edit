@@ -128,7 +128,7 @@ describe("fileProjectStore", () => {
     const { open } = setup();
     const store = open();
     const drive = { folderId: "f1", accountId: "a1" };
-    const project = store.create({ name: "Launch", link: null, local: { folder: ["Clients"] } });
+    const project = store.create({ name: "Launch", kind: "video", link: null, local: { folder: ["Clients"] } });
     store.saveProject({ ...project, drive, mirrored: true });
 
     expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ drive });
