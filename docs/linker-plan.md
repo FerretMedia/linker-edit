@@ -89,6 +89,8 @@ When you're signed in, attach Linker's MCP server (`https://mcp.linker.cool/mcp`
 
 Linker writes go through the same Allow/Deny as Resolve writes (`apps/desktop/server/policy.ts`). This follows the connector's plan rules (Pro and Max), which is right here because it is an AI acting.
 
+**Built.** Each turn starts a `linker_cool` MCP server that hands every message to the Linker-Edit server (`apps/desktop/server/linkerTools.ts`). The server adds your token and, in Supervised mode, asks before any tool that Linker doesn't mark read-only. Signed out, the agent gets no Linker tools and is told to sign in.
+
 ## Later, if real use asks for it
 
 - **Keep the token in the system keychain** (Electron `safeStorage`) instead of a 0600 file.

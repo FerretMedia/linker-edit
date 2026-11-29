@@ -36,3 +36,12 @@ export function linkerMcpCommand(config: AppConfig, scope?: AgentScope) {
     },
   };
 }
+
+/** How agents start the "linker_cool" MCP server: Linker's own tools, through the Linker-Edit server. */
+export function linkerAccountMcpCommand(config: AppConfig, scope?: AgentScope) {
+  return {
+    command: process.execPath,
+    args: [script("linker-account-mcp.js", path.join("agents", "linkerAccountMcp.ts"))],
+    env: { ...runAsNode, ...apiEnv(config.port, config.apiToken), ...(scope ? { LINKER_EDIT_THREAD: scope.thread } : {}) },
+  };
+}

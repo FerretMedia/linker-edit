@@ -14,6 +14,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. Brand setup threads keep their tool rows.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
+- **Graphic designs in Figma.** A project can also work in a Figma file, through Linker-Edit's own plugin in your Figma: no MCP quota, and the whole file.
 - **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
 - **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
 - **You decide what becomes the real edit.** When you're happy with an AI version of a timeline, click **Use as main timeline** in the preview. It takes your timeline's name, and your old one stays next to it as `<name> (before AI …)`.
@@ -50,6 +51,7 @@ Priorities come from real use. If something here matters to you, or is missing, 
 - **Claude Code** (`claude`, logged in) and/or **Codex** (`codex`, logged in). Linker-Edit uses your sign-in, but not your own setup for coding: chats leave out your skills, your global `CLAUDE.md`, connectors such as Gmail, and for Claude your MCP servers. Codex is told to ignore your global `AGENTS.md`, and still loads the MCP servers in its `config.toml`.
 - **[Git](https://git-scm.com)**, for the edit history.
 - **[GIMP](https://www.gimp.org/downloads/) 3.2 or newer**, only for graphic projects.
+- **[Figma desktop](https://www.figma.com/downloads/)**, only for graphic design projects, on the same computer.
 
 ## Install
 
@@ -165,6 +167,8 @@ Claude also gets Resolve's own MCP server:
 
 These refusals run in a hook that Claude's `bypassPermissions` doesn't skip. Codex gets only the read-only docs tools, because it has no hook to check a script or back the project up first. No agent gets Resolve's `run_script_unsafe` tool, its `launch_resolve` tool (`start_resolve` replaces it), or its tools for deleting LUTs.
 
+Signed in with Linker, Claude and Codex also get Linker's own tools, from `mcp.linker.cool`, in a `linker_cool` MCP server. They work on your Linker page, links, look, clients and numbers. Linker-Edit passes each call on with your sign-in. Tools Linker marks as read-only run straight away. Changes run straight away with full access and show Allow/Deny in Supervised mode. Your Linker plan and Linker's AI connector switch decide what answers. Signed out, the agents get no Linker tools.
+
 ## Projects and threads
 
 A **project** is one Resolve project with its own folder: its edit history, `PROJECT.md` (what this video is, kept by the agent), exports, and its **threads**. A project can also be a graphic made in GIMP; see [Graphics in GIMP](#graphics-in-gimp). A thread is one chat with an agent. Start a new one with the pen icon at the top of the sidebar; rename, archive or delete one with a right-click.
@@ -198,7 +202,7 @@ Resolve doesn't have to be running when you send a message. When the task needs 
 - **Database:** any project in the database Resolve has open, local or network (PostgreSQL). To add one from another database, switch to that database in Resolve's Project Manager first.
 - **Cloud:** a Blackmagic Cloud project, by its name. You open it in Resolve's Project Manager yourself, and Linker-Edit picks it up once it's open: [Blackmagic Cloud's terms](https://static.cloud.blackmagicdesign.com/html/terms) don't allow scripts to use the service, so Linker-Edit never opens, creates, uploads or syncs cloud projects. If it's open in Resolve now, use **Open in Resolve** instead.
 - **Folder:** a project folder from another computer, such as a teammate's edit history you cloned.
-- **Graphic in GIMP**, at the top: a graphic instead of a video; see [Graphics in GIMP](#graphics-in-gimp).
+- **Graphic** or **Graphic design**, at the top: a graphic made in GIMP or in Figma instead of a video; see [Graphics in GIMP](#graphics-in-gimp) and [Graphic designs in Figma](#graphic-designs-in-figma).
 
 Folder fields list the folders as you type, like T3 Code's **Add project**. Use ↑/↓ to choose a folder, and Enter or Tab to open it. Enter with no folder chosen picks the path you typed. Project folders are marked **Linker-Edit project**. The folders listed are on the project's computer, even when you use it from another one. For a project on the computer in front of you, **Browse…** in the desktop app also opens the system's folder dialog.
 
@@ -210,7 +214,7 @@ Each project folder has a `linker-edit.json` that says which Resolve project it 
 
 ## Graphics in GIMP
 
-A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic in GIMP**, name it, and start from one of your [templates](#templates), from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920), or from **a GIMP file** anywhere on the computer. A template or file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
+A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic**, name it, and start from one of your [templates](#templates), from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920), or from **a GIMP file** anywhere on the computer. A template or file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
 
 - The agent works with Linker-Edit's own GIMP tools, in a GIMP it starts in the background without a window. It reads the layers first, changes the words in text layers, puts photos into slot layers named like `{photo}`, adds text and shapes, renders to look at its work, and exports. It gets none of the Resolve tools, and a graphic thread never waits for Resolve: it runs while another thread edits a video.
 - **The Graphic panel** shows the agent's latest render, and the next one as soon as it's made. `graphics/<name>.xcf` is the GIMP file, `renders/` holds the latest look at each graphic, and `exports/` the files to upload.
@@ -237,6 +241,17 @@ A template is a GIMP file of yours that graphics start from: its text layers hol
 - The video has to be open in Resolve. When it isn't, or Resolve isn't running, nothing is made and Linker-Edit says what to open. A graphic's agent can't reach Resolve to take the stills later.
 - It starts from the template with "thumbnail" in its name, from the most specific folder that has one: the series', sub-brand's, brand's, then Your own. Without one, it starts from a blank 1280×720 graphic.
 - The title is the heading of the video's `PROJECT.md`, which **New video** writes from its brief, or else the project's name.
+
+## Graphic designs in Figma
+
+A project can be a **graphic design**: a thumbnail, a social post or a banner that its agent makes in one of your Figma files. The file stays in Figma. The agent changes it through Linker-Edit's own Figma plugin in your Figma desktop app, so it has no MCP quota and reaches the whole file.
+
+- **Import the plugin once.** In Figma desktop, on the computer Linker-Edit runs on, open any design file and choose Plugins → Development → Import plugin from manifest…, then pick `manifest.json` in the folder **Settings → Figma** shows (`~/LinkerEdit/figma-plugin/`). Linker-Edit writes that folder each time it starts, with its port and a key only this computer knows, so a new release needs no new import.
+- **Run it in a file**: Plugins → Development → Linker-Edit. It stays on, out of sight, while the file is open, and connects again when Linker-Edit restarts. Settings → Figma lists the files it runs in.
+- In **Add project**, choose **Graphic design** and name it. It works in the file you pick there, or else in the next file you run the plugin in. **Project settings** changes the file.
+- The agent has the graphic tools of a GIMP project, on frames of the file's current page: it reads the layers, changes text, puts photos into `{photo}` slots, adds text and shapes, renders to look at its work, and exports PNG or JPG to the project's `exports/`. For the rest of Figma, such as components, variables, auto layout and other pages, it runs a short plugin script (`figma_run`). Each change is a step of Figma's own undo, and Figma's version history keeps the file's versions.
+- **The Graphic panel** shows the agent's latest render, from `renders/`. **Open in Figma** opens the file when Figma gave the plugin its address.
+- The status at the bottom of the sidebar says whether the plugin runs in the project's file; click it for Settings → Figma. A graphic design thread never waits for Resolve, and in Supervised mode each change, `figma_run` included, shows Allow/Deny.
 
 ## Edit history
 
@@ -457,6 +472,7 @@ Linker-Edit is getting a Google Drive sync of its own, so each of your computers
 - `npm run record-fixture -- <claude|codex> <out.jsonl> "<prompt>"`: records a real turn on the cheapest models, for new provider tests.
 - `node apps/desktop/scripts/update-smoke.ts`, after `npm run build && node apps/desktop/scripts/build-desktop.ts --dir`: starts the unpacked desktop app against an update feed on your computer and checks that it downloads the update, stops its server and quits to install it, and says so when the install didn't take. On Linux, run it under `xvfb-run`.
 - `RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts`: records what the server sends over `/ws` into the iPad app's test fixtures. Run it after changing `shared/protocol.ts`; the iPad CI then checks the Swift models still read every message.
+- `npm run test:figma`: writes the Figma plugin for its own port, waits until you run it in a scratch file in Figma desktop, then makes a thumbnail with a long title and a photo, renders and exports it, and checks the result.
 - `npm run test:live -- --project "<scratch project>"`: runs real editing prompts against Resolve with approvals off, then checks that existing timelines and media are untouched. It then compacts the chat and continues it in a new session, as after a restart. It costs tokens; run it before releases and after Resolve updates. `--dry-run` only checks that it can see the project.
 
 ## Contributing
