@@ -12,8 +12,8 @@ A thumbnail gets half a second, at the size of a stamp, next to a dozen others. 
 
 - Three things at most: a subject, a few words, a background. Leave out the rest: logos, a second photo, frames, small print.
 - The subject is a face or the thing the video is about, and it is big. A face fills a third to half of the height, with the eyes visible and an expression that fits the video. Without a person, show the thing itself, close.
-- Words the user gives are the words. When they only give the title, the thumbnail doesn't need all of it, because the title is printed right under it: take the two to four words that make someone curious, and say which you took.
-- A long title that has to be on it whole goes in a box that wraps it to two or three lines. One long line shrunk until it fits is unreadable small.
+- The words: when the user names them, or asks for the title on it, use exactly those words, all of them. Otherwise the thumbnail doesn't need the title, which YouTube prints right under it: take the two to four words that make someone curious, and say which you took.
+- A long title that goes on whole is set in a box that wraps it to two or three lines, as in step 3. One long line shrunk until it fits can't be read small.
 
 ## Making it
 

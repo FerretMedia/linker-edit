@@ -1,7 +1,7 @@
 ---
 name: templates
 kind: graphic
-description: Filling in a template or changing a graphic someone else designed, such as a new title and photo in a channel's thumbnail. Read it before you change a graphic you didn't make in this chat.
+description: Filling in a template or changing a graphic someone else designed, such as a new title and photo in a channel's thumbnail. Read it before you change a graphic that has words or pictures you didn't put there.
 ---
 
 # Templates
