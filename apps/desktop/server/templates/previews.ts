@@ -104,11 +104,18 @@ export async function renderInfo(template: Template, render: RenderPreview): Pro
 
 /**
  * The previews the Templates lists show. Looking one up never waits for GIMP: a missing one is rendered behind it, one
- * template at a time, and changed() says when it's there. A file GIMP couldn't render isn't tried again until it changes.
+ * template at a time, and changed() says when it's there or failed. A file GIMP couldn't render isn't tried again until
+ * it changes.
  */
 export function createTemplatePreviews(options: { render: RenderPreview; canRender: () => boolean; changed: () => void }) {
   const rendering = new Map<string, Promise<TemplateInfo>>();
-  const failed = new Map<string, string>();
+  /** By template file: the version GIMP couldn't render, and what it said. */
+  const failed = new Map<string, { version: string; error: string }>();
+
+  function failure(template: Template): string | null {
+    const known = failed.get(template.file);
+    return known && known.version === versionOf(template.file) ? known.error : null;
+  }
 
   function info(template: Template): Promise<TemplateInfo> {
     const cached = cachedInfo(template);
@@ -127,13 +134,17 @@ export function createTemplatePreviews(options: { render: RenderPreview; canRend
     /** The preview when there is one; else null, and GIMP renders it when it can. */
     peek(template: Template): TemplateInfo | null {
       const cached = cachedInfo(template);
-      if (cached || rendering.has(template.file) || !options.canRender() || failed.get(template.file) === versionOf(template.file)) return cached;
+      if (cached || rendering.has(template.file) || !options.canRender() || failure(template) !== null) return cached;
       info(template).then(options.changed, (error: unknown) => {
-        failed.set(template.file, versionOf(template.file) ?? "");
-        console.error(`Couldn't render a preview of ${template.file}: ${error instanceof Error ? error.message : String(error)}`);
+        const message = error instanceof Error ? error.message : String(error);
+        failed.set(template.file, { version: versionOf(template.file) ?? "", error: message });
+        console.error(`Couldn't render a preview of ${template.file}: ${message}`);
+        options.changed();
       });
       return null;
     },
+    /** What GIMP said when it couldn't render the template as it is now; null when it didn't fail. */
+    failure,
   };
 }
 

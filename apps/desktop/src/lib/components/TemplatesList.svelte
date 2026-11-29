@@ -127,9 +127,11 @@
           <div class="flex items-center gap-1 py-1 pr-1 pl-2">
             <div class="min-w-0 flex-1">
               <p class="truncate text-xs" title={template.file}>{template.name}</p>
-              <p class="truncate text-2xs text-muted-foreground">
+              <p class="truncate text-2xs text-muted-foreground" title={template.previewFailed}>
                 {#if template.preview}
                   {template.preview.width}×{template.preview.height}
+                {:else if template.previewFailed}
+                  Can't open it
                 {:else if gimp?.state === "found"}
                   Making a preview…
                 {:else}

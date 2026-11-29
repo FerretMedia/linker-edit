@@ -312,6 +312,8 @@ export interface TemplateSummary {
   file: string;
   /** Its preview, which the server serves, and the template's size; null until GIMP has rendered it. */
   preview: { url: string; width: number; height: number } | null;
+  /** What GIMP said when it couldn't render the preview, until the file changes. */
+  previewFailed?: string;
 }
 
 /** A graphic project's newest graphic, for its panel. */
