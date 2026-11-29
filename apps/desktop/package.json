@@ -17,6 +17,8 @@
     "desktop/preload.cjs",
     "server/resolve/scripts/*.py",
     "server/gimp/bridge.py",
+    "figma-plugin/code.ts",
+    "figma-plugin/ui.html",
     "server/overlay/fonts",
     "skills",
     "NOTICE",
