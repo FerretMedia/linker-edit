@@ -52,6 +52,18 @@ export function findTemplate(templates: readonly Template[], name: string): Temp
   return templates.find((template) => template.name.toLowerCase() === wanted);
 }
 
+/**
+ * The template a video's thumbnail starts from: one with "thumbnail" in its name, from the most specific folder that
+ * has one (series, sub-brand, brand, then Your own), the first by name there. None without such a template.
+ */
+export function thumbnailTemplate(roots: readonly TemplateRoot[]): Template | undefined {
+  for (const root of roots.toReversed()) {
+    const found = templatesIn(root).find((template) => /thumbnail/i.test(template.name));
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /** The name a dropped or picked file has as a template, or why it can't be one. */
 export function templateName(fileName: string): string | { refusal: string } {
   const base = path.basename(fileName.replaceAll("\\", "/"));
