@@ -33,6 +33,7 @@
   import { releaseName } from "#shared/release-name.ts";
   import { untrack } from "svelte";
   import { scopedKey } from "#lib/machines.ts";
+  import type { SettingsSection } from "#lib/settings.ts";
   import {
     FOLDER_PREVIEW_COUNT,
     SETTLED_INITIAL_COUNT,
@@ -93,7 +94,8 @@
     onNewThread: (machineId: string, projectId: string) => void;
     onAddProject: () => void;
     onProjectSettings: (machineId: string, projectId: string) => void;
-    onSettings: () => void;
+    /** Opens Settings, at a section when given. */
+    onSettings: (section?: SettingsSection) => void;
     onBrands: () => void;
     onUsage: () => void;
     /** On a web address: signs this browser out of Linker. */

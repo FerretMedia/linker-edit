@@ -2,6 +2,7 @@
 // A graphic is a frame on the file's current page. The file lives in Figma, so the project folder keeps only what the
 // tools make from it: renders/<graphic>.png to look at, exports/<file>.<ext> to upload.
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { GRAPHIC_PRESETS, type GraphicPreset } from "../../shared/protocol.ts";
 import type { FigmaOp } from "../../shared/figma.ts";
 import { below, color, COLOR, inputFile, outputFile, plainName, px, runTool, shown, size, type Property, type Tool } from "../gimp/tools.ts";
@@ -308,5 +309,22 @@ const tools: FigmaTool[] = [
 ];
 
 export const FIGMA_TOOLS: readonly FigmaTool[] = tools;
+
+/** The graphic rendered last, by its render's name in renders/, and when; null before the first render. */
+export function latestRender(projectDir: string): { name: string; renderedMs: number } | null {
+  let latest: { name: string; renderedMs: number } | null = null;
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(path.join(projectDir, "renders"));
+  } catch {
+    return null;
+  }
+  for (const file of files) {
+    if (!/\.png$/i.test(file) || /-small\.png$/i.test(file)) continue;
+    const renderedMs = fs.statSync(path.join(projectDir, "renders", file), { throwIfNoEntry: false })?.mtimeMs;
+    if (renderedMs !== undefined && (!latest || renderedMs > latest.renderedMs)) latest = { name: file.slice(0, -".png".length), renderedMs };
+  }
+  return latest;
+}
 
 export const runFigmaTool = (toolName: string, input: Record<string, unknown>, context: FigmaContext) => runTool(tools, toolName, input, context);

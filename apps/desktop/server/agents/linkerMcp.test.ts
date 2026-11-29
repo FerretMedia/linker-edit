@@ -6,6 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
+import { FIGMA_TOOLS } from "../figma/tools.ts";
 import { GRAPHIC_TOOLS } from "../gimp/tools.ts";
 import { RESOLVE_TOOLS } from "../resolve/tools.ts";
 
@@ -67,7 +68,7 @@ describe("linker MCP server", () => {
     }
   });
 
-  it("lists a graphic project's GIMP tools and skills and no Resolve tools, and a video project's no GIMP tools", async () => {
+  it("lists a graphic project's GIMP tools, a design project's Figma tools, and a video project's Resolve tools, each with skills", async () => {
     const names = async (kind: string) => {
       const { request, close } = await linker(() => ({}), { LINKER_EDIT_PROJECT_KIND: kind });
       try {
@@ -79,11 +80,14 @@ describe("linker MCP server", () => {
     const gimpTools = GRAPHIC_TOOLS.map((tool) => tool.name);
     const resolveTools = [...RESOLVE_TOOLS.map((tool) => tool.name), "transcribe", "library_import"];
     const graphic = await names("graphic");
+    const design = await names("design");
     const video = await names("video");
     expect(graphic).toEqual([...gimpTools, "read_skill"]);
-    expect(resolveTools.filter((name) => graphic.includes(name))).toEqual([]);
+    expect(design).toEqual([...FIGMA_TOOLS.map((tool) => tool.name), "read_skill"]);
+    for (const other of [graphic, design]) expect(resolveTools.filter((name) => other.includes(name))).toEqual([]);
+    expect([graphic.includes("figma_run"), design.includes("list_templates")]).toEqual([false, false]);
     expect(video).toEqual(expect.arrayContaining(resolveTools));
-    expect(gimpTools.filter((name) => video.includes(name))).toEqual([]);
+    expect([...gimpTools, "figma_run"].filter((name) => video.includes(name))).toEqual([]);
   });
 
   it("sends a graphic project's calls with its thread, and refuses a Resolve tool there without asking the server", async () => {
@@ -104,6 +108,14 @@ describe("linker MCP server", () => {
       ]);
     } finally {
       close();
+    }
+    // A design project's figma_run, which GIMP has no tool by, goes the same way.
+    const design = await linker(() => ({ text: "3", isError: false }), { LINKER_EDIT_PROJECT_KIND: "design", LINKER_EDIT_THREAD: "thread-8" });
+    try {
+      await design.request("tools/call", { name: "figma_run", arguments: { code: "return 3" } });
+      expect(design.seen).toEqual([{ route: "/api/graphic-tool", auth: "Bearer t0ken", body: { tool: "figma_run", input: { code: "return 3" }, thread: "thread-8" } }]);
+    } finally {
+      design.close();
     }
   });
 

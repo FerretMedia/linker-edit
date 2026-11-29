@@ -4,15 +4,29 @@ import { PARENT_KINDS, type ClipChange, type CollectionKind, type GraphicPreset,
 const RESOLVE_PREFIX = "mcp__resolve__";
 const LINKER_PREFIX = "mcp__linker__";
 const NOT_RESOLVE = new Set(["transcribe", "study_media", "compare_cut", "find_retakes", "save_brief", "add_lesson", "save_example", "read_skill"]);
-/** Linker-Edit's tools that work in GIMP, as server/gimp/tools.ts names them. */
-export const GIMP_TOOLS = new Set(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_templates", "list_fonts"]);
+/** Linker-Edit's tools that work in GIMP or Figma, as server/gimp/tools.ts and server/figma/tools.ts name them. */
+export const GRAPHIC_TOOLS = new Set([
+  "graphic_new",
+  "graphic_layers",
+  "set_text",
+  "place_image",
+  "set_layer",
+  "add_layer",
+  "delete_layer",
+  "layer_effect",
+  "render",
+  "export",
+  "list_templates",
+  "list_fonts",
+  "figma_run",
+]);
 
 export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
 
-export const isGimpTool = (name: string) => name.startsWith(LINKER_PREFIX) && GIMP_TOOLS.has(name.slice(LINKER_PREFIX.length));
+export const isGraphicTool = (name: string) => name.startsWith(LINKER_PREFIX) && GRAPHIC_TOOLS.has(name.slice(LINKER_PREFIX.length));
 
 export const isResolveTool = (name: string) =>
-  name.startsWith(RESOLVE_PREFIX) || (name.startsWith(LINKER_PREFIX) && !NOT_RESOLVE.has(name.slice(LINKER_PREFIX.length)) && !isGimpTool(name));
+  name.startsWith(RESOLVE_PREFIX) || (name.startsWith(LINKER_PREFIX) && !NOT_RESOLVE.has(name.slice(LINKER_PREFIX.length)) && !isGraphicTool(name));
 
 export const GRAPHIC_PRESET_LABEL: Record<GraphicPreset, string> = {
   youtube_thumbnail: "YouTube thumbnail",
@@ -85,7 +99,7 @@ export function toolSummary(name: string, input: unknown): string {
     return input.script.split("\n").find((line) => line.trim() && !line.trim().startsWith("#"))?.trim() ?? "";
   }
   const record = input as Record<string, unknown>;
-  if (isResolveTool(name) || isGimpTool(name)) return compactJson(record);
+  if (isResolveTool(name) || isGraphicTool(name)) return compactJson(record);
   for (const key of ["command", "file_path", "path", "pattern", "query", "url", "description"]) {
     if (typeof record[key] === "string") return record[key];
   }

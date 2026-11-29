@@ -14,7 +14,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
-  import { PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
+  import { PROGRAM_NAME, PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
   import type { ChatItem, ClientMessage, HistoryEntry, ProjectKind, Provider } from "#shared/protocol.ts";
   import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
@@ -58,6 +58,7 @@
     video: VIDEO_SUGGESTIONS,
     setup: VIDEO_SUGGESTIONS,
     graphic: ["Make a YouTube thumbnail with a big three-word title", "List this graphic's layers and fonts", "Render it at thumbnail size and check it still reads"],
+    design: ["Make a YouTube thumbnail with a big three-word title", "List the graphics in this Figma file", "Render it at thumbnail size and check it still reads"],
   };
 
   // The open thread's machine: the main pane, its panels and the library talk to its server, as they did to the one
@@ -508,7 +509,7 @@
       }}
       onAddProject={() => (dialog = { kind: "add" })}
       onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
-      onSettings={() => openSettings()}
+      onSettings={(section) => openSettings(section)}
       onBrands={openBrands}
       onUsage={() => (location.hash = "#usage")}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
@@ -628,7 +629,7 @@
               <h2 class="text-xl font-semibold tracking-tight">Add a project</h2>
               <p class="text-sm text-muted-foreground">
                 A project is a video, one Resolve project with its own threads and edit history: on this computer, on a network database
-                or in Blackmagic Cloud. Or it is a graphic, such as a thumbnail, made in GIMP.
+                or in Blackmagic Cloud. Or it is a graphic, such as a thumbnail, made in GIMP or in Figma.
               </p>
               <button
                 type="button"
@@ -764,7 +765,7 @@
 
           <div class="mx-auto flex w-full max-w-[46rem] shrink-0 flex-col gap-2 px-5 pb-4">
             {#each app.approvals as request (request.id)}
-              <ApprovalCard {request} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
+              <ApprovalCard {request} program={PROGRAM_NAME[PROJECT_KINDS[project?.kind ?? "video"].worksIn]} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
             {/each}
             {#if app.blocked}
               <div class="flex items-center gap-3 rounded-lg border border-warning/30 bg-warning/8 px-3 py-2 text-sm">
@@ -841,6 +842,8 @@
     {:else if panel === "graphic"}
       <GraphicPreview
         {graphic}
+        worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
+        figmaFile={project?.figma ?? null}
         gimp={app.gimp}
         computer={app.computer}
         onOpen={(name) => app?.projectId && server.send({ type: "open_in_gimp", projectId: app.projectId, name })}
@@ -879,6 +882,8 @@
       onSave={(changes) => sendTo(machineId, { type: "update_project", projectId: edited.id, ...changes })}
       onMove={(collectionId) => sendTo(machineId, { type: "move_project", projectId: edited.id, collectionId })}
       onRelink={() => sendTo(machineId, { type: "relink_project", projectId: edited.id })}
+      figmaFiles={state.figma?.state === "connected" ? state.figma.files : []}
+      onLinkFigma={(file) => sendTo(machineId, { type: "link_figma_file", projectId: edited.id, file })}
       onRemove={() => sendTo(machineId, { type: "remove_project", projectId: edited.id })}
       onClose={() => (dialog = null)}
     />

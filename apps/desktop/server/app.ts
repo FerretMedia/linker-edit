@@ -9,6 +9,8 @@ import type {
   ComputerSetup,
   ChatItem,
   ClientMessage,
+  FigmaLink,
+  FigmaStatus,
   GraphicView,
   LibraryClientMessage,
   LibraryFolder,
@@ -69,6 +71,8 @@ import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
 import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
 import type { AgentScope } from "./agents/commands.ts";
+import { RUN_PLUGIN, type FigmaBridge, type FigmaFile } from "./figma/bridge.ts";
+import { FIGMA_TOOLS, latestRender, runFigmaTool } from "./figma/tools.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
@@ -149,6 +153,8 @@ export interface AppOptions {
   usage?: UsageService;
   /** GIMP, which graphic projects are made in. */
   gimp?: Gimp;
+  /** Linker-Edit's plugin in Figma on this computer, which graphic design projects are made in, and the folder it's imported from. */
+  figma?: { bridge: FigmaBridge; folder: string };
   /** Disks and project sizes on this computer and the user's others, for Settings > Computers and storage. */
   storage?: StorageService;
 }
@@ -683,6 +689,7 @@ export function createApp(options: AppOptions) {
       setup: saved.kind === "setup",
       autonomous: collections.autonomous(saved),
       sync: options.driveSync?.status(saved.id),
+      ...(PROJECT_KINDS[saved.kind].worksIn === "figma" ? { figma: saved.figma ?? null } : {}),
     }));
   }
 
@@ -733,6 +740,7 @@ export function createApp(options: AppOptions) {
       ownSkills: collections.ownSkills(),
       ownSkillsSync: collections.ownSkillsSync(),
       gimp: options.gimp?.status(),
+      figma: figmaStatus(),
       templates: ownTemplates(),
     } satisfies Partial<AppMeta>;
   }
@@ -776,6 +784,7 @@ export function createApp(options: AppOptions) {
       ownSkills: shared.ownSkills,
       ownSkillsSync: shared.ownSkillsSync,
       gimp: shared.gimp,
+      figma: shared.figma,
       templates: shared.templates,
     };
   }
@@ -848,6 +857,41 @@ export function createApp(options: AppOptions) {
   options.connect?.onStatus(sendMeta);
   options.appUpdates?.onStatus(sendMeta);
   options.gimp?.onStatus(sendMeta);
+
+  function figmaStatus(): FigmaStatus | undefined {
+    if (!options.figma) return undefined;
+    const { bridge, folder } = options.figma;
+    const files = bridge.files().map(({ file, name }) => ({ file, name }));
+    return files.length ? { state: "connected", folder, files } : { state: "no_plugin", folder };
+  }
+
+  /** A link to a file the plugin runs in, keeping the key Figma gave before when it gives none now. */
+  const figmaLink = ({ file, name, key }: FigmaFile, before?: FigmaLink): FigmaLink => ({ file, name, key: key ?? (before?.file === file ? before.key : null) });
+
+  /** Links a graphic design project to a Figma file, or with none to the next file the plugin runs in. */
+  function setFigmaFile(project: ProjectState, figma: FigmaLink | undefined) {
+    project.saved = { ...project.saved, figma };
+    store.saveProject(project.saved);
+    // Its rules name the file.
+    prepareFolder(project.saved);
+    sendMeta();
+  }
+
+  // A graphic design project without a file takes the next one the plugin runs in, and a linked file's new name follows.
+  let figmaFiles = new Set<string>();
+  options.figma?.bridge.onChange(() => {
+    const files = options.figma!.bridge.files();
+    const next = files.find((file) => !figmaFiles.has(file.file));
+    figmaFiles = new Set(files.map((file) => file.file));
+    for (const project of projects.values()) {
+      if (PROJECT_KINDS[project.saved.kind].worksIn !== "figma") continue;
+      const linked = project.saved.figma;
+      const file = linked ? files.find((candidate) => candidate.file === linked.file) : next;
+      const link = file && figmaLink(file, linked);
+      if (link && JSON.stringify(link) !== JSON.stringify(linked)) setFigmaFile(project, link);
+    }
+    sendMeta();
+  });
 
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
@@ -927,7 +971,7 @@ export function createApp(options: AppOptions) {
 
   function graphicView(project: ProjectState): GraphicView | null {
     const { id, dir, template } = project.saved;
-    const latest = latestGraphic({ projectDir: dir, template });
+    const latest = graphicPrograms[PROJECT_KINDS[project.saved.kind].worksIn]?.latest(project.saved);
     if (!latest) return null;
     return {
       name: latest.name,
@@ -961,6 +1005,39 @@ export function createApp(options: AppOptions) {
     template: saved.template,
     templates: listTemplates(collections.templateRoots(saved.collection?.id ?? null)),
   });
+
+  type GraphicReply = { text: string; isError: boolean; images?: string[] };
+
+  /**
+   * What differs between the programs graphics are made in: the agent's tools there, how a turn's call runs (null
+   * when this Linker-Edit has no such program), and the graphic its panel shows. A Figma file's graphics live in Figma,
+   * so a graphic design's panel shows its newest render.
+   */
+  const graphicPrograms: Partial<
+    Record<
+      WorksIn,
+      {
+        tools: readonly { name: string; annotations: { readOnlyHint: boolean } }[];
+        run: (tool: string, input: Record<string, unknown>, saved: SavedProject) => Promise<GraphicReply> | null;
+        latest: (saved: SavedProject) => { name: string; renderedMs: number | null } | null;
+      }
+    >
+  > = {
+    gimp: {
+      tools: GRAPHIC_TOOLS,
+      run: (tool, input, saved) => options.gimp?.run(tool, input, graphicProject(saved)) ?? null,
+      latest: ({ dir, template }) => latestGraphic({ projectDir: dir, template }),
+    },
+    figma: {
+      tools: FIGMA_TOOLS,
+      run(tool, input, { dir, figma }) {
+        if (!options.figma) return null;
+        if (!figma) return Promise.resolve({ text: `This project has no Figma file yet. Ask the user to open the file for it in Figma desktop and ${RUN_PLUGIN}.`, isError: true });
+        return runFigmaTool(tool, input, { projectDir: dir, file: figma.file, bridge: options.figma.bridge });
+      },
+      latest: ({ dir }) => latestRender(dir),
+    },
+  };
 
   function openInGimp(client: Client, projectId: string, name: unknown) {
     const project = projects.get(projectId);
@@ -1140,7 +1217,7 @@ export function createApp(options: AppOptions) {
     return !dbA || !dbB || (dbA.name === dbB.name && (dbA.host ?? "") === (dbB.host ?? ""));
   }
 
-  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" }>): { link: ResolveLink; local: LocalLink } {
+  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" | "design" }>): { link: ResolveLink; local: LocalLink } {
     if (source.kind === "cloud") {
       return {
         link: { kind: "cloud", name: source.name.trim(), projectId: null },
@@ -1220,6 +1297,18 @@ export function createApp(options: AppOptions) {
     }
     const state = addProject(saved);
     if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
+    if (clients.has(client)) select(client, defaultThread(state.saved.id));
+    publishGraphic(state.saved.id);
+  }
+
+  /** A graphic design project, linked to one of the Figma files the plugin runs in, or to the next one. */
+  function addDesign(client: Client, source: Extract<ProjectSource, { kind: "design" }>, collection: ProjectCollection | null) {
+    const name = typeof source.name === "string" ? source.name.trim() : "";
+    if (!name) return toast(client, "Give the graphic design a name.");
+    if (!options.figma) return toast(client, "This Linker-Edit makes no graphic designs.");
+    const file = source.file ? options.figma.bridge.files().find((candidate) => candidate.file === source.file) : undefined;
+    if (source.file && !file) return toast(client, "That Figma file stopped Linker-Edit's plugin. Run the plugin in it again, or pick another.");
+    const state = addProject(store.create({ name, kind: "design", link: null, local: {}, collection, ...(file ? { figma: figmaLink(file) } : {}) }));
     if (clients.has(client)) select(client, defaultThread(state.saved.id));
     publishGraphic(state.saved.id);
   }
@@ -1317,6 +1406,7 @@ export function createApp(options: AppOptions) {
     const collection = placed && { id: placed.collection.id, name: placed.collection.name };
     if (source.kind === "new") return void createInResolve(client, source.name, collection);
     if (source.kind === "graphic") return void addGraphic(client, source, collection);
+    if (source.kind === "design") return addDesign(client, source, collection);
     let state: ProjectState;
     if (source.kind === "folder") {
       try {
@@ -1748,22 +1838,25 @@ export function createApp(options: AppOptions) {
   }
 
   /**
-   * The agents' graphic tools, in the graphic project of the calling thread's turn. GIMP's one worker takes every
-   * graphic turn's calls in order, beside the turn in Resolve. In supervised mode changes wait for the user.
+   * The agents' graphic tools, in the graphic or graphic design project of the calling thread's turn, run in the program
+   * it's made in. GIMP's one worker takes every graphic turn's calls in order, and each Figma file's plugin its own, beside
+   * the turn in Resolve. In supervised mode changes wait for the user.
    */
-  async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
-    const definition = GRAPHIC_TOOLS.find((candidate) => candidate.name === tool);
-    if (!definition || !options.gimp) return { text: `There is no graphic tool called ${tool}.`, isError: true };
+  async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<GraphicReply> {
     const entry = typeof caller === "string" ? threads.get(caller) : undefined;
     const project = entry && projects.get(entry.projectId);
-    if (!entry?.thread.busy || !project || PROJECT_KINDS[project.saved.kind].worksIn !== "gimp") {
+    const program = project && graphicPrograms[PROJECT_KINDS[project.saved.kind].worksIn];
+    if (!entry?.thread.busy || !project || !program) {
       return { text: "No turn is running in a graphic project for this thread, so graphic tools are refused.", isError: true };
     }
+    const definition = program.tools.find((candidate) => candidate.name === tool);
+    if (!definition) return { text: `There is no graphic tool called ${tool}.`, isError: true };
     if (entry.thread.signal?.aborted) return { text: "The user stopped this turn.", isError: true };
     if (approvalMode === "ask" && !definition.annotations.readOnlyHint && !(await entry.thread.requestApproval(`mcp__${LINKER_MCP_NAME}__${tool}`, input))) {
       return { text: "The user declined this action.", isError: true };
     }
-    const result = await options.gimp.run(tool, input, graphicProject(project.saved));
+    const result = await program.run(tool, input, project.saved);
+    if (!result) return { text: `There is no graphic tool called ${tool}.`, isError: true };
     if (!result.isError && !definition.annotations.readOnlyHint) {
       const name = typeof input.name === "string" ? input.name.replace(/\.xcf$/i, "").trim() : null;
       const opened = name === null ? undefined : inGimp.get(gimpKey(project.saved.id, name));
@@ -1949,6 +2042,14 @@ export function createApp(options: AppOptions) {
       case "refresh_gimp":
         void options.gimp?.check();
         break;
+      case "link_figma_file": {
+        const project = projects.get(message.projectId);
+        if (!project || PROJECT_KINDS[project.saved.kind].worksIn !== "figma") break;
+        const file = message.file === null ? undefined : options.figma?.bridge.files().find((candidate) => candidate.file === message.file);
+        if (message.file !== null && !file) toast(client, "That Figma file stopped Linker-Edit's plugin. Run the plugin in it again, then pick it.");
+        else setFigmaFile(project, file && figmaLink(file, project.saved.figma));
+        break;
+      }
       case "edit_template":
         if (typeof message.name === "string") editTemplate(client, message.collectionId ?? null, message.name);
         break;

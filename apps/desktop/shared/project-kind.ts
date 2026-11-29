@@ -3,10 +3,10 @@ import type { ProjectKind } from "./protocol.ts";
 /** The panels beside a project's chat. */
 export type ProjectPanel = "preview" | "history" | "file" | "graphic";
 
-export type WorksIn = "resolve" | "gimp";
+export type WorksIn = "resolve" | "gimp" | "figma";
 
 /** The program by the name the UI and the edit history give it. */
-export const PROGRAM_NAME: Record<WorksIn, string> = { resolve: "Resolve", gimp: "GIMP" };
+export const PROGRAM_NAME: Record<WorksIn, string> = { resolve: "Resolve", gimp: "GIMP", figma: "Figma" };
 
 interface KindRules {
   /**
@@ -16,7 +16,7 @@ interface KindRules {
   ownsResolveProject: boolean;
   /**
    * The program its agent works in, whose tools it gets. Resolve does one thing at a time, so a turn in it takes it
-   * app-wide; GIMP's calls queue, so a turn in it runs beside the others.
+   * app-wide; GIMP's calls queue, and each Figma file has its own plugin, so a turn in either runs beside the others.
    */
   worksIn: WorksIn;
   /**
@@ -24,13 +24,16 @@ interface KindRules {
    * works on: the Resolve project's timelines, or the graphics.
    */
   panels: readonly ProjectPanel[];
+  /** The kinds of skill it lists: a skill's front matter may say which kind of project it is for. */
+  skills: readonly ProjectKind[];
 }
 
 /** What differs per kind of project. A new kind is a row here. */
 export const PROJECT_KINDS: Record<ProjectKind, KindRules> = {
-  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"] },
-  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [] },
-  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"] },
+  video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"], skills: ["video"] },
+  setup: { ownsResolveProject: false, worksIn: "resolve", panels: [], skills: ["setup"] },
+  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"], skills: ["graphic"] },
+  design: { ownsResolveProject: false, worksIn: "figma", panels: ["graphic"], skills: ["design", "graphic"] },
 };
 
 /**

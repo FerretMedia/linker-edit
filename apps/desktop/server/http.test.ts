@@ -200,7 +200,7 @@ describe("server", () => {
     }
     expect(await post("/api/graphic-tool", { tool: "render", input: { name: "thumb" }, thread: "t" }, "secret")).toEqual({
       status: 200,
-      body: '{"text":"There is no graphic tool called render.","isError":true}',
+      body: '{"text":"No turn is running in a graphic project for this thread, so graphic tools are refused.","isError":true}',
     });
   });
 
