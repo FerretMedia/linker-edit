@@ -13,6 +13,7 @@
   import LogIn from "@lucide/svelte/icons/log-in";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Monitor from "@lucide/svelte/icons/monitor";
+  import PenTool from "@lucide/svelte/icons/pen-tool";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import UserRound from "@lucide/svelte/icons/user-round";
@@ -69,7 +70,17 @@
     onClose: () => void;
   } = $props();
 
-  const ICONS = { general: Settings2, skills: BookOpen, resolve: Clapperboard, transcription: AudioLines, remote: Globe, storage: HardDrive, account: UserRound, about: Info };
+  const ICONS = {
+    general: Settings2,
+    skills: BookOpen,
+    resolve: Clapperboard,
+    figma: PenTool,
+    transcription: AudioLines,
+    remote: Globe,
+    storage: HardDrive,
+    account: UserRound,
+    about: Info,
+  };
   const roles = $derived(rolesOf(app));
   const sections = $derived(SETTINGS_SECTIONS.filter((entry) => !("role" in entry) || roles.includes(entry.role)));
   // A section of a role that's off, as from an old link, opens General.
@@ -444,6 +455,51 @@
               </SettingsRow>
             {/if}
           </SettingsGroup>
+        {:else if current === "figma"}
+          {#if app.figma}
+            <SettingsGroup title="Status">
+              <SettingsRow
+                label={app.figma.state === "connected" ? `Running in ${app.figma.files.length === 1 ? "1 file" : `${app.figma.files.length} files`}` : "Plugin not running"}
+                description={app.figma.state === "connected"
+                  ? "Graphic design projects work in these files now."
+                  : `Open a design file in Figma desktop on ${app.computer}, then run Plugins › Development › Linker-Edit in it.`}
+              >
+                {#snippet detail()}
+                  {#if app.figma?.state === "connected"}
+                    <ul class="mt-2 flex flex-col gap-1">
+                      {#each app.figma.files as file (file.file)}
+                        <li class="flex items-center gap-2 text-xs">
+                          <span class="size-2 shrink-0 rounded-full bg-success"></span>
+                          <span class="min-w-0 truncate">{file.name}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                {/snippet}
+              </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup
+              title="Linker-Edit's Figma plugin"
+              description="Graphic design projects change a Figma file through this plugin, in your own Figma: no MCP quota, and the whole file. Import it once in Figma desktop on {app.computer}."
+            >
+              <SettingsRow label="1. Import it" description="In Figma desktop, open any design file, then Plugins › Development › Import plugin from manifest…, and pick manifest.json in this folder.">
+                {#snippet detail()}{@render path(app.figma!.folder)}{/snippet}
+              </SettingsRow>
+              <SettingsRow
+                label="2. Run it in the project's file"
+                description="Plugins › Development › Linker-Edit. It stays on in that file while it's open, and connects again when Linker-Edit restarts."
+              />
+              <SettingsRow
+                label="3. Work"
+                description="A graphic design project works in the first file you run the plugin in, or the one you pick in its settings. Linker-Edit writes this folder again when it starts, so a new release needs no new import."
+              />
+            </SettingsGroup>
+          {:else}
+            <SettingsGroup title="Figma">
+              <SettingsRow label="Not in this version" description="Update Linker-Edit on {app.computer} to make graphic designs in Figma." />
+            </SettingsGroup>
+          {/if}
         {:else if current === "transcription"}
           <SettingsGroup
             title="Speech engine"

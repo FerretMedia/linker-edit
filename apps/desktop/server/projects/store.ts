@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseProjectIcon } from "../../shared/project-icon.ts";
 import { parseProjectKind } from "../../shared/project-kind.ts";
-import type { ChatItem, ContextUsage, LocalLink, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
+import type { ChatItem, ContextUsage, FigmaLink, LocalLink, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
 
 /** A thread as kept on disk, so a restart continues it. The sidebar fields are null in files from before them. */
 export interface SavedThread extends Omit<ThreadSidebarState, "createdAt"> {
@@ -44,6 +44,8 @@ export interface SavedProject {
   mirrored?: boolean;
   /** A graphic project that changes a template in the library, the template's file: its one graphic. */
   template?: string;
+  /** A graphic design project's Figma file; missing until it has one. */
+  figma?: FigmaLink;
 }
 
 /** In linker-edit.json, so every computer syncs the same Drive folder. */
@@ -119,7 +121,7 @@ const VERSION = 1;
  * linker-edit.json's version per kind. A graphic project's is 2, which a Linker-Edit from before graphics ignores, so it
  * never takes the folder for a Resolve project's.
  */
-const PROJECT_FILE_VERSION: Record<ProjectKind, number> = { video: VERSION, setup: VERSION, graphic: 2 };
+const PROJECT_FILE_VERSION: Record<ProjectKind, number> = { video: VERSION, setup: VERSION, graphic: 2, design: 2 };
 
 interface ProjectFile {
   version: number;
@@ -136,6 +138,8 @@ interface ProjectFile {
   drive?: DriveLink;
   /** A graphic project that changes a template in place. */
   template?: string;
+  /** In linker-edit.json, so a teammate's copy works on the same Figma file. */
+  figma?: FigmaLink;
 }
 
 /** This computer's side of a project: its link's local half, and the plan's Mirror for a project on Drive. */
@@ -293,6 +297,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       ...(typeof drive?.folderId === "string" && typeof drive.accountId === "string" ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
       ...(mirror?.state === "mirrored" ? { mirrored: true } : {}),
       ...(typeof file?.template === "string" ? { template: file.template } : {}),
+      ...(typeof file?.figma?.file === "string" ? { figma: { file: file.figma.file, name: String(file.figma.name ?? ""), key: typeof file.figma.key === "string" ? file.figma.key : null } } : {}),
     };
   }
 
@@ -359,6 +364,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         ...(project.autonomous === undefined ? {} : { autonomous: project.autonomous }),
         ...(project.drive ? { drive: project.drive } : {}),
         ...(project.template ? { template: project.template } : {}),
+        ...(project.figma ? { figma: project.figma } : {}),
       };
       writeJson(path.join(project.dir, PROJECT_FILE), file);
       const local: LocalJson = { ...project.local, ...(project.mirrored ? { mirror: { state: "mirrored" } } : {}) };

@@ -1,10 +1,11 @@
-import type { GimpStatus, ResolveStatus } from "#shared/protocol.ts";
+import type { FigmaLink, FigmaStatus, GimpStatus, ResolveStatus } from "#shared/protocol.ts";
 
 /** The sections of Settings; one with a role shows only on a computer for it. */
 export const SETTINGS_SECTIONS = [
   { id: "general", label: "General" },
   { id: "skills", label: "Skills" },
   { id: "resolve", label: "Resolve", role: "video" },
+  { id: "figma", label: "Figma", role: "graphics" },
   { id: "transcription", label: "Transcription", role: "video" },
   { id: "remote", label: "Remote access" },
   { id: "storage", label: "Computers and storage" },
@@ -59,4 +60,14 @@ export function gimpStatusLine(gimp: GimpStatus): { tone: string; title: string;
         detail: `Graphic projects need GIMP 3.2 or newer${gimp.tooOld ? `, not ${gimp.tooOld}` : ""}.`,
       };
   }
+}
+
+/** Linker-Edit's plugin for a graphic design project's file, in one line, as the sidebar shows it. */
+export function figmaStatusLine(figma: FigmaStatus, file: FigmaLink | null): { tone: string; title: string; detail: string } {
+  if (figma.state === "connected" && file && figma.files.some((connected) => connected.file === file.file)) {
+    return { tone: "bg-success", title: `Figma · ${file.name}`, detail: "Graphic tools ready" };
+  }
+  if (file) return { tone: "bg-muted-foreground", title: `${file.name} isn't connected`, detail: "Run the plugin in it again" };
+  if (figma.state === "no_plugin") return { tone: "bg-muted-foreground", title: "Figma plugin not running", detail: "Run it in this project's file" };
+  return { tone: "bg-warning", title: "No Figma file yet", detail: "Run the plugin in this project's file" };
 }

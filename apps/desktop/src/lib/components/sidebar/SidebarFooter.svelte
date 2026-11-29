@@ -10,7 +10,7 @@
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
   import { useHost } from "#lib/hostContext.ts";
   import { rolesOf } from "#lib/roles.ts";
-  import { gimpStatusLine, resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
+  import { figmaStatusLine, gimpStatusLine, resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
   import AppUpdateCard from "../AppUpdateCard.svelte";
   import LinkerAccountRow from "../LinkerAccount.svelte";
 
@@ -33,6 +33,7 @@
     asked: boolean;
     /** To the open machine. */
     send: (message: ClientMessage) => void;
+    /** Opens Settings, at a section when given. */
     onSettings: (section?: SettingsSection) => void;
     onBrands: () => void;
     /** Opens the usage page, as T3 Code's sidebar does. */
@@ -46,7 +47,9 @@
   const remotePage = $derived(!host().local);
   const status = $derived(app ? resolveStatusLine(app.resolve) : null);
   const openProject = $derived(app?.projects.find((project) => project.id === app.projectId));
-  const gimpLine = $derived(app?.gimp && openProject && PROJECT_KINDS[openProject.kind].worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
+  const worksIn = $derived(openProject ? PROJECT_KINDS[openProject.kind].worksIn : null);
+  const gimpLine = $derived(app?.gimp && worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
+  const figmaLine = $derived(app?.figma && openProject && worksIn === "figma" ? figmaStatusLine(app.figma, openProject.figma ?? null) : null);
   // Resolve and its speech engine are for a computer that edits video; there's nothing of theirs to show on another.
   const video = $derived(!!app && rolesOf(app).includes("video"));
   // States the user has to act on; Settings, Resolve, explains them in full.
@@ -129,12 +132,12 @@
     </div>
   {/if}
 
-  {#snippet note(line: ReturnType<typeof resolveStatusLine>, program: string, refresh: () => void)}
+  {#snippet note(line: ReturnType<typeof resolveStatusLine>, program: string, refresh: () => void, action = "Click to refresh", Icon = RefreshCw)}
     <button
       type="button"
       class="group block w-full cursor-pointer rounded-(--control-radius) px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
       onclick={refresh}
-      title={[machine && `${program} on ${machine}`, line.title, line.detail, "Click to refresh"].filter(Boolean).join("\n")}
+      title={[machine && `${program} on ${machine}`, line.title, line.detail, action].filter(Boolean).join("\n")}
     >
       {#if machine}
         <span class="block truncate ps-4 text-2xs text-muted-foreground">{machine}</span>
@@ -142,7 +145,7 @@
       <span class="flex items-center gap-2">
         <span class="size-2 shrink-0 rounded-full {line.tone}"></span>
         <span class="min-w-0 flex-1 truncate text-xs font-medium">{line.title}</span>
-        <RefreshCw class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+        <Icon class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
       </span>
       {#if line.detail}
         <span class="mt-0.5 line-clamp-3 ps-4 text-2xs text-muted-foreground">{line.detail}</span>
@@ -159,6 +162,8 @@
         </div>
       {/if}
     </div>
+  {:else if figmaLine}
+    {@render note(figmaLine, "Figma", () => onSettings("figma"), "Click for the plugin's setup", Settings)}
   {:else if app && status && video}
     <div>
       {@render note(status, "Resolve", () => send({ type: "refresh_resolve" }))}

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Codex, CodexOptions, Thread, ThreadItem, ThreadOptions } from "@openai/codex-sdk";
-import { PROJECT_KINDS } from "../../shared/project-kind.ts";
+import { PROJECT_KINDS, type WorksIn } from "../../shared/project-kind.ts";
 import type { ApprovalMode, ProjectKind } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CODEX_DISABLED_RESOLVE_TOOLS } from "../policy.ts";
@@ -62,11 +62,11 @@ function handleItem(item: ThreadItem, sink: TurnSink, turn: string) {
   }
 }
 
-const WORK: Record<ProjectKind, string> = { video: "a video edit in Linker-Edit", setup: "a video edit in Linker-Edit", graphic: "a graphic in Linker-Edit, made in GIMP" };
+const WORK: Record<WorksIn, string> = { resolve: "a video edit in Linker-Edit", gimp: "a graphic in Linker-Edit, made in GIMP", figma: "a graphic design in Linker-Edit, made in Figma" };
 
 // Codex always loads the user's global AGENTS.md as well, and has no setting to leave it out.
 const onlyThisFolder = (kind: ProjectKind) =>
-  `This is ${WORK[kind]}, not a code repository. The AGENTS.md in the working folder is the only one that applies. Ignore the user's global AGENTS.md: do not follow it, and do not read the modes or skills it names.`;
+  `This is ${WORK[PROJECT_KINDS[kind].worksIn]}, not a code repository. The AGENTS.md in the working folder is the only one that applies. Ignore the user's global AGENTS.md: do not follow it, and do not read the modes or skills it names.`;
 
 // Codex's --config parsing hangs on backslash paths; Windows accepts forward slashes.
 const slashes = (value: string) => value.replaceAll("\\", "/");

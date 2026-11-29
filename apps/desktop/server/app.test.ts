@@ -1,4 +1,7 @@
+import { once } from "node:events";
 import * as fs from "node:fs";
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Readable } from "node:stream";
@@ -7,6 +10,8 @@ import { applyServerMessage } from "../src/lib/appState.ts";
 import type { AppState, ClientMessage, DriveSync, GraphicView, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentScope } from "./agents/commands.ts";
+import { createFigmaBridge } from "./figma/bridge.ts";
+import { connectFakePlugin } from "./figma/fakePlugin.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import type { GraphicProject } from "./gimp/tools.ts";
@@ -90,7 +95,7 @@ const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
     AppOptions,
-    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker" | "linkerTools"
+    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "figma" | "driveSync" | "skills" | "collections" | "templates" | "linker" | "linkerTools"
   >
 > & {
   store?: S;
@@ -148,6 +153,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     settings: options.settings,
     transcriber: options.transcriber,
     gimp: options.gimp,
+    figma: options.figma,
     driveSync: options.driveSync,
     skills: options.skills,
     collections: options.collections,
@@ -2233,5 +2239,99 @@ describe("graphic projects", () => {
     expect(runs).toEqual(["graphic_new in /projects/1"]);
     expect(client.state.projects[1]).toMatchObject({ kind: "graphic", name: "Ep 12: thumbnail" });
     expect(client.toasts).toEqual(['Making "Ep 12: thumbnail" in GIMP…']);
+  });
+});
+
+describe("graphic design projects", () => {
+  /** A Figma bridge behind a server of its own, and a fake plugin to connect to it. */
+  async function figma() {
+    const token = "9".repeat(48);
+    const bridge = createFigmaBridge({ token });
+    const server = http.createServer().on("upgrade", (req, socket, head) => bridge.upgrade(req, socket, head));
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as AddressInfo).port;
+    return {
+      option: { bridge, folder: path.join(os.tmpdir(), "figma-plugin") },
+      connect: (file: string, name: string, key: string | null) => connectFakePlugin({ port, token, file, name, key }),
+      close: () => (bridge.close(), server.close()),
+    };
+  }
+
+  it("takes the next Figma file the plugin runs in, and its turn works there with Figma's tools while a video turn has Resolve", async () => {
+    const posters: SavedProject = { ...workspaceProject, id: "posters", dir: fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-design-")), name: "Posters", kind: "design" };
+    const plugin = await figma();
+    const { open, opened } = gate();
+    const started = gate();
+    const replies: unknown[] = [];
+    const harness = setupWith(
+      { store: memoryProjectStore([{ project: workspaceProject }, { project: posters }]), figma: plugin.option, resolveTools: async () => ({ text: "[]" }) },
+      () => (started.open(), opened),
+      async () => {
+        const thread = harness.client.state.threadId;
+        replies.push(await harness.app.graphicTool("graphic_new", { name: "Thumbnail", preset: "youtube_thumbnail" }, thread));
+        replies.push(await harness.app.graphicTool("render", { name: "Thumbnail" }, thread));
+        replies.push(await harness.app.resolveTool("list_timelines", {}, thread));
+      },
+    );
+    const { app, client, send, allDone, scopes } = harness;
+    try {
+      send({ type: "send", text: "cut it" });
+      await started.opened;
+      const video = client.state.threadId;
+
+      const design = () => client.state.projects.find((project) => project.kind === "design");
+      expect([design()?.figma, client.state.figma?.state]).toEqual([null, "no_plugin"]);
+      await plugin.connect("posters-file", "Posters", "AbC123");
+      await client.until(() => design()?.figma?.file === "posters-file");
+      expect(design()?.figma).toEqual({ file: "posters-file", name: "Posters", key: "AbC123" });
+      expect(client.state.figma).toEqual({ state: "connected", folder: plugin.option.folder, files: [{ file: "posters-file", name: "Posters" }] });
+
+      send({ type: "new_thread", projectId: "posters" });
+      expect(client.state.blocked).toBeNull();
+      send({ type: "send", text: "make a thumbnail" });
+      await client.until((state) => state.items.length > 0 && !state.busy);
+      expect(replies[0]).toMatchObject({ isError: false });
+      expect(replies.slice(1)).toEqual([
+        { text: JSON.stringify({ file: "renders/Thumbnail.png", width: 1, height: 1 }), isError: false, images: [path.join(posters.dir, "renders", "Thumbnail.png")] },
+        { text: "This thread's turn doesn't work in Resolve, so Resolve calls are refused.", isError: true },
+      ]);
+      expect(client.graphics.at(-1)?.render?.url).toMatch(/^\/graphic\/posters\/Thumbnail\.png\?v=\d+$/);
+      expect(scopes.map((scope) => scope.kind)).toEqual(["video", "design"]);
+      expect(await app.graphicTool("render", { name: "Thumbnail" }, video)).toMatchObject({ isError: true });
+    } finally {
+      open();
+      await allDone();
+      plugin.close();
+      fs.rmSync(posters.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("links to a file picked from those the plugin runs in, and follows the file's new name", async () => {
+    const plugin = await figma();
+    const { client, send, store } = setupWith({ store: memoryProjectStore([{ project: workspaceProject }]), figma: plugin.option });
+    try {
+      await plugin.connect("first", "First", null);
+      await client.until((state) => state.figma?.state === "connected");
+      send({ type: "add_project", source: { kind: "design", name: "Banner", file: "first" } });
+      const design = () => client.state.projects.find((project) => project.kind === "design")!;
+      expect(design().figma).toEqual({ file: "first", name: "First", key: null });
+
+      await plugin.connect("second", "Second", "K2");
+      await client.until((state) => state.figma?.state === "connected" && state.figma.files.length === 2);
+      // A project with a file keeps it when another file connects.
+      expect(design().figma?.file).toBe("first");
+      send({ type: "link_figma_file", projectId: design().id, file: "second" });
+      expect(design().figma).toEqual({ file: "second", name: "Second", key: "K2" });
+
+      // Running the plugin again in the renamed file, without the key this time.
+      const renamed = await plugin.connect("second", "Second v2", null);
+      await client.until(() => design().figma?.name === "Second v2");
+      expect(design().figma).toEqual({ file: "second", name: "Second v2", key: "K2" });
+      expect(store.load().find(({ project }) => project.kind === "design")?.project.figma).toEqual({ file: "second", name: "Second v2", key: "K2" });
+      await renamed.close();
+    } finally {
+      plugin.close();
+    }
   });
 });

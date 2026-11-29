@@ -3,9 +3,18 @@
   import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import type { ApprovalRequest } from "#shared/protocol.ts";
-  import { approvalDetail, briefRequest, isGimpTool, isResolveTool, lineDiff, switchRequest, toolLabel } from "#lib/labels.ts";
+  import { approvalDetail, briefRequest, isGraphicTool, isResolveTool, lineDiff, switchRequest, toolLabel } from "#lib/labels.ts";
 
-  let { request, onAnswer }: { request: ApprovalRequest; onAnswer: (allow: boolean) => void } = $props();
+  let {
+    request,
+    program,
+    onAnswer,
+  }: {
+    request: ApprovalRequest;
+    /** The program the thread's project is made in, which its Resolve or graphic tools change. */
+    program: string;
+    onAnswer: (allow: boolean) => void;
+  } = $props();
 
   // A change to the brief reads as what it is: new rules against the old, or a lesson next to the user's words.
   const brief = $derived(briefRequest(request.tool, request.input));
@@ -65,7 +74,7 @@
     <div class="flex items-center gap-2 text-sm">
       <ShieldAlert class="size-4 shrink-0 text-warning" />
       <span class="min-w-0 flex-1 truncate">
-        <span class="font-medium">Allow {isResolveTool(request.tool) ? "Resolve" : isGimpTool(request.tool) ? "GIMP" : "tool"}:</span>
+        <span class="font-medium">Allow {isResolveTool(request.tool) || isGraphicTool(request.tool) ? program : "tool"}:</span>
         <span class="font-mono text-xs text-foreground/80">{toolLabel(request.tool, request.input)}</span>
       </span>
     </div>

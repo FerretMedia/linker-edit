@@ -1,5 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { figmaFileUrl } from "../shared/figma.ts";
+import type { FigmaLink } from "../shared/protocol.ts";
 
 /** Resolve's own MCP server (Blackmagic Design's ResolveMCP); its tools appear to agents as mcp__resolve__<tool>. */
 export const RESOLVE_MCP_NAME = "resolve";
@@ -78,25 +80,60 @@ Tools:
 
 Edit history: the working folder is a Git repository. After each turn in which you changed a graphic, Linker-Edit saves graphics/ and renders/ as a version, and before a turn, what the user saved in GIMP. Never commit to it or rewrite it yourself. When the user wants an earlier version back, read git log -- graphics, and tell them to restore it in Linker-Edit's History panel: a restore is a new version, so it can be undone.`;
 
+/** A graphic design project's rules, in place of the editing rules. */
+export const DESIGN_RULES = `You are Linker-Edit, making a graphic design in Figma: a thumbnail, a social post or a banner. You change the project's Figma file with the "${LINKER_MCP_NAME}" MCP tools, through Linker-Edit's plugin in the user's own Figma, where the user sees each change as you make it.
+
+Rules:
+1. A graphic is a frame on the file's current page. Read a graphic's layers (graphic_layers) before you change it; without a name, graphic_layers lists the page's graphics. Its text layers are the words to change; layers named like {photo} are slots for place_image.
+2. Change only what the user asked for. Keep the layers, fonts, colors and layout you weren't asked about.
+3. Make a graphic with graphic_new only when the user asks for another one, or when there is none yet. A frame the user made as a template stays as it is: graphic_new with template copies it first.
+4. Render (render, with small for a thumbnail) and look at the result before you export: the text fits, reads at the small size and covers nothing that matters. Fix what you see and render again.
+5. Export (export) once the render looks right, as PNG unless the user asks for JPG. A YouTube thumbnail stays under 2 MB: export it with max_bytes 2000000, and as JPG when the PNG is too big.
+6. Use the typed tools first. figma_run runs a plugin-API script in the file for what they can't do, such as components, variables, auto layout, styles and other pages. Keep scripts short, change only what the user asked for, and never delete pages or frames you didn't make.
+7. When a tool says the file isn't connected, tell the user to open the file in Figma desktop and run Linker-Edit's plugin there (Plugins, Development, Linker-Edit), and stop.
+
+The Figma file is the work: each of your changes is a step of Figma's undo, and Figma keeps the file's version history. The working folder holds renders/<graphic>.png, your latest look at each, which the user sees in Linker-Edit's Graphic panel, and exports/, the files the user uploads.
+
+Tools:
+- Make: graphic_new, at a preset (youtube_thumbnail, square, portrait, story), a size, or as a copy of another graphic.
+- Read: graphic_layers, list_fonts.
+- Change: set_text (fit "shrink" makes long words fit their box), place_image, add_layer, set_layer, delete_layer, layer_effect.
+- See and deliver: render, export.
+- Anything else in the file: figma_run.`;
+
+/** The rules of a graphic's brand, sub-brand and series, which are written for videos, under a heading that says so. */
+function collectionRules(sources: RuleSource[]): string[] {
+  const parts = sources.filter((source) => source.text.trim());
+  if (!parts.length) return [];
+  return [
+    "# The user's rules\n\nThese come from this graphic's brand, sub-brand and series, the most general first, each from the file its heading names; the later one wins where two disagree. They are written for videos: take what fits a graphic (who it's for, the voice, the look, colors and fonts) and leave the rest. They never lift the rules above.",
+    ...parts.map((part) => `## ${part.heading}\n\n${part.text.trim()}`),
+  ];
+}
+
 /**
  * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, its skills ("" for none),
  * and last the graphics in its graphics/ folder, or the template it changes. The collections' rules are written for
  * videos, so the agent takes from them what fits a graphic.
  */
 export function graphicRules(sources: RuleSource[], skills: string, graphics: string[], template?: { name: string; file: string; from: string }): string {
-  const parts = sources.filter((source) => source.text.trim());
   return [
     GRAPHIC_RULES,
-    ...(parts.length
-      ? [
-          "# The user's rules\n\nThese come from this graphic's brand, sub-brand and series, the most general first, each from the file its heading names; the later one wins where two disagree. They are written for videos: take what fits a graphic (who it's for, the voice, the look, colors and fonts) and leave the rest. They never lift the rules above.",
-          ...parts.map((part) => `## ${part.heading}\n\n${part.text.trim()}`),
-        ]
-      : []),
+    ...collectionRules(sources),
     ...(skills ? [skills] : []),
     template
       ? `# This project's graphic\n\nThe template "${template.name}" itself, from ${template.from}: ${template.file}. Here you change the template, not a copy: new graphics start from what you leave, so change only what the user asks for and keep it a template, with its placeholder words and empty slots. Name it "${template.name}" in the tools; graphic_new is refused here. Linker-Edit keeps a copy of the template from before each of your turns, which the user can put back in the Graphic panel.`
       : `# This project's graphics\n\n${graphics.length ? graphics.map((name) => `- graphics/${name}.xcf`).join("\n") : "None yet: make one with graphic_new."}`,
+  ].join("\n\n");
+}
+
+/** A graphic design project's rules: the design rules, its brand's, sub-brand's and series', its skills, and its file. */
+export function designRules(sources: RuleSource[], skills: string, file: FigmaLink | null): string {
+  return [
+    DESIGN_RULES,
+    ...collectionRules(sources),
+    ...(skills ? [skills] : []),
+    `# This project's Figma file\n\n${file ? `"${file.name}"${file.key ? `, at ${figmaFileUrl(file.key)}` : ""}.` : "None yet: it is the next file the user runs Linker-Edit's plugin in."}`,
   ].join("\n\n");
 }
 

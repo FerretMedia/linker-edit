@@ -95,6 +95,7 @@
     onNewThread: (machineId: string, projectId: string) => void;
     onAddProject: () => void;
     onProjectSettings: (machineId: string, projectId: string) => void;
+    /** Opens Settings, at a section when given. */
     onSettings: (section?: SettingsSection) => void;
     onBrands: () => void;
     onUsage: () => void;
