@@ -282,11 +282,19 @@ export function createLinker(options: LinkerOptions) {
     changed();
   }
 
+  /** The refresh under way: calls at the same time share it, since Clerk may refuse a refresh token used twice. */
+  let refreshing: Promise<string | null> | null = null;
+
   /** A token that works for a while yet, refreshed when needed; null when signed out. */
-  async function accessToken(): Promise<string | null> {
+  function accessToken(): Promise<string | null> {
     const session = saved.session;
-    if (!session || session.authServer !== authServer) return null;
-    if (session.expiresAt - EXPIRY_MARGIN > now()) return session.accessToken;
+    if (!session || session.authServer !== authServer) return Promise.resolve(null);
+    if (session.expiresAt - EXPIRY_MARGIN > now()) return Promise.resolve(session.accessToken);
+    refreshing ??= refreshToken(session).finally(() => (refreshing = null));
+    return refreshing;
+  }
+
+  async function refreshToken(session: Session): Promise<string | null> {
     if (!session.refreshToken) {
       signedOut("Your Linker sign-in ran out. Sign in again.");
       return null;
