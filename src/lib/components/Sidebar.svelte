@@ -119,6 +119,48 @@
   const COLLAPSED_KEY = "linker-edit.collapsed-projects";
   let collapsed = $state(new Set<string>(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]") as string[]));
   let showArchived = $state(new Set<string>());
+
+  // Dragged wider or narrower by its right edge, like T3 Code's, leaving the main column at least 640px.
+  const WIDTH_KEY = "linker-edit.sidebar-width";
+  const DEFAULT_WIDTH = 256;
+  const MIN_WIDTH = 208;
+  let innerWidth = $state(window.innerWidth);
+  const clampWidth = (value: number) => Math.max(MIN_WIDTH, Math.min(value, innerWidth - 640));
+  let width = $state(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH);
+  const shownWidth = $derived(clampWidth(width));
+  let drag = $state.raw<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+  let frame = 0;
+
+  function startDrag(event: PointerEvent) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    drag = { pointerId: event.pointerId, startX: event.clientX, startWidth: shownWidth };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }
+
+  function moveDrag(event: PointerEvent) {
+    if (drag?.pointerId !== event.pointerId) return;
+    const next = clampWidth(drag.startWidth + event.clientX - drag.startX);
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => (width = next));
+  }
+
+  function endDrag(event: PointerEvent) {
+    if (drag?.pointerId !== event.pointerId) return;
+    cancelAnimationFrame(frame);
+    if (event.type === "pointercancel") width = drag.startWidth;
+    else saveWidth(clampWidth(drag.startWidth + event.clientX - drag.startX));
+    drag = null;
+    document.body.style.removeProperty("cursor");
+    document.body.style.removeProperty("user-select");
+  }
+
+  function saveWidth(next: number) {
+    width = next;
+    localStorage.setItem(WIDTH_KEY, String(next));
+  }
   let renaming = $state<string | null>(null);
   let renameText = $state("");
 
@@ -246,10 +288,17 @@
   </div>
 {/snippet}
 
-<aside class="flex w-64 shrink-0 flex-col border-r bg-sidebar">
+<svelte:window bind:innerWidth />
+
+<aside class="relative flex shrink-0 flex-col border-r bg-sidebar" style:width="{shownWidth}px">
   <div class="title-bar title-bar-start flex h-13 shrink-0 items-center gap-2 px-4">
     <LinkerLogo class="size-5 text-foreground" />
     <span class="text-sm font-semibold tracking-tight">Linker-Edit</span>
+    <span
+      class="rounded-full bg-[#4545e6] px-[0.5em] py-[0.25em] text-[0.55rem] leading-none font-semibold tracking-wider text-white uppercase"
+    >
+      Beta
+    </span>
     {#if appUpdate}
       <button
         type="button"
@@ -439,4 +488,22 @@
       {/if}
     </div>
   {/if}
+
+  <div
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="Resize sidebar"
+    class="group/rail absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none [-webkit-app-region:no-drag]"
+    onpointerdown={startDrag}
+    onpointermove={moveDrag}
+    onpointerup={endDrag}
+    onpointercancel={endDrag}
+    ondblclick={() => saveWidth(clampWidth(DEFAULT_WIDTH))}
+  >
+    <span
+      class="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors {drag
+        ? 'bg-primary/60'
+        : 'group-hover/rail:bg-border'}"
+    ></span>
+  </div>
 </aside>
