@@ -307,7 +307,11 @@ A skill says how one kind of work is done, such as color grading. The agent sees
 - `sound`: choosing music, levels, loudness.
 - `titles-and-captions`: what to put on screen, and where.
 
-A brand, sub-brand or series can have skills of its own: pick it on the Brands page, and use **Add skill**. You can also add your own for every project, as a file. Each is a folder with a `SKILL.md` in the Agent Skills format, plus other `.md` files it names:
+Bring your own skills by dropping them on the **Skills** card, or with **Import**: your own, for every project, in **Settings → Skills**; a brand's, sub-brand's or series' on the Brands page. Drop one `SKILL.md`, a skill's folder, a folder of many skills, or a `.zip` or `.skill` export, such as Claude's. Every `SKILL.md` makes its folder a skill, with its `references/`, `scripts/` and other text files; a loose `.md` file becomes a skill by itself. A skill of the same name is replaced whole. Hidden files, binaries and files over 256 KB are left out, and the app says which and why. One drop can be up to 8 MB.
+
+**Import → From Git…** takes skills from a Git repo: paste a link to it, or to a folder or `SKILL.md` in it, such as `https://github.com/anthropics/skills`. Only folders with a `SKILL.md` come in; the repo's docs and code are left out without a word. A public GitHub repo downloads without Git. Any other host, or a private repo, needs Git installed on the computer Linker-Edit runs on, signed in to that host: Linker-Edit never asks for a password. Each skill keeps the link to where it came from and the commit, in its `SKILL.md` front matter under `metadata`, and shows the repo next to its name. **Update from Git** asks each repo once and replaces the skills whose files changed there; one that is gone from the repo stays until you remove it. Skills only update when you click it, so a skill never changes under you.
+
+Each skill is a folder with a `SKILL.md` in the Agent Skills format, so you can also put one in place by hand:
 
 ```
 ~/LinkerEdit/skills/color-grading/SKILL.md                     for all your projects, with or without a brand
@@ -315,7 +319,14 @@ A brand, sub-brand or series can have skills of its own: pick it on the Brands p
 ~/LinkerEdit/collections/reels/skills/color-grading/           for a series
 ```
 
-Skills of the same name add up. The agent reads all of them, and the most specific one wins where they disagree, so a series' skill only says what is different. The `description` in its front matter tells the agent what work it is for.
+Skills of the same name add up. The agent reads all of them, and the most specific one wins where they disagree, so a series' skill only says what is different. The `description` in its front matter tells the agent what work it is for; an imported skill without one gets its first paragraph, and one that only adds to a skill of its name needs none.
+
+Signed in with Linker, your own skills are on every computer you use, and a brand's are with everyone in its Linker org. Linker-Edit checks with Linker when it starts, when you sign in, right after an import or a removal, and every minute. A sub-brand's and a series' skills stay on the computer they're on, like the sub-brand or series itself. Each Skills card says where its list stands: **Synced with Linker**, **On this computer only**, or what's wrong.
+
+- **Only admins and editors** of a brand's org can add or remove its skills; anyone in it gets them.
+- **A skill Linker can't keep**, such as one over 64 files or 512 KB, or with a file name other than letters, digits, dots, dashes and underscores, stays on this computer, and the card says which and why.
+- **Changed on two computers before they synced**, Linker's copy wins. The other is kept in `~/LinkerEdit/skills-bin/<date>/`.
+- **Offline**, imports and removals happen on this computer, and Linker catches up when it's back.
 
 ## Library
 
