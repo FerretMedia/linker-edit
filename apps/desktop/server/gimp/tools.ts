@@ -68,7 +68,7 @@ function graphicFile(projectDir: string, graphic: string): string {
   return path.join(projectDir, "graphics", `${plainName(graphic.replace(/\.xcf$/i, ""), "The graphic name")}.xcf`);
 }
 
-function existingGraphic(projectDir: string, graphic: string): string {
+export function existingGraphic(projectDir: string, graphic: string): string {
   const xcf = graphicFile(projectDir, graphic);
   if (!fs.existsSync(xcf)) throw new Error(`There is no graphic named "${graphic}". graphic_new makes one.`);
   return xcf;
@@ -340,6 +340,51 @@ const tools: GraphicTool[] = [
 export const GRAPHIC_TOOLS: readonly GraphicTool[] = tools;
 
 export const isGraphicTool = (toolName: string) => tools.some((tool) => tool.name === toolName);
+
+/** Why a file can't be a project's graphic, or null when it can. */
+export function notAGimpFile(file: string): string | null {
+  if (!/\.xcf$/i.test(file)) return "Pick a GIMP file (.xcf).";
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return `There is no file at ${file}.`;
+  return null;
+}
+
+/** Copies a GIMP file into the project's graphics/ and leaves it as it is; the graphic's name. */
+export function copyGraphic(projectDir: string, file: string): string {
+  const problem = notAGimpFile(file);
+  if (problem) throw new Error(problem);
+  const xcf = graphicFile(projectDir, path.basename(file));
+  fs.mkdirSync(path.dirname(xcf), { recursive: true });
+  fs.copyFileSync(file, xcf, fs.constants.COPYFILE_EXCL);
+  return path.basename(xcf, ".xcf");
+}
+
+/** Where render saves a graphic's latest look; null for a name that isn't a graphic's. */
+export function renderFile(projectDir: string, graphic: string): string | null {
+  try {
+    return path.join(projectDir, "renders", `${path.basename(graphicFile(projectDir, graphic), ".xcf")}.png`);
+  } catch {
+    return null;
+  }
+}
+
+const modified = (file: string | null) => (file ? (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null) : null);
+
+/** The graphic rendered last, else the one saved last, with when its render was saved; null before the first. */
+export function latestGraphic(projectDir: string): { name: string; renderedMs: number | null } | null {
+  let files: string[];
+  try {
+    files = fs.readdirSync(path.join(projectDir, "graphics")).filter((file) => /\.xcf$/i.test(file));
+  } catch {
+    return null;
+  }
+  const graphics = files.map((file) => {
+    const name = file.slice(0, -".xcf".length);
+    return { name, renderedMs: modified(renderFile(projectDir, name)), savedMs: modified(path.join(projectDir, "graphics", file)) ?? 0 };
+  });
+  graphics.sort((a, b) => (b.renderedMs ?? -1) - (a.renderedMs ?? -1) || b.savedMs - a.savedMs);
+  const latest = graphics[0];
+  return latest ? { name: latest.name, renderedMs: latest.renderedMs } : null;
+}
 
 /** Why a value doesn't match its schema, or null when it does. */
 function mismatch(schema: Property | InputSchema, value: unknown, where: string): string | null {

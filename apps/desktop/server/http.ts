@@ -202,7 +202,7 @@ const CORS = {
 
 /** Routes a <video>, <img> or <audio> plays from, which take a media ticket (?t=) instead of a header. */
 const isMediaRoute = (urlPath: string) =>
-  urlPath.startsWith("/preview/") || urlPath.startsWith("/media/") || urlPath.startsWith("/library/") || urlPath === "/api/timeline";
+  ["/preview/", "/media/", "/library/", "/graphic/"].some((prefix) => urlPath.startsWith(prefix)) || urlPath === "/api/timeline";
 
 /** The session in Sec-WebSocket-Protocol: exactly "linker-edit" and "bearer.<session>"; null for anything else. */
 export function subprotocolSession(header: string | undefined): string | null {
@@ -560,6 +560,14 @@ export function createServer(
     if (urlPath.startsWith("/preview/")) {
       const preview = app.previewFile(urlPath.slice("/preview/".length));
       if (preview) sendFile(req, res, preview, "video/mp4");
+      else res.writeHead(404).end();
+      return;
+    }
+    // /graphic/<project id>/<name>.png: a graphic project's latest render of one graphic.
+    if (urlPath.startsWith("/graphic/")) {
+      const [projectId = "", file = "", ...rest] = urlPath.slice("/graphic/".length).split("/");
+      const render = rest.length === 0 && file.endsWith(".png") ? app.graphicRender(projectId, file.slice(0, -".png".length)) : null;
+      if (render) sendFile(req, res, render, "image/png");
       else res.writeHead(404).end();
       return;
     }

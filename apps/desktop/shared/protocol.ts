@@ -138,7 +138,9 @@ export type ProjectSource =
   /** A Blackmagic Cloud project by name. Linker-Edit never opens it: you open it in Resolve yourself. */
   | { kind: "cloud"; name: string }
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
-  | { kind: "folder"; dir: string };
+  | { kind: "folder"; dir: string }
+  /** A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer, which stays as it is. */
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } };
 
 /** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
 export const GRAPHIC_PRESETS = {
@@ -167,6 +169,19 @@ export type GimpStatus =
       /** A GIMP older than 3.2 is installed, which can't run the graphic tools. */
       tooOld?: string;
     };
+
+/** A graphic project's newest graphic, for its panel. */
+export interface GraphicView {
+  /** graphics/<name>.xcf. */
+  name: string;
+  /** Its latest render, which the server serves; null before the first. */
+  render: { url: string; renderedAt: string } | null;
+  /**
+   * The user opened it in their own GIMP, and the agent changed it after that. GIMP doesn't load a file again by
+   * itself, so saving there would undo the agent's change.
+   */
+  outdatedInGimp: boolean;
+}
 
 /** One folder in a FolderListing. */
 export interface FolderEntry {
@@ -569,6 +584,8 @@ export interface AppMeta {
   collections: CollectionSummary[];
   /** The skills every project gets: Linker-Edit's and your own. Missing from older servers. */
   skills?: { name: string; description: string }[];
+  /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
+  gimp?: GimpStatus;
 }
 
 export interface AppState extends AppMeta {
@@ -619,6 +636,12 @@ export type ClientMessage =
   | { type: "remove_project"; projectId: string }
   /** Saves the project open in Resolve, then opens this one. */
   | { type: "open_in_resolve"; projectId: string }
+  /** The open graphic project's newest graphic; while its panel is open, the server sends it again after each change. */
+  | { type: "load_graphic" }
+  /** Opens graphics/<name>.xcf in the user's own GIMP, on the server's computer. */
+  | { type: "open_in_gimp"; projectId: string; name: string }
+  /** Looks for GIMP again, as after the user installed it. */
+  | { type: "refresh_gimp" }
   | { type: "load_library" }
   /** Lists the folders in path on the server's computer; an empty path is the home folder. */
   | { type: "browse_folders"; requestId: number; path: string }
@@ -671,6 +694,8 @@ export type ServerMessage =
   | { type: "history"; projectId: string; entries: HistoryEntry[] }
   /** A project's PROJECT.md: on request, after a save, and after each turn in the project. file is its path. */
   | { type: "project_file"; projectId: string; file: string; text: string }
+  /** A graphic project's newest graphic: on request, and to every client after each change the agent makes to one. */
+  | { type: "graphic"; projectId: string; graphic: GraphicView | null }
   | { type: "library"; library: ResolveLibrary | { error: string } }
   | { type: "folders"; requestId: number; listing: FolderListing | { error: string } }
   /** The message wasn't sent; it goes back in the composer. */

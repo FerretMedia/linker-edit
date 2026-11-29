@@ -74,6 +74,10 @@ fs.writeFileSync(path.join(dist, "_app", "app.js"), "app()");
 fs.mkdirSync(path.join(root, "build-secret"));
 fs.writeFileSync(path.join(root, "build-secret", "token.txt"), "secret");
 fs.writeFileSync(path.join(root, "outside.txt"), "outside");
+// A graphic project with one render.
+const graphicDir = path.join(root, "Thumbnail");
+fs.mkdirSync(path.join(graphicDir, "renders"), { recursive: true });
+fs.writeFileSync(path.join(graphicDir, "renders", "thumb.png"), "png");
 
 describe("staticFile", () => {
   it.each([
@@ -101,7 +105,7 @@ describe("server", () => {
   beforeAll(async () => {
     const app = createApp({
       version: "0.0.0",
-      store: memoryProjectStore([{ project: { ...workspaceProject, dir: root } }]),
+      store: memoryProjectStore([{ project: { ...workspaceProject, dir: root } }, { project: { ...workspaceProject, id: "thumb", kind: "graphic", dir: graphicDir } }]),
       createSession: () => ({ send: async () => {}, resumeId: () => null }),
       checkResolve: async () => ({ state: "not_running" }),
     });
@@ -159,6 +163,17 @@ describe("server", () => {
     expect(await post("/api/resolve-tool", call, "secret")).toEqual({
       status: 200,
       body: '{"text":"There is no Resolve tool called list_timelines.","isError":true}',
+    });
+  });
+
+  it("serves a graphic project's renders, and nothing else in its folder or another project's", async () => {
+    expect(await get("/graphic/thumb/thumb.png?v=1")).toEqual({ status: 200, body: "png" });
+    for (const urlPath of ["/graphic/thumb/gone.png", "/graphic/thumb/..%2Frenders%2Fthumb.png", "/graphic/thumb/renders/thumb.png", "/graphic/workspace/thumb.png"]) {
+      expect((await get(urlPath)).status, urlPath).toBe(404);
+    }
+    expect(await post("/api/graphic-tool", { tool: "render", input: { name: "thumb" }, thread: "t" }, "secret")).toEqual({
+      status: 200,
+      body: '{"text":"There is no graphic tool called render.","isError":true}',
     });
   });
 

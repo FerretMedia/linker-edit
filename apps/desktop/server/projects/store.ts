@@ -137,8 +137,8 @@ export function threadTitle(items: ChatItem[]): string {
   return line ? (line.length > 80 ? `${line.slice(0, 79)}…` : line) : "New thread";
 }
 
-// Windows can't name a folder with these, or with a trailing dot or space.
-function folderName(name: string): string {
+// Windows can't name a folder or a file with these, or with a trailing dot or space.
+export function folderName(name: string): string {
   const cleaned = name
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
     .replace(/\s+/g, " ")

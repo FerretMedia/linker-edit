@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type {
@@ -7,6 +8,7 @@ import type {
   ComputerSetup,
   ChatItem,
   ClientMessage,
+  GraphicView,
   LibraryClientMessage,
   LibraryFolder,
   LibraryQuery,
@@ -42,7 +44,7 @@ import { describeFile, LIBRARY_IMPORT, LIBRARY_SEARCH, libraryImport, queryFromI
 import type { LinkerService } from "./linker.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { NEW_THREAD_SIDEBAR, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { folderName, NEW_THREAD_SIDEBAR, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROJECT_KINDS } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
@@ -52,7 +54,7 @@ import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenOptions, ResolveProjects } from "./resolveProjects.ts";
 import { isAutoSettleDays, type SettingsStore } from "./settings.ts";
-import { AUTO_SETTLE_DAYS } from "../shared/protocol.ts";
+import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
@@ -61,7 +63,8 @@ import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import type { Gimp } from "./gimp/gimp.ts";
-import { GRAPHIC_TOOLS } from "./gimp/tools.ts";
+import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
+import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile } from "./gimp/tools.ts";
 
 export interface AppOptions {
   version: string;
@@ -657,6 +660,7 @@ export function createApp(options: AppOptions) {
       linker: options.linker?.status() ?? { state: "signed_out", problem: null },
       collections: collections.summaries(),
       skills: collections.sharedSkills(),
+      gimp: options.gimp?.status(),
     } satisfies Partial<AppMeta>;
   }
 
@@ -694,6 +698,7 @@ export function createApp(options: AppOptions) {
       linker: shared.linker,
       collections: shared.collections,
       skills: shared.skills,
+      gimp: shared.gimp,
     };
   }
 
@@ -746,6 +751,7 @@ export function createApp(options: AppOptions) {
   });
   options.connect?.onStatus(sendMeta);
   options.appUpdates?.onStatus(sendMeta);
+  options.gimp?.onStatus(sendMeta);
 
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
@@ -816,6 +822,48 @@ export function createApp(options: AppOptions) {
     if (!saved || !PROJECT_KINDS[saved.kind].panels.includes("file")) return;
     const message: ServerMessage = { type: "project_file", projectId, file: path.join(saved.dir, PROJECT_NOTES_FILE), text: readProjectFile(saved.dir) };
     for (const target of client ? [client] : clients.keys()) send(target, message);
+  }
+
+  // The graphics the user opened in their own GIMP from the panel, by project and name, and whether the agent changed
+  // one since: GIMP doesn't load a file again by itself, so saving there would undo the agent's change.
+  const inGimp = new Map<string, { outdated: boolean }>();
+  const gimpKey = (projectId: string, name: string) => `${projectId}/${name}`;
+
+  function graphicView(project: ProjectState): GraphicView | null {
+    const latest = latestGraphic(project.saved.dir);
+    if (!latest) return null;
+    const { id } = project.saved;
+    return {
+      name: latest.name,
+      render:
+        latest.renderedMs === null
+          ? null
+          : {
+              url: `/graphic/${encodeURIComponent(id)}/${encodeURIComponent(latest.name)}.png?v=${Math.round(latest.renderedMs)}`,
+              renderedAt: new Date(latest.renderedMs).toISOString(),
+            },
+      outdatedInGimp: inGimp.get(gimpKey(id, latest.name))?.outdated === true,
+    };
+  }
+
+  /** A graphic project's newest graphic, for its panel. */
+  function publishGraphic(projectId: string, client?: Client) {
+    const project = projects.get(projectId);
+    if (!project || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic")) return;
+    const message: ServerMessage = { type: "graphic", projectId, graphic: graphicView(project) };
+    for (const target of client ? [client] : clients.keys()) send(target, message);
+  }
+
+  function openInGimp(client: Client, projectId: string, name: unknown) {
+    const project = projects.get(projectId);
+    if (!project || !options.gimp || typeof name !== "string") return;
+    try {
+      options.gimp.open(existingGraphic(project.saved.dir, name));
+      inGimp.set(gimpKey(projectId, name), { outdated: false });
+      publishGraphic(projectId);
+    } catch (error) {
+      toast(client, errorText(error));
+    }
   }
 
   function saveProjectFile(client: Client, projectId: string, text: unknown) {
@@ -958,7 +1006,7 @@ export function createApp(options: AppOptions) {
     return !dbA || !dbB || (dbA.name === dbB.name && (dbA.host ?? "") === (dbB.host ?? ""));
   }
 
-  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" }>): { link: ResolveLink; local: LocalLink } {
+  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" }>): { link: ResolveLink; local: LocalLink } {
     if (source.kind === "cloud") {
       return {
         link: { kind: "cloud", name: source.name.trim(), projectId: null },
@@ -1002,12 +1050,51 @@ export function createApp(options: AppOptions) {
     }
   }
 
+  /**
+   * A graphic project, with its first graphic: a copy of the user's GIMP file, or a blank one at a preset size, made in
+   * GIMP before the project shows.
+   */
+  async function addGraphic(client: Client, source: Extract<ProjectSource, { kind: "graphic" }>, collection: ProjectCollection | null) {
+    const name = typeof source.name === "string" ? source.name.trim() : "";
+    const from: { preset?: unknown; file?: unknown } = source.from ?? {};
+    const file = typeof from.file === "string" ? expandHome(from.file) : null;
+    const preset = typeof from.preset === "string" && Object.hasOwn(GRAPHIC_PRESETS, from.preset) ? from.preset : null;
+    if (!name) return toast(client, "Give the graphic a name.");
+    if (!file && !preset) return toast(client, "Pick a size, or a GIMP file to start from.");
+    const gimp = options.gimp;
+    if (!gimp) return toast(client, "This Linker-Edit makes no graphics.");
+    const unusable = file && notAGimpFile(file);
+    if (unusable) return toast(client, unusable);
+    // A blank graphic is made in GIMP; a copy needs none until the agent works on it.
+    if (!file && gimp.status().state !== "found" && (await gimp.check()).state !== "found") {
+      return toast(client, `GIMP isn't installed on ${os.hostname()}. Get GIMP 3.2 or newer at ${GIMP_DOWNLOAD_URL}, then add the graphic.`);
+    }
+    const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection });
+    let problem: string | null = null;
+    if (file) {
+      try {
+        copyGraphic(saved.dir, file);
+      } catch (error) {
+        problem = errorText(error);
+      }
+    } else {
+      toast(client, `Making "${name}" in GIMP…`, "info");
+      const made = await gimp.run("graphic_new", { name: folderName(name), preset }, saved.dir);
+      if (made.isError) problem = made.text;
+    }
+    const state = addProject(saved);
+    if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
+    if (clients.has(client)) select(client, defaultThread(state.saved.id));
+    publishGraphic(state.saved.id);
+  }
+
   /** collectionId is the brand, sub-brand or series it goes in, checked before anything is added. */
   function addProjectFrom(client: Client, source: ProjectSource, collectionId: string | null) {
     const placed = collectionId ? collections.place(collectionId) : null;
     if (placed && "refusal" in placed) return toast(client, placed.refusal);
     const collection = placed && { id: placed.collection.id, name: placed.collection.name };
     if (source.kind === "new") return void createInResolve(client, source.name, collection);
+    if (source.kind === "graphic") return void addGraphic(client, source, collection);
     let state: ProjectState;
     if (source.kind === "folder") {
       try {
@@ -1452,7 +1539,13 @@ export function createApp(options: AppOptions) {
     if (approvalMode === "ask" && !definition.annotations.readOnlyHint && !(await entry.thread.requestApproval(`mcp__${LINKER_MCP_NAME}__${tool}`, input))) {
       return { text: "The user declined this action.", isError: true };
     }
-    return options.gimp.run(tool, input, project.saved.dir);
+    const result = await options.gimp.run(tool, input, project.saved.dir);
+    if (!result.isError && !definition.annotations.readOnlyHint) {
+      const opened = typeof input.name === "string" ? inGimp.get(gimpKey(project.saved.id, input.name.replace(/\.xcf$/i, "").trim())) : undefined;
+      if (opened && tool !== "render" && tool !== "export") opened.outdated = true;
+      publishGraphic(project.saved.id);
+    }
+    return result;
   }
 
   /** A brand's, sub-brand's or series' setup thread: its newest one, in a project made for it on first use. */
@@ -1574,6 +1667,15 @@ export function createApp(options: AppOptions) {
         break;
       case "open_in_resolve":
         void openInResolve(client, message.projectId);
+        break;
+      case "load_graphic":
+        if (current) publishGraphic(current.projectId, client);
+        break;
+      case "open_in_gimp":
+        openInGimp(client, message.projectId, message.name);
+        break;
+      case "refresh_gimp":
+        void options.gimp?.check();
         break;
       case "reopen_previous":
         void reopenPrevious(client);
@@ -1733,6 +1835,13 @@ export function createApp(options: AppOptions) {
       return null;
     },
     previewFile: (name: string) => options.preview?.file(name) ?? null,
+    /** A graphic project's latest render of one graphic, for its panel; null when there is none. */
+    graphicRender(projectId: string, name: string): string | null {
+      const project = projects.get(projectId);
+      if (!project || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic")) return null;
+      const file = renderFile(project.saved.dir, name);
+      return file && fs.existsSync(file) ? file : null;
+    },
     usage: options.usage ?? null,
     playableTimeline: async (projectId: string | null, id: string | null, commit: string | null) => {
       const project = projectId ? projects.get(projectId) : undefined;

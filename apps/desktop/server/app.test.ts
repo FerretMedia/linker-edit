@@ -3,14 +3,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
-import type { AppState, ClientMessage, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
+import type { AppState, ClientMessage, GraphicView, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentScope } from "./agents/commands.ts";
+import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
-import { NEW_THREAD_SIDEBAR, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { fileProjectStore, NEW_THREAD_SIDEBAR, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import type { PreviewEvent, PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession, TurnSink } from "./providers/types.ts";
@@ -25,11 +26,13 @@ function testClient() {
   const histories: HistoryEntry[][] = [];
   const refused: string[] = [];
   const toasts: string[] = [];
+  const graphics: (GraphicView | null)[] = [];
   const waiters: { check: () => boolean; resolve: () => void }[] = [];
   return {
     histories,
     refused,
     toasts,
+    graphics,
     // Like the web UI: every test here also checks that the patches add up to the same state.
     metaPatches: true,
     send(data: string) {
@@ -37,6 +40,7 @@ function testClient() {
       if (message.type === "history") histories.push(message.entries);
       if (message.type === "refused") refused.push(message.text);
       if (message.type === "toast") toasts.push(message.text);
+      if (message.type === "graphic") graphics.push(message.graphic);
       state = applyServerMessage(state, message);
       for (const waiter of [...waiters]) {
         if (waiter.check()) {
@@ -76,8 +80,8 @@ function connected(project: string | null, projectId: string | null = null): Res
 
 const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 
-type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp">> & {
-  store?: ReturnType<typeof memoryProjectStore>;
+type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp">> & {
+  store?: S;
   history?: History;
 };
 
@@ -85,13 +89,13 @@ type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "res
  * Sessions get a provider id on their first send, like the real ones. Claude's compact() sends
  * "/compact" and runs the next script, so compactions read top to bottom with the turns.
  */
-function setupWith(options: HarnessOptions, ...scripts: Script[]) {
+function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore>>(options: HarnessOptions<S>, ...scripts: Script[]) {
   const sessions: Provider[] = [];
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
   const dirs: string[] = [];
   const scopes: AgentScope[] = [];
-  const store = options.store ?? memoryProjectStore([{ project: workspaceProject }]);
+  const store = (options.store ?? memoryProjectStore([{ project: workspaceProject }])) as S;
   const app = createApp({
     version: "0.0.0",
     store,
@@ -1605,18 +1609,26 @@ describe("meta broadcasts", () => {
 describe("graphic projects", () => {
   const graphic: SavedProject = { ...workspaceProject, id: "thumb", dir: "/projects/Thumb", name: "Thumb", kind: "graphic" };
 
-  /** A GIMP that says what it was asked to run. */
-  function fakeGimp() {
+  /** A GIMP that says what it was asked to run and to open, and saves a render when asked for one. */
+  function fakeGimp(installed = true) {
     const runs: string[] = [];
+    const opened: string[] = [];
     const gimp: Gimp = {
-      status: () => ({ state: "found", console: "gimp-console-3.exe", app: "gimp-3.exe", version: "3.2.8" }),
+      status: () => (installed ? { state: "found", console: "gimp-console-3.exe", app: "gimp-3.exe", version: "3.2.8" } : { state: "not_installed", download: GIMP_DOWNLOAD_URL }),
       check: async () => gimp.status(),
       onStatus: () => {},
-      run: async (tool, _input, dir) => (runs.push(`${tool} in ${dir}`), { text: "{}", isError: false }),
-      open: () => {},
+      run: async (tool, input, dir) => {
+        runs.push(`${tool} in ${dir}`);
+        if (tool === "render") {
+          fs.mkdirSync(path.join(dir, "renders"), { recursive: true });
+          fs.writeFileSync(path.join(dir, "renders", `${String(input.name)}.png`), "png");
+        }
+        return { text: "{}", isError: false };
+      },
+      open: (file) => void opened.push(file),
       close: () => {},
     };
-    return { gimp, runs };
+    return { gimp, runs, opened };
   }
 
   it("runs a graphic turn while a video turn has Resolve, with GIMP's tools and not Resolve's", async () => {
@@ -1683,5 +1695,56 @@ describe("graphic projects", () => {
       { text: "{}", isError: false },
     ]);
     expect(runs).toEqual(["graphic_layers in /projects/Thumb", "set_text in /projects/Thumb"]);
+  });
+  it("adds a graphic from the user's GIMP file, leaves the file as it was, and shows each render in its panel", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-app-"));
+    const source = path.join(home, "Channel template.xcf");
+    fs.writeFileSync(source, "gimp xcf v011");
+    const { gimp, opened, runs } = fakeGimp();
+    const harness = setupWith({ store: fileProjectStore({ root: path.join(home, "projects"), legacyDir: path.join(home, "workspace") }), gimp }, async () => {
+      const thread = harness.client.state.threadId;
+      await harness.app.graphicTool("set_text", { name: "Channel template", layer: "{title}", text: "NEW" }, thread);
+      await harness.app.graphicTool("render", { name: "Channel template" }, thread);
+    });
+    const { app, client, send, turnDone } = harness;
+    send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { file: source } } });
+    const project = client.state.projects.find((candidate) => candidate.kind === "graphic")!;
+    expect(project).toMatchObject({ name: "Thumbnail", link: null });
+    expect(client.state.projectId).toBe(project.id);
+    // A copy needs no GIMP until the agent works on it.
+    expect(runs).toEqual([]);
+    expect(fs.readFileSync(path.join(project.dir, "graphics", "Channel template.xcf"), "utf8")).toBe("gimp xcf v011");
+    expect(fs.readFileSync(source, "utf8")).toBe("gimp xcf v011");
+    expect(client.graphics.at(-1)).toEqual({ name: "Channel template", render: null, outdatedInGimp: false });
+
+    send({ type: "open_in_gimp", projectId: project.id, name: "Channel template" });
+    expect(opened).toEqual([path.join(project.dir, "graphics", "Channel template.xcf")]);
+    send({ type: "send", text: "change the title" });
+    await turnDone();
+    const shown = client.graphics.at(-1)!;
+    expect(shown).toMatchObject({ name: "Channel template", outdatedInGimp: true, render: { url: expect.stringMatching(new RegExp(`^/graphic/${project.id}/Channel%20template\\.png\\?v=\\d+$`)) } });
+    expect(app.graphicRender(project.id, "Channel template")).toBe(path.join(project.dir, "renders", "Channel template.png"));
+    expect(app.graphicRender(project.id, "../Channel template")).toBeNull();
+    // Opening it again in GIMP shows the agent's version there.
+    send({ type: "open_in_gimp", projectId: project.id, name: "Channel template" });
+    expect(client.graphics.at(-1)).toMatchObject({ outdatedInGimp: false });
+  });
+
+  it("makes a blank graphic at a preset size in GIMP, and says where to get GIMP when it isn't installed", async () => {
+    const missing = fakeGimp(false);
+    const without = setupWith({ gimp: missing.gimp });
+    without.send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { preset: "youtube_thumbnail" } } });
+    await without.client.until(() => without.client.toasts.length > 0);
+    expect(without.client.toasts).toEqual([expect.stringContaining(GIMP_DOWNLOAD_URL)]);
+    expect(without.client.state.projects.map((project) => project.kind)).toEqual(["video"]);
+    expect(without.client.state.gimp).toEqual({ state: "not_installed", download: GIMP_DOWNLOAD_URL });
+
+    const { gimp, runs } = fakeGimp();
+    const { client, send } = setupWith({ gimp });
+    send({ type: "add_project", source: { kind: "graphic", name: "Ep 12: thumbnail", from: { preset: "youtube_thumbnail" } } });
+    await client.until((state) => state.projects.length === 2);
+    expect(runs).toEqual(["graphic_new in /projects/1"]);
+    expect(client.state.projects[1]).toMatchObject({ kind: "graphic", name: "Ep 12: thumbnail" });
+    expect(client.toasts).toEqual(['Making "Ep 12: thumbnail" in GIMP…']);
   });
 });

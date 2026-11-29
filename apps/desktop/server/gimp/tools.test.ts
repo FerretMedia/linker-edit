@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeBridge, gimpLabel, killProcess, pngPixel, pngSize, realGimp, requests } from "./testing.ts";
-import { GRAPHIC_TOOLS, runGraphicTool, type GraphicContext } from "./tools.ts";
+import { copyGraphic, GRAPHIC_TOOLS, latestGraphic, renderFile, runGraphicTool, type GraphicContext } from "./tools.ts";
 import { createGimpWorker, type BridgeCommand } from "./worker.ts";
 
 const dirs: string[] = [];
@@ -167,6 +167,38 @@ describe("graphic tool input", () => {
     expect(names).toEqual(["graphic_new", "graphic_layers", "set_text", "place_image", "set_layer", "add_layer", "delete_layer", "layer_effect", "render", "export", "list_fonts"]);
     for (const { inputSchema } of GRAPHIC_TOOLS) expect(inputSchema.type).toBe("object");
     expect(JSON.parse(JSON.stringify(GRAPHIC_TOOLS[0]))).toEqual(expect.objectContaining({ name: "graphic_new", annotations: { readOnlyHint: false, destructiveHint: false } }));
+  });
+});
+
+describe("a graphic project's files", () => {
+  it("copies the GIMP file a project starts from into graphics/, and leaves it byte for byte as it was", () => {
+    const source = path.join(tempDir(), "Channel template.xcf");
+    fs.writeFileSync(source, Buffer.from("gimp xcf v011\0layers", "latin1"));
+    const before = fs.readFileSync(source);
+    const projectDir = tempDir();
+    expect(copyGraphic(projectDir, source)).toBe("Channel template");
+    expect(fs.readFileSync(path.join(projectDir, "graphics", "Channel template.xcf")).equals(before)).toBe(true);
+    expect(fs.readFileSync(source).equals(before)).toBe(true);
+    expect(() => copyGraphic(projectDir, source)).toThrow("already exists");
+    expect(() => copyGraphic(projectDir, path.join(tempDir(), "photo.png"))).toThrow("Pick a GIMP file (.xcf).");
+    expect(() => copyGraphic(projectDir, path.join(tempDir(), "gone.xcf"))).toThrow("There is no file at");
+  });
+
+  it("knows the graphic rendered last, else the one saved last", () => {
+    const projectDir = tempDir();
+    expect(latestGraphic(projectDir)).toBeNull();
+    const write = (file: string, secondsAgo: number) => {
+      fs.mkdirSync(path.dirname(path.join(projectDir, file)), { recursive: true });
+      fs.writeFileSync(path.join(projectDir, file), "");
+      const at = new Date(Date.now() - secondsAgo * 1000);
+      fs.utimesSync(path.join(projectDir, file), at, at);
+    };
+    write("graphics/square.xcf", 30);
+    write("graphics/thumb.xcf", 20);
+    expect(latestGraphic(projectDir)).toEqual({ name: "thumb", renderedMs: null });
+    write("renders/square.png", 10);
+    expect(latestGraphic(projectDir)).toEqual({ name: "square", renderedMs: fs.statSync(path.join(projectDir, "renders", "square.png")).mtimeMs });
+    expect(renderFile(projectDir, "../escape")).toBeNull();
   });
 });
 
