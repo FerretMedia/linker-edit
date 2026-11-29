@@ -28,7 +28,7 @@ object ToolLabels {
         script(name, input)?.let { source ->
             return source.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: ""
         }
-        if (isResolveTool(name)) return if (record.isEmpty()) "" else input.toString()
+        if (isResolveTool(name)) return if (record.isEmpty()) "" else swiftJson(input, pretty = false, indent = "")
         return listOf("command", "file_path", "path", "pattern", "query", "url", "description").firstNotNullOfOrNull { record.string(it) } ?: ""
     }
 

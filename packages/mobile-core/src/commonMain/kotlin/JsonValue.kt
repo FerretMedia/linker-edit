@@ -1,22 +1,26 @@
 package cool.linker.edit.core
 
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-// The parts of the protocol typed `unknown` on the server, such as a tool's input, are kotlinx's JsonElement. Its
-// objects keep the server's key order, so formatJson prints what the web UI prints.
+// CONTROL EXPERIMENT, not for merging: prints JSON as the Swift kit's JSONEncoder did (sorted keys, " : ", empty
+// containers on three lines), to show the screenshots differ from main only by how tool inputs are printed.
 
-@OptIn(ExperimentalSerializationApi::class)
-private val indented = Json {
-    prettyPrint = true
-    prettyPrintIndent = "  "
-}
-
-/**
- * As the web UI's formatJson: a string as it is, anything else as JSON indented by two spaces. A function, not an
- * extension: Swift gets a JsonObject or JsonArray as an NSDictionary or NSArray, which lack JsonElement's extensions.
- */
 fun formatJson(value: JsonElement): String =
-    (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: indented.encodeToString(JsonElement.serializer(), value)
+    (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: swiftJson(value, pretty = true, indent = "")
+
+internal fun swiftJson(value: JsonElement, pretty: Boolean, indent: String): String {
+    val inner = "$indent  "
+    val (open, close, parts) = when (value) {
+        is JsonObject -> Triple("{", "}", value.entries.sortedBy { it.key }.map { (key, item) ->
+            JsonPrimitive(key).toString() + (if (pretty) " : " else ":") + swiftJson(item, pretty, inner)
+        })
+        is JsonArray -> Triple("[", "]", value.map { swiftJson(it, pretty, inner) })
+        else -> return value.toString()
+    }
+    if (!pretty) return open + parts.joinToString(",") + close
+    if (parts.isEmpty()) return "$open\n\n$indent$close"
+    return open + "\n" + parts.joinToString(",\n") { inner + it } + "\n" + indent + close
+}

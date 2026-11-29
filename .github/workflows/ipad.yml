@@ -1,6 +1,6 @@
 name: iPad
 
-# Throwaway, not for merging: main's iPad app against this branch's, in one job on one simulator. The screenshots
+# Throwaway control, not for merging: the core prints JSON as the Swift kit did. main's iPad app against this branch's, in one job on one simulator. The screenshots
 # pixel for pixel, cold start to first frame with XCTApplicationLaunchMetric, and the size of the Release app.
 on:
   workflow_dispatch:
@@ -114,37 +114,6 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" new/.github/compare/compare.py \
             "$RUNNER_TEMP/out/shots/base" "$RUNNER_TEMP/out/shots/new" "$RUNNER_TEMP/out/shots/diff" \
             | tee "$RUNNER_TEMP/out/screenshots.txt"
-
-      - name: Launch time, main and this branch in turn
-        run: |
-          uptime | tee -a "$RUNNER_TEMP/out/launch.txt"
-          for round in 1 2 3 4 5; do
-            for side in base new; do
-              xcrun simctl uninstall "$UDID" cool.linker.edit.ipad || true
-              log="$RUNNER_TEMP/out/launch-$side-$round.log"
-              (cd "$side/apps/ipad" && xcodebuild test-without-building \
-                -project LinkerEdit.xcodeproj -scheme LinkerEdit -configuration Release \
-                -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-$side" \
-                -only-testing:LinkerEditUITests/LaunchTests -parallel-testing-enabled NO \
-                -resultBundlePath "$RUNNER_TEMP/launch-$side-$round.xcresult" CODE_SIGNING_ALLOWED=NO) > "$log" 2>&1 \
-                || { tail -80 "$log"; exit 1; }
-              echo "$side round $round: $(grep -o 'measured \[Duration (AppLaunch), s\].*values: \[[^]]*\]' "$log" | head -1)" \
-                | tee -a "$RUNNER_TEMP/out/launch.txt"
-            done
-          done
-
-      - name: Size of the Release app for iPad
-        run: |
-          for side in base new; do
-            (cd "$side/apps/ipad" && xcodebuild build -quiet \
-              -project LinkerEdit.xcodeproj -scheme LinkerEdit -configuration Release \
-              -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/device-$side" CODE_SIGNING_ALLOWED=NO)
-            app="$RUNNER_TEMP/device-$side/Build/Products/Release-iphoneos/LinkerEdit.app"
-            ditto -c -k --keepParent "$app" "$RUNNER_TEMP/$side.zip"
-            bytes=$(find "$app" -type f -exec stat -f%z {} + | awk '{ s += $1 } END { print s }')
-            echo "$side: app $bytes bytes, zipped $(stat -f%z "$RUNNER_TEMP/$side.zip") bytes" | tee -a "$RUNNER_TEMP/out/size.txt"
-            (cd "$app" && find . -type f -size +100k -exec stat -f'%z %N' {} + | sort -n | tail -8) | tee -a "$RUNNER_TEMP/out/size.txt"
-          done
 
       - name: Summary
         if: always()
