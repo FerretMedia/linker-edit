@@ -111,6 +111,26 @@ export interface ProjectSummary extends ProjectSidebarState {
   sync?: DriveSync;
   /** Only for a graphic design project: its Figma file, null until it has one. */
   figma?: FigmaLink | null;
+  /** Its folder on Google Drive, for a project there. Missing from older servers. */
+  drive?: { folderId: string };
+}
+
+/** A Linker-Edit project on Google Drive, found in Linker-Edit/<brand>/<sub-brand>/<series>/ there. */
+export interface DriveProject {
+  folderId: string;
+  name: string;
+  /** The folders of the brand, sub-brand and series it is in, root first: what it is in on every computer. */
+  place: string[];
+  /** This computer's copy of it; null when it is only on Drive here. */
+  projectId: string | null;
+}
+
+export interface DriveProjects {
+  /** Looking at Drive now. */
+  listing: boolean;
+  /** Why the last look at Drive failed, worded for the user. */
+  problem: string | null;
+  projects: DriveProject[];
 }
 
 /** How a mirrored project's sync with Google Drive stands on its computer. */
@@ -670,6 +690,8 @@ export interface AppMeta {
   linker: LinkerAccount;
   /** Missing from older servers. */
   googleDrive?: GoogleDrive;
+  /** The projects on the Google Drive signed in here; missing while signed out, and from older servers. */
+  driveProjects?: DriveProjects;
   /** Every brand, sub-brand and series, brands first, each in the order it was made. */
   collections: CollectionSummary[];
   /** Linker-Edit's skills, which every project gets. Older servers listed your own here too. */
@@ -776,6 +798,12 @@ export type ClientMessage =
   /** Stops waiting for a Google sign-in started in the browser (GET /api/google/sign-in starts one). */
   | { type: "google_cancel_sign_in" }
   | { type: "google_sign_out" }
+  /** Looks at the projects on Google Drive again. */
+  | { type: "refresh_drive" }
+  /** Keeps a copy of a project on Google Drive in a new folder inside dir, synced both ways. */
+  | { type: "mirror_from_drive"; folderId: string; dir: string }
+  /** Puts a project on Google Drive, in its brand's, sub-brand's or series' folder there, and keeps this copy in sync. */
+  | { type: "move_to_drive"; projectId: string }
   /** Downloads the speech engine now, or stops that download. */
   | { type: "transcription_setup" }
   | { type: "transcription_cancel" }
