@@ -180,6 +180,27 @@ describe("Antigravity binary resolution", () => {
   });
 });
 
+/** Antigravity's configOptions with `model` picked, shaped as agy 1.5 sends them: models in groups, thought levels only for the picked one. */
+function agyConfig(model: string) {
+  const levels: Record<string, string[]> = { "gemini-4-neon": ["low", "medium", "high", "xhigh"], "claude-opus-5-5": ["low", "medium", "high"] };
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: model,
+      options: [
+        { group: "gemini", name: "Gemini", options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }, { value: "gemini-3.8-flash", name: "Gemini 3.8 Flash" }] },
+        { value: "claude-opus-5-5", name: "Claude Opus 5.5 (Thinking)" },
+      ],
+    },
+    ...(levels[model]
+      ? [{ id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", options: levels[model]!.map((value) => ({ value, name: value })) }]
+      : []),
+  ];
+}
+
 describe("probeAntigravity", () => {
   it("reports not_installed when absent and error when a configured override is missing", async () => {
     const emptyTools = makeTempDir("linker-edit-agy-none-");
@@ -203,6 +224,11 @@ describe("probeAntigravity", () => {
         } else if (msg.method === "authenticate") {
           if (authOutcome === "ok") handle.send({ id: msg.id, result: {} });
           else handle.send({ id: msg.id, error: authOutcome });
+        } else if (msg.method === "session/new") {
+          handle.send({ id: msg.id, result: { sessionId: "catalog", configOptions: agyConfig("gemini-4-neon") } });
+        } else if (msg.method === "session/set_config_option") {
+          const { value } = msg.params as { value: string };
+          handle.send({ id: msg.id, result: { configOptions: agyConfig(value) } });
         }
       });
       const result = await probeAntigravity("1.2.3", toolsDir, undefined, {
@@ -214,8 +240,20 @@ describe("probeAntigravity", () => {
       return { result, spawn: spawns[0]! };
     };
 
+    // Signed in, it lists each model with the thought levels it shows once picked, and never sends a prompt.
     const ready = await runProbe("ok");
-    expect(ready.result).toEqual({ state: "ready", version: "1.5.20", account: null, signIn: `'${managed}' acp --login` });
+    expect(ready.result).toEqual({
+      state: "ready",
+      version: "1.5.20",
+      account: null,
+      signIn: `'${managed}' acp --login`,
+      models: [
+        { id: "gemini-4-neon", name: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", isDefault: true },
+        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", efforts: [] },
+        { id: "claude-opus-5-5", name: "Claude Opus 5.5 (Thinking)", efforts: ["low", "medium", "high"], defaultEffort: "high" },
+      ],
+    });
+    expect(ready.spawn.received.map((m) => m.method)).not.toContain("session/prompt");
     expect(ready.spawn.args).toEqual(["acp", "--disable-telemetry"]);
     expect(ready.spawn.env.SSH_CONNECTION).toBeTruthy();
     expect(ready.spawn.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("true");
@@ -354,30 +392,48 @@ describe("createAntigravitySession", () => {
     spawns[0]!.exit(0);
   });
 
-  it("resumes an existing sessionId after restart or process exit", async () => {
+  it("resumes an existing sessionId after restart or process exit, on the chosen model and thought level", async () => {
     const { spawnAcp, spawns } = makeFakeAcpSpawner((handle, msg) => {
       if (msg.method === "initialize") return handle.send({ id: msg.id, result: initResult });
       if (msg.method === "authenticate") return handle.send({ id: msg.id, result: {} });
-      if (msg.method === "session/resume") return handle.send({ id: msg.id, result: {} });
+      // A cold resume comes back on the account's default model.
+      if (msg.method === "session/resume") return handle.send({ id: msg.id, result: { configOptions: agyConfig("gemini-4-neon") } });
+      if (msg.method === "session/set_config_option") {
+        const { configId, value } = msg.params as { configId: string; value: string };
+        return handle.send({ id: msg.id, result: { configOptions: configId === "model" ? agyConfig(value) : agyConfig("claude-opus-5-5") } });
+      }
       if (msg.method === "session/prompt") return handle.send({ id: msg.id, result: { stopReason: "end_turn" } });
     });
+    const settings = (spawn: FakeAcpHandle) =>
+      spawn.received.filter((m) => m.method === "session/set_config_option").map((m) => m.params as { configId: string; value: string });
 
+    let choice: { model?: string; effort?: string } = { model: "claude-opus-5-5", effort: "low" };
     const session = createAntigravitySession(testConfig, () => "auto", {
       resumeId: "saved-session-42",
       findOnPath: (name) => (name === "agy" ? "/usr/bin/agy" : null),
       spawnAcp,
+      choice: () => choice,
     });
     expect(session.resumeId()).toBe("saved-session-42");
 
     await session.send("Continue", collectingSink().sink, new AbortController().signal);
     expect(spawns).toHaveLength(1);
     expect(spawns[0]!.received.find((m) => m.method === "session/resume")?.params).toMatchObject({ sessionId: "saved-session-42" });
+    expect(settings(spawns[0]!)).toEqual([
+      { sessionId: "saved-session-42", configId: "model", value: "claude-opus-5-5" },
+      { sessionId: "saved-session-42", configId: "thought_level", value: "low" },
+    ]);
+    // Set once: the next turn on the same choice changes nothing.
+    await session.send("More", collectingSink().sink, new AbortController().signal);
+    expect(settings(spawns[0]!)).toHaveLength(2);
+    choice = { model: "gemini-3.8-flash" };
 
     // If the child exits between turns, the next turn respawns and resumes the saved session id.
     spawns[0]!.exit(0);
     await session.send("Again", collectingSink().sink, new AbortController().signal);
     expect(spawns).toHaveLength(2);
     expect(spawns[1]!.received.find((m) => m.method === "session/resume")?.params).toMatchObject({ sessionId: "saved-session-42" });
+    expect(settings(spawns[1]!)).toEqual([{ sessionId: "saved-session-42", configId: "model", value: "gemini-3.8-flash" }]);
     spawns[1]!.exit(0);
   });
 

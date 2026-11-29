@@ -7,7 +7,21 @@ import * as path from "node:path";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
-import type { AgentInstall, AppState, ClientMessage, DriveSync, GraphicView, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage, VideoBrief } from "../shared/protocol.ts";
+import type {
+  AgentInstall,
+  AgentModel,
+  AppState,
+  ClientMessage,
+  DriveSync,
+  GraphicView,
+  HistoryEntry,
+  ModelChoice,
+  PlayableTimeline,
+  Provider,
+  ResolveStatus,
+  ServerMessage,
+  VideoBrief,
+} from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { createFigmaBridge } from "./figma/bridge.ts";
@@ -132,13 +146,15 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   const sessions: Provider[] = [];
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
+  /** Each send's model and effort, as its session read them. */
+  const choices: ModelChoice[] = [];
   const dirs: string[] = [];
   const scopes: AgentScope[] = [];
   const store = (options.store ?? memoryProjectStore([{ project: workspaceProject }])) as S;
   const app = createApp({
     version: "0.0.0",
     store,
-    createSession: (provider, _approvalMode, dir, resumeId, _rules, scope): ProviderSession => {
+    createSession: (provider, _approvalMode, dir, resumeId, _rules, scope, choice): ProviderSession => {
       sessions.push(provider);
       scopes.push(scope);
       resumeIds.push(resumeId);
@@ -147,6 +163,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
       const name = `${provider}-${sessions.length}`;
       const send: ProviderSession["send"] = (text, sink, signal) => {
         prompts.push(text);
+        choices.push({ ...choice() });
         id ??= name;
         const script = scripts.shift();
         if (!script) throw new Error("No script left for this send");
@@ -189,8 +206,26 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   /** Every turn is over, including one in a thread the client moved away from or deleted. */
   // Polled: a turn in a thread the client left ends without changing anything this client sees.
   const allDone = () => vi.waitFor(() => expect(app.busy()).toBe(false), { timeout: 5000 });
-  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, dirs, scopes, store };
+  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, choices, dirs, scopes, store };
 }
+
+const efforts = ["low", "medium", "high", "xhigh", "max"];
+/** As the CLIs list their models, trimmed. */
+const MODELS: Record<Provider, AgentModel[]> = {
+  claude: [
+    { id: "claude-opus-5-5", name: "Opus 5.5", efforts, isDefault: true },
+    { id: "claude-fable-5-2", name: "Fable 5.2", efforts },
+    { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", efforts: [] },
+  ],
+  codex: [
+    { id: "gpt-6-luna", name: "GPT-6-Luna", efforts, defaultEffort: "medium", isDefault: true },
+    { id: "gpt-5.6-terra", name: "GPT-5.6-Terra", efforts: [...efforts, "ultra"], defaultEffort: "medium" },
+  ],
+  antigravity: [{ id: "gemini-4-neon", name: "Gemini 4 Neon", efforts: ["low", "high"], defaultEffort: "high", isDefault: true }],
+};
+const listsModels = async (provider: Provider): Promise<AgentProbe> => ({ state: "ready", version: "1.0.0", account: null, models: MODELS[provider] });
+const modelsListed = (client: { until: (predicate: (state: AppState) => boolean) => Promise<void> }) =>
+  client.until((state) => !!state.agents?.every((agent) => agent.models?.length));
 
 /** A history that records what it was asked to save. */
 function fakeHistory(overrides: Partial<History> = {}): History & { records: (AgentTurn | undefined)[]; commits: string[] } {
@@ -730,6 +765,77 @@ describe("app chats", () => {
     await client.until(() => agy()?.state === "not_installed" && agy()?.install?.canRemove === false);
   });
 
+  it("runs a thread on the model and effort picked, from its next message and in the same conversation", async () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const { client, send, turnDone, sessions, resumeIds, choices } = setupWith({ probeAgent: listsModels, settings }, async () => {}, async () => {}, async () => {});
+    await modelsListed(client);
+    send({ type: "set_agent_defaults", provider: "codex", model: "gpt-5.6-terra", effort: "ultra" });
+    expect(saved.agents?.codex).toEqual({ enabled: true, model: "gpt-5.6-terra", effort: "ultra" });
+
+    send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "max" });
+    expect(client.state).toMatchObject({ provider: "claude", model: "claude-fable-5-2", effort: "max" });
+    send({ type: "send", text: "cut it" });
+    await turnDone();
+
+    // An effort the model doesn't take, or a model the CLI doesn't list, is refused and changes nothing.
+    send({ type: "set_provider", provider: "claude", model: "claude-haiku-4-5-20251001", effort: "high" });
+    send({ type: "set_provider", provider: "claude", model: "claude-opus-5-5", effort: "ultra" });
+    send({ type: "set_provider", provider: "claude", model: "claude-opus-9" });
+    send({ type: "set_agent_defaults", provider: "codex", model: "gpt-6-luna", effort: "ultra" });
+    expect(client.toasts).toHaveLength(4);
+    expect(client.state).toMatchObject({ model: "claude-fable-5-2", effort: "max" });
+
+    // The model's own effort; the same session goes on.
+    send({ type: "set_provider", provider: "claude", model: "claude-haiku-4-5-20251001" });
+    send({ type: "send", text: "shorter" });
+    await turnDone();
+    expect(sessions).toEqual(["claude"]);
+
+    // Another agent starts with what its new threads do, as the iPad app asks, without a model.
+    send({ type: "set_provider", provider: "codex" });
+    expect(client.state).toMatchObject({ provider: "codex", model: "gpt-5.6-terra", effort: "ultra" });
+    send({ type: "send", text: "again" });
+    await turnDone();
+    expect(sessions).toEqual(["claude", "codex"]);
+    expect(resumeIds).toEqual([undefined, undefined]);
+    expect(choices).toEqual([
+      { model: "claude-fable-5-2", effort: "max" },
+      { model: "claude-haiku-4-5-20251001", effort: undefined },
+      { model: "gpt-5.6-terra", effort: "ultra" },
+    ]);
+  });
+
+  it("hides a model from the composer's menu but not from a thread on it, and never the one new threads start with", async () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const { client, send, turnDone, choices } = setupWith({ probeAgent: listsModels, settings }, async () => {});
+    await modelsListed(client);
+    const hidden = () => client.state.agents?.find((agent) => agent.provider === "claude")?.hiddenModels;
+
+    // The CLI's default, then the model set for new threads: each refused in turn.
+    send({ type: "set_model_hidden", provider: "claude", model: "claude-opus-5-5", hidden: true });
+    send({ type: "set_agent_defaults", provider: "claude", model: "claude-haiku-4-5-20251001" });
+    send({ type: "set_model_hidden", provider: "claude", model: "claude-haiku-4-5-20251001", hidden: true });
+    expect(client.toasts).toHaveLength(2);
+    expect(hidden()).toEqual([]);
+
+    send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "max" });
+    send({ type: "set_model_hidden", provider: "claude", model: "claude-fable-5-2", hidden: true });
+    expect(hidden()).toEqual(["claude-fable-5-2"]);
+    expect(saved.agents?.claude).toEqual({ enabled: true, model: "claude-haiku-4-5-20251001", hiddenModels: ["claude-fable-5-2"] });
+    // The thread on it keeps it, and can still change its effort.
+    expect(client.state).toMatchObject({ model: "claude-fable-5-2", effort: "max" });
+    send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "low" });
+    send({ type: "send", text: "cut it" });
+    await turnDone();
+    expect(choices).toEqual([{ model: "claude-fable-5-2", effort: "low" }]);
+
+    // Picking it for new threads shows it again.
+    send({ type: "set_agent_defaults", provider: "claude", model: "claude-fable-5-2" });
+    expect(hidden()).toEqual([]);
+  });
+
   it("starts a fresh session when the provider changes, and only then", async () => {
     const { client, send, sessions } = setup();
     send({ type: "set_provider", provider: "claude" });
@@ -881,22 +987,26 @@ describe("a video from its brief", () => {
 describe("app restarts", () => {
   it("keeps the thread and continues the provider's conversation", async () => {
     const store = memoryProjectStore([{ project: workspaceProject }]);
-    const first = setupWith({ store }, async (sink) => {
+    const first = setupWith({ store, probeAgent: listsModels }, async (sink) => {
       sink.upsert({ id: "a", kind: "assistant", text: "Built AI - Cut." });
       sink.context({ usedTokens: 40_000, maxTokens: 1_000_000, cacheExpiresAt: "2026-11-08T12:00:00.000Z" });
     });
-    first.send({ type: "set_provider", provider: "claude" });
+    await modelsListed(first.client);
+    first.send({ type: "set_provider", provider: "claude", model: "claude-fable-5-2", effort: "high" });
     first.send({ type: "send", text: "cut it" });
     await first.turnDone();
 
+    // Its model runs again before the CLI has listed it, and after it stopped listing it.
     const second = setupWith({ store }, async () => {});
     // Each start checks the agents again, at its own time.
     expect(second.client.state).toEqual({ ...first.client.state, resolve: { state: "checking" }, agents: second.client.state.agents });
+    expect(second.client.state).toMatchObject({ model: "claude-fable-5-2", effort: "high" });
     expect(second.resumeIds).toEqual(["claude-1"]);
     expect(second.dirs).toEqual(["/work"]);
     second.send({ type: "send", text: "shorter" });
     await second.turnDone();
     expect(second.prompts).toEqual(["shorter"]);
+    expect(second.choices).toEqual([{ model: "claude-fable-5-2", effort: "high" }]);
 
     // A new thread starts empty and isn't saved until it has a message; asking again reuses it.
     second.send({ type: "new_thread", projectId: "workspace" });

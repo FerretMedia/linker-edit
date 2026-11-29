@@ -4,6 +4,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { isAgentInstalling, type AgentInstall, type AgentStatus, type ClientMessage, type Provider } from "#shared/protocol.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
+  import { effortOptions, inPicker, keptEffort, listedModel, startingModel } from "#lib/models.ts";
   import { agentInstallProgress, agentStatusLine, agentUpdateVersion } from "#lib/settings.ts";
   import { relativeTime } from "#lib/sidebar.ts";
   import ProviderIcon from "./ProviderIcon.svelte";
@@ -31,6 +32,11 @@
       agents[0]!,
   );
   const selectedLabel = $derived(PROVIDER_LABEL[selected.provider]);
+  // What new threads on it start with, set here; the model is the CLI's default until one is picked.
+  const newModel = $derived(selected.newThreads?.model);
+  const newEffort = $derived(selected.newThreads?.effort);
+  const defaultModel = $derived(listedModel(selected, newModel));
+  const hiddenCount = $derived(selected.models?.filter((each) => !inPicker(selected, each.id)).length ?? 0);
   const installing = $derived(isAgentInstalling(selected.install));
   const updateVersion = $derived(agentUpdateVersion(selected.install));
 
@@ -82,14 +88,15 @@
     return selected.version ? `Using agy on PATH (v${selected.version}).` : "Using agy on PATH.";
   });
 
-  let copied = $state(false);
+  let copied = $state<string | null>(null);
   async function copy(text: string) {
     await navigator.clipboard.writeText(text);
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
+    copied = text;
+    setTimeout(() => (copied = null), 1500);
   }
 
   const button = "h-8 rounded-md border px-3 text-xs whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50";
+  const select = "block h-8 w-full max-w-64 rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary";
   const primaryButton = "h-8 rounded-md bg-primary px-3 text-xs whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50";
 </script>
 
@@ -97,6 +104,21 @@
   <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background">
     <ProviderIcon {provider} class="size-4" />
   </span>
+{/snippet}
+
+{#snippet command(text: string)}
+  <div class="flex items-center gap-2 rounded-md border bg-muted py-1 pr-1 pl-3">
+    <code class="min-w-0 flex-1 font-mono text-xs break-all select-all">{text}</code>
+    <button
+      type="button"
+      class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      aria-label="Copy command"
+      title="Copy command"
+      onclick={() => copy(text)}
+    >
+      {#if copied === text}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
+    </button>
+  </div>
 {/snippet}
 
 {#snippet version(agent: AgentStatus)}
@@ -263,18 +285,13 @@
           <p class="text-xs text-muted-foreground">
             {selectedLabel} threads can't start until you sign in. Run this in a terminal{computer ? ` on ${computer}` : ""}, then check again:
           </p>
-          <div class="flex items-center gap-2 rounded-md border bg-muted py-1 pr-1 pl-3">
-            <code class="min-w-0 flex-1 font-mono text-xs break-all select-all">{selected.signIn}</code>
-            <button
-              type="button"
-              class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              aria-label="Copy command"
-              title="Copy command"
-              onclick={() => copy(selected.signIn)}
-            >
-              {#if copied}<Check class="size-3.5" />{:else}<Copy class="size-3.5" />{/if}
-            </button>
-          </div>
+          {@render command(selected.signIn)}
+          {#if selected.signInFullPath}
+            <p class="mt-1 text-xs text-muted-foreground">
+              Or, without <code class="font-mono text-2xs">{selected.signIn.split(" ")[0]}</code> on PATH, sign in the copy Linker-Edit runs:
+            </p>
+            {@render command(selected.signInFullPath)}
+          {/if}
         </div>
       {/if}
       {#if selected.install && selected.state !== "not_installed"}
@@ -334,6 +351,95 @@
           Check again
         </button>
       </SettingsRow>
+      <!-- Older Linker-Edits list no models. -->
+      {#if selected.models && selected.state !== "not_installed"}
+        <!-- Each control below its words: this pane is narrow, and an agent can offer six efforts. -->
+        <SettingsRow
+          label="Model"
+          description={selected.models.length
+            ? `For new ${selectedLabel} threads. Each thread can pick its own.`
+            : selected.state === "signed_out"
+              ? `Sign in to see ${selectedLabel}'s models.`
+              : `Check again to see ${selectedLabel}'s models.`}
+        >
+          {#snippet detail()}
+            {#if selected.models?.length}
+              <select
+                class="{select} mt-2.5"
+                aria-label="Model for new {selectedLabel} threads"
+                value={newModel ?? defaultModel?.id}
+                onchange={(event) => {
+                  const model = event.currentTarget.value;
+                  const picked = selected.models?.find((each) => each.id === model);
+                  send({ type: "set_agent_defaults", provider: selected.provider, model, effort: keptEffort(picked, newEffort) });
+                }}
+              >
+                {#each selected.models as each (each.id)}
+                  <option value={each.id}>{each.name}</option>
+                {/each}
+                <!-- Still shown, and still run, after the CLI stopped listing it. -->
+                {#if newModel && !defaultModel}
+                  <option value={newModel}>{newModel}</option>
+                {/if}
+              </select>
+            {/if}
+          {/snippet}
+        </SettingsRow>
+        {#if defaultModel?.efforts.length}
+          <SettingsRow label="Effort" description="More thinking is slower and uses more of your plan.">
+            {#snippet detail()}
+              <select
+                class="{select} mt-2.5"
+                aria-label="Effort for new {selectedLabel} threads"
+                value={newEffort ?? defaultModel.defaultEffort ?? ""}
+                onchange={(event) =>
+                  send({
+                    type: "set_agent_defaults",
+                    provider: selected.provider,
+                    model: newModel ?? defaultModel.id,
+                    effort: event.currentTarget.value || undefined,
+                  })}
+              >
+                {#each effortOptions(defaultModel) as option (option.value)}
+                  <option value={option.value}>{option.label}</option>
+                {/each}
+              </select>
+            {/snippet}
+          </SettingsRow>
+        {/if}
+        {#if selected.models.length}
+          <SettingsRow
+            label="Models in the picker"
+            description="{selected.models.length - hiddenCount} shown · {hiddenCount} hidden. A thread already on a hidden model keeps it."
+          >
+            {#snippet detail()}
+              <ul class="mt-2.5">
+                {#each selected.models ?? [] as each (each.id)}
+                  {@const starts = each.id === startingModel(selected)}
+                  {@const shown = inPicker(selected, each.id)}
+                  <li class="flex items-center gap-3 py-1.5">
+                    <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-sm {shown ? '' : 'text-muted-foreground'}">
+                      {each.name}
+                      <code class="font-mono text-2xs break-all text-muted-foreground">{each.id}</code>
+                    </span>
+                    {#if starts}
+                      <span class="rounded border px-1 text-2xs leading-4 text-muted-foreground">default</span>
+                    {/if}
+                    <span title={starts ? `New ${selectedLabel} threads start with it, so it stays in the picker.` : undefined}>
+                      <Switch
+                        label="Show {each.name} in the picker"
+                        checked={shown}
+                        disabled={starts}
+                        onChange={(show) => send({ type: "set_model_hidden", provider: selected.provider, model: each.id, hidden: !show })}
+                      />
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            {/snippet}
+          </SettingsRow>
+        {/if}
+      {/if}
     </div>
   </div>
 </SettingsGroup>

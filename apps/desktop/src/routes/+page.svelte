@@ -16,7 +16,7 @@
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
   import { PROGRAM_NAME, PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
-  import type { ChatItem, ClientMessage, HistoryEntry, ProjectKind, Provider } from "#shared/protocol.ts";
+  import type { ChatItem, ClientMessage, HistoryEntry, ModelSelection, ProjectKind } from "#shared/protocol.ts";
   import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
@@ -415,8 +415,8 @@
     stickToBottom = true;
   }
 
-  function selectProvider(provider: Provider) {
-    server.send({ type: "set_provider", provider });
+  function selectProvider(selection: ModelSelection) {
+    server.send({ type: "set_provider", ...selection });
   }
 
   function useSuggestion(text: string) {
@@ -841,6 +841,8 @@
               bind:this={composer}
               bind:draft={() => draft, (value) => setDraft(value)}
               provider={app.provider}
+              model={app.model}
+              effort={app.effort}
               agents={app.agents}
               approvalMode={app.approvalMode}
               busy={app.busy}

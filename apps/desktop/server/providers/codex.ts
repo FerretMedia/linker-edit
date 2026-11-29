@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { Codex, CodexOptions, Thread, ThreadItem, ThreadOptions } from "@openai/codex-sdk";
+import type { Codex, CodexOptions, ModelReasoningEffort, Thread, ThreadItem, ThreadOptions } from "@openai/codex-sdk";
 import { PROJECT_KINDS, type WorksIn } from "../../shared/project-kind.ts";
-import type { ApprovalMode, ProjectKind } from "../../shared/protocol.ts";
+import type { ApprovalMode, ModelChoice, ProjectKind } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CODEX_DISABLED_RESOLVE_TOOLS } from "../policy.ts";
 import { LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
@@ -122,33 +122,42 @@ export function codexOptions(config: AppConfig, scope?: AgentScope): CodexOption
  * Codex never asks here; Resolve changes wait for the user in the Linker-Edit server in supervised mode.
  * Like T3 Code, full access runs without a sandbox; supervised keeps writes in the project's folder.
  */
-export function codexThreadOptions(config: AppConfig, mode: ApprovalMode = "auto"): ThreadOptions {
+export function codexThreadOptions(config: AppConfig, mode: ApprovalMode = "auto", { model, effort }: ModelChoice = {}): ThreadOptions {
   return {
     workingDirectory: config.workspaceDir,
     skipGitRepoCheck: true,
     sandboxMode: mode === "auto" ? "danger-full-access" : "workspace-write",
     approvalPolicy: "never",
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { modelReasoningEffort: effort as ModelReasoningEffort }),
   };
 }
 
 // No context meter or compaction: the SDK reports tokens summed over a turn, not the context size,
 // and runs no slash commands.
-export function createCodexSession(config: AppConfig, approvalMode: () => ApprovalMode = () => "auto", resumeId?: string, scope?: AgentScope): ProviderSession {
+export function createCodexSession(
+  config: AppConfig,
+  approvalMode: () => ApprovalMode = () => "auto",
+  resumeId?: string,
+  scope?: AgentScope,
+  choice: () => ModelChoice = () => ({}),
+): ProviderSession {
   // The SDK is loaded with the first turn, not when the server starts.
   let codex: Promise<Codex> | null = null;
-  // The sandbox is set per thread, so a thread is picked up again with the other one when the mode changes.
-  let threadMode = approvalMode();
+  // The sandbox, model and effort are set per thread, so a thread is picked up again with the others when one changes.
+  const threadOptions = () => codexThreadOptions(config, approvalMode(), choice());
+  let threadSettings = JSON.stringify(threadOptions());
   let thread: Thread | undefined;
 
   return {
     resumeId: () => thread?.id ?? resumeId ?? null,
     async send(text, sink, signal) {
       const sdk = await (codex ??= import("@openai/codex-sdk").then(({ Codex }) => new Codex(codexOptions(config, scope))));
-      const mode = approvalMode();
-      if (!thread && resumeId) thread = sdk.resumeThread(resumeId, codexThreadOptions(config, mode));
-      else if (thread?.id && mode !== threadMode) thread = sdk.resumeThread(thread.id, codexThreadOptions(config, mode));
-      threadMode = mode;
-      thread ??= sdk.startThread(codexThreadOptions(config, mode));
+      const options = threadOptions();
+      if (!thread && resumeId) thread = sdk.resumeThread(resumeId, options);
+      else if (thread?.id && JSON.stringify(options) !== threadSettings) thread = sdk.resumeThread(thread.id, options);
+      threadSettings = JSON.stringify(options);
+      thread ??= sdk.startThread(options);
       const turn = randomUUID();
       const { events } = await thread.runStreamed(text, { signal });
       for await (const event of events) {

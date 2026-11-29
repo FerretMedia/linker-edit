@@ -33,6 +33,28 @@ export function isAgentInstalling(install?: AgentInstall): boolean {
   return install?.phase === "downloading" || install?.phase === "extracting" || install?.phase === "verifying";
 }
 
+/** A model an agent's CLI offers, as its check reads it. */
+export interface AgentModel {
+  id: string;
+  name: string;
+  /** The efforts it takes, as its CLI names them: Claude's effort, Codex's reasoning effort, Antigravity's thought level. Empty when it has none. */
+  efforts: string[];
+  /** The effort it runs at when none is picked; missing when the CLI doesn't say, as Claude's doesn't. */
+  defaultEffort?: string;
+  /** The model the CLI runs when none is picked. */
+  isDefault?: boolean;
+}
+
+/** A thread's model and effort; a missing one is the agent's default. */
+export interface ModelChoice {
+  model?: string;
+  effort?: string;
+}
+
+export interface ModelSelection extends ModelChoice {
+  provider: Provider;
+}
+
 /** An agent on this computer, for Settings → Agents and the composer's picker. */
 export interface AgentStatus {
   provider: Provider;
@@ -47,10 +69,18 @@ export interface AgentStatus {
   message?: string;
   /** The command that signs its CLI in, run in a terminal. */
   signIn: string;
+  /** signIn by the full path of the CLI Linker-Edit runs, for a computer without it on PATH. */
+  signInFullPath?: string;
   /** When the last check finished, as an ISO date. */
   checkedAt: string | null;
   /** Managed on-demand installer state for non-bundled agents. Missing for bundled agents and older servers. */
   install?: AgentInstall;
+  /** The models its last good check listed; empty until one has. Missing from older servers. */
+  models?: AgentModel[];
+  /** What its new threads start with, from Settings → Agents. Missing from older servers. */
+  newThreads?: ModelChoice;
+  /** Model ids left out of the composer's menu; it still shows the new-thread model and the open thread's. Missing from older servers. */
+  hiddenModels?: string[];
 }
 
 /**
@@ -671,6 +701,9 @@ export interface AppMeta {
   threadId: string | null;
   projectId: string | null;
   provider: Provider;
+  /** The open thread's model and effort; null is the agent's default. Missing from older servers. */
+  model?: string | null;
+  effort?: string | null;
   /** The agent new threads start with. */
   defaultProvider: Provider;
   /** Each agent's status, in the order they're listed. Missing from older servers. */
@@ -750,9 +783,17 @@ export type ClientMessage =
   /** Summarizes the chat so far to free context. Claude only. */
   | { type: "compact" }
   | { type: "stop" }
-  | { type: "set_provider"; provider: Provider }
+  /**
+   * The open thread's agent, model and effort, from its next message. Without a model or effort, a switch to
+   * another agent starts with that agent's choice for new threads, and the same agent keeps what it has.
+   */
+  | ({ type: "set_provider" } & ModelSelection)
   /** The agent new threads start with, without changing the open thread's. */
   | { type: "set_default_provider"; provider: Provider }
+  /** The model and effort an agent's new threads start with. */
+  | ({ type: "set_agent_defaults" } & ModelSelection)
+  /** Shows or hides a model in the composer's menu; the model new threads start with can't be hidden. */
+  | { type: "set_model_hidden"; provider: Provider; model: string; hidden: boolean }
   /** Checks again whether each agent that's on works and is signed in. */
   | { type: "check_agents" }
   /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */

@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { findOnPath } from "../transcribe/tools.ts";
+import { quoteExecutable } from "./cli.ts";
 
 export type AntigravityBinarySource = "override" | "managed" | "path";
 
@@ -93,10 +94,6 @@ export function resolveAntigravityExecutable(
   const find = options.findOnPath ?? defaultFindOnPath;
   const onPath = find("agy") ?? find("antigravity");
   return onPath ? { path: onPath, source: "path" } : null;
-}
-
-function quoteExecutable(file: string, platform: NodeJS.Platform): string {
-  return platform === "win32" ? `"${file.replaceAll('"', '\\"')}"` : `'${file.replaceAll("'", "'\\''")}'`;
 }
 
 /** The terminal command that signs the resolved Antigravity CLI in. */

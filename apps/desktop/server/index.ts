@@ -154,19 +154,19 @@ const app = createApp({
   },
   templates: path.join(path.dirname(config.configFile), "templates"),
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
-  createSession: (provider, approvalMode, dir, resumeId, rules, scope) => {
+  createSession: (provider, approvalMode, dir, resumeId, rules, scope, choice) => {
     const projectConfig = { ...config, workspaceDir: dir };
     const replayed = replays[PROJECT_KINDS[scope.kind].worksIn];
     if (replayed) {
-      return createClaudeSession(projectConfig, approvalMode, { runQuery: replayQuery(replayed), resumeId, rules, scope });
+      return createClaudeSession(projectConfig, approvalMode, { runQuery: replayQuery(replayed), resumeId, rules, scope, choice });
     }
     switch (provider) {
       case "claude":
-        return createClaudeSession(projectConfig, approvalMode, { resumeId, rules, scope });
+        return createClaudeSession(projectConfig, approvalMode, { resumeId, rules, scope, choice });
       case "codex":
-        return createCodexSession(projectConfig, approvalMode, resumeId, scope);
+        return createCodexSession(projectConfig, approvalMode, resumeId, scope, choice);
       case "antigravity":
-        return createAntigravitySession(projectConfig, approvalMode, { resumeId, rules, scope, version: VERSION });
+        return createAntigravitySession(projectConfig, approvalMode, { resumeId, rules, scope, choice, version: VERSION });
     }
   },
   checkResolve: () => checkResolve(resolve),
