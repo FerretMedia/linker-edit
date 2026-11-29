@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
@@ -778,6 +779,17 @@
                   >
                     <MonitorUp class="size-3.5" />
                     Open in Resolve
+                  </button>
+                {/if}
+                {#if app.blocked.handoff && app.projectId}
+                  {@const action = app.blocked.handoff}
+                  <button
+                    type="button"
+                    class="flex h-7 shrink-0 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs transition-colors hover:bg-accent"
+                    onclick={() => app.projectId && server.send({ type: "resolve_handoff", projectId: app.projectId, action })}
+                  >
+                    <ArrowLeftRight class="size-3.5" />
+                    {action === "ask" ? "Ask for it" : "Take over"}
                   </button>
                 {/if}
               </div>

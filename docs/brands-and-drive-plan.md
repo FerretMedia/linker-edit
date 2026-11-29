@@ -51,6 +51,7 @@ Files each PR may touch:
 - A brand is a Linker org, and the sidebar keeps T3 Code's inbox (2026-11-26). Sub-brands and series are managed on their own page.
 - Blackmagic Cloud stays out. Its terms ban automated scripts (see `AGENTS.md`), so the Resolve project travels as a `.drp` file inside the project's Drive folder.
 - One computer edits a project at a time. Resolve has one project open per computer already. Drive adds a lock that says which computer holds the project.
+- Taking a project over replaces this computer's older copy (2026-11-29). On Resolve 21.1.2, `ImportProject(drp, name)` returns false and changes nothing when the folder already has a project of that name. Without a name it names the project after the `.drp` file. What it imports gets a new project id. `ExportProject` works on a project that isn't loaded, and `RelinkClips` with the project folder finds media in its subfolders. So E exports the older copy to `backups/`, closes it if it's open, deletes it, imports the `.drp` under the project's name, and relinks.
 
 ## Data shapes
 
@@ -237,7 +238,6 @@ The user has 5 TB already on Drive. "Add existing projects from Drive" only work
 
 - Edit history in `.git` doesn't sync in this plan. Two ways out exist. One is a `git bundle` uploaded on hand-off. The other is to keep history per computer. Decide after E runs live.
 - The scope in C depends on spike 0. When it lands on `drive`, the user picks between a verified Google app for every Linker-Edit user and each user bringing their own OAuth client.
-- `ImportProject` on a computer that already has an older copy of the same project. Resolve may refuse the name or make a second project. Prove it on Resolve 21.1.2 before E's hand-off code.
 
 ## Still unproven
 

@@ -12,6 +12,8 @@ export interface Settings {
   defaultProvider?: Provider;
   /** Quiet threads settle by themselves after this many days; null never. Missing is AUTO_SETTLE_DAYS.default. */
   autoSettleAfterDays?: number | null;
+  /** This computer in the Resolve locks of projects on Google Drive; made the first time it's needed. */
+  computerId?: string;
 }
 
 export const isAutoSettleDays = (days: unknown): days is number =>
@@ -41,6 +43,7 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     if (typeof values.resolveHere === "boolean") settings.resolveHere = values.resolveHere;
     if (PROVIDERS.has(values.defaultProvider)) settings.defaultProvider = values.defaultProvider as Provider;
     if (values.autoSettleAfterDays === null || isAutoSettleDays(values.autoSettleAfterDays)) settings.autoSettleAfterDays = values.autoSettleAfterDays;
+    if (typeof values.computerId === "string" && values.computerId) settings.computerId = values.computerId;
     return settings;
   }
   return {
