@@ -35,6 +35,9 @@ if (!process.env.TEST_WORKER_INDEX) {
   );
   fs.writeFileSync(path.join(dir, "linker-account.json"), JSON.stringify(signedInAccount()));
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ resolveHere: false }));
+  // Both agents signed in, without asking this computer's CLIs: CI has none signed in.
+  const signedIn = (version: string, plan: string) => ({ state: "ready", version, account: { email: "editor@example.com", plan } });
+  fs.writeFileSync(path.join(dir, "agents.json"), JSON.stringify({ claude: signedIn("2.1.316", "Claude Max"), codex: signedIn("0.166.0", "ChatGPT Plus") }));
   // A teammate's project folder to add through the folder picker.
   fs.mkdirSync(path.join(dir, "team", "Promo"), { recursive: true });
   fs.writeFileSync(path.join(dir, "team", "Promo", "linker-edit.json"), JSON.stringify({ version: 1, name: "Promo", resolve: null }));
@@ -87,6 +90,7 @@ export default defineConfig({
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(dir, "agents.json"),
         // A stand-in for GIMP, which logs each call here.
         LINKER_EDIT_FAKE_GIMP: path.join(dir, "fake-gimp.jsonl"),
         LINKER_EDIT_GOOGLE_CLIENT_ID: FAKE_GOOGLE_CLIENT.id,

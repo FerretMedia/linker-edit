@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import type { SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentStatus, Provider } from "../../shared/protocol.ts";
+import type { SettingsStore } from "../settings.ts";
 import { codexVersion, withClaude, withCodexAppServer } from "./cli.ts";
 
 /** What one check found. */
@@ -83,3 +84,92 @@ export const fakeProbe = (file: string) => async (provider: Provider): Promise<A
   const answers = JSON.parse(await fs.promises.readFile(file, "utf8")) as Partial<Record<Provider, AgentProbe>>;
   return answers[provider] ?? { state: "error", version: null, account: null, message: `${file} has no answer for ${provider}.` };
 };
+
+/** Every agent works, as far as tests and builds without real CLIs can tell. */
+const assumeReady = async (): Promise<AgentProbe> => ({ state: "ready", version: null, account: null });
+
+const RECHECK_MS = 10 * 60 * 1000;
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Which agents are on, kept in the settings, and what each one's last check found. Checks run when the app starts,
+ * every 10 minutes, when asked, and when an agent is turned on; each agent's on its own, so one that hangs never
+ * holds up the other.
+ */
+export function createAgents({ probe = assumeReady, settings, changed }: { probe?: (provider: Provider) => Promise<AgentProbe>; settings?: SettingsStore; changed: () => void }) {
+  const saved = settings?.load().agents ?? {};
+  const enabled = new Set(PROVIDERS.filter((provider) => saved[provider]?.enabled !== false));
+  // A hand-edited file can't leave nothing to talk to.
+  if (enabled.size === 0) for (const provider of PROVIDERS) enabled.add(provider);
+  const found = new Map<Provider, Pick<AgentStatus, "state" | "version" | "account" | "message" | "checkedAt">>();
+  const running = new Map<Provider, Promise<void>>();
+
+  function status(provider: Provider): AgentStatus {
+    const last = found.get(provider);
+    const state = enabled.has(provider) ? (last?.state ?? "checking") : "disabled";
+    return {
+      provider,
+      state,
+      version: last?.version ?? null,
+      account: state === "ready" ? (last?.account ?? null) : null,
+      ...(state === "signed_out" || state === "error" ? { message: last?.message } : {}),
+      signIn: AGENTS[provider].signIn,
+      checkedAt: last?.checkedAt ?? null,
+    };
+  }
+
+  /** One check of an agent at a time; shown says "Checking…" until it's done, as when the user asked for it. */
+  function check(provider: Provider, shown: boolean): Promise<void> {
+    const pending = running.get(provider);
+    if (pending) return pending;
+    const last = found.get(provider);
+    if (shown && last) {
+      found.set(provider, { ...last, state: "checking" });
+      changed();
+    }
+    const run = probe(provider)
+      .catch((error: unknown): AgentProbe => ({ state: "error", version: last?.version ?? null, account: null, message: errorText(error) }))
+      .then((result) => {
+        found.set(provider, { ...result, checkedAt: new Date().toISOString() });
+        running.delete(provider);
+        changed();
+      });
+    running.set(provider, run);
+    return run;
+  }
+
+  const checkAll = (shown: boolean) => Promise.all([...enabled].map((provider) => check(provider, shown)));
+  void checkAll(false);
+  // Unref'd: it never keeps a server, or a test, from exiting.
+  setInterval(() => void checkAll(false), RECHECK_MS).unref();
+
+  return {
+    statuses: () => PROVIDERS.map(status),
+    enabled: (provider: Provider) => enabled.has(provider),
+    /** The agent new threads start with when the one picked last is off. */
+    fallback: () => PROVIDERS.find((provider) => enabled.has(provider))!,
+    check: () => void checkAll(true),
+    /** Why it can't be turned on or off; null when it was. */
+    setEnabled(provider: Provider, on: boolean): string | null {
+      if (enabled.has(provider) === on) return null;
+      if (!on && enabled.size === 1) return `${AGENTS[provider].label} is the only agent that's on, so it stays on.`;
+      if (on) enabled.add(provider);
+      else enabled.delete(provider);
+      settings?.save({ agents: Object.fromEntries(PROVIDERS.map((each) => [each, { enabled: enabled.has(each) }])) });
+      changed();
+      if (on) void check(provider, true);
+      return null;
+    },
+    /** Why a turn can't go to this agent now; a signed-out one is checked again first, in case it signed in since. */
+    async refusal(provider: Provider): Promise<string | null> {
+      const { label, signIn } = AGENTS[provider];
+      if (!enabled.has(provider)) return `${label} is turned off in Settings → Agents. Turn it on there, or switch agents.`;
+      // A check under way decides.
+      await running.get(provider);
+      if (status(provider).state !== "signed_out") return null;
+      await check(provider, false);
+      return status(provider).state === "signed_out" ? `${label} isn't signed in. Run "${signIn}" in a terminal, then send again.` : null;
+    },
+  };
+}

@@ -24,6 +24,7 @@ import { createSessions } from "./connect/sessions.ts";
 import { createWebOrigins } from "./connect/webOrigins.ts";
 import { createPreviewRenderer } from "./preview/preview.ts";
 import { fileProjectStore } from "./projects/store.ts";
+import { AGENTS, fakeProbe } from "./providers/agents.ts";
 import { createClaudeSession } from "./providers/claude.ts";
 import { createCodexSession } from "./providers/codex.ts";
 import { applyTimeline, backupProject } from "./resolve/versions.ts";
@@ -62,6 +63,10 @@ const gimp = createGimp(
     : {},
 );
 void gimp.check();
+
+// LINKER_EDIT_FAKE_AGENTS, for tests and screenshots, names a JSON file of each agent's check result, read with
+// every check, in place of asking the agents' CLIs.
+const fakeAgents = process.env.LINKER_EDIT_FAKE_AGENTS;
 
 // The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
 // puts a stand-in in its place, with the project in the state file it names.
@@ -134,6 +139,7 @@ const app = createApp({
       : createClaudeSession(projectConfig, approvalMode, { runQuery: replayed ? replayQuery(replayed) : undefined, resumeId, rules, scope });
   },
   checkResolve: () => checkResolve(resolve),
+  probeAgent: fakeAgents ? fakeProbe(fakeAgents) : (provider) => AGENTS[provider].probe(VERSION),
   histories: {
     // A replayed turn never touched Resolve, so there is nothing to save.
     resolve: replay ? undefined : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),

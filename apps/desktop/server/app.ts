@@ -54,6 +54,7 @@ import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type Proj
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
+import { AGENTS, createAgents, isProvider, type AgentProbe } from "./providers/agents.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
@@ -92,6 +93,8 @@ export interface AppOptions {
     scope: AgentScope,
   ) => ProviderSession;
   checkResolve: () => Promise<ResolveCheck>;
+  /** Asks an agent's CLI whether it works and is signed in; without it, every agent is taken to work. */
+  probeAgent?: (provider: Provider) => Promise<AgentProbe>;
   /** Each project's edit history in its folder, by the program the project works in; saving is off without one. */
   histories?: Partial<Record<WorksIn, (dir: string, checkProject: ProjectCheck) => History>>;
   /** Renders timelines through Resolve for the preview panel. */
@@ -165,8 +168,6 @@ const SETUP_REFUSAL =
 const VISIT_REFUSAL = "You're visiting this project, so you can only read it. Call end_visit to go back first.";
 /** What the approval to leave the project open in Resolve is called. */
 const SWITCH_TOOL = `mcp__${LINKER_MCP_NAME}__switch_project`;
-
-const PROVIDER_NAME: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
 
 export interface Client {
   send(data: string): void;
@@ -244,8 +245,10 @@ export function createApp(options: AppOptions) {
   // Agents' Resolve tool calls still running. A stopped turn ends before a render it started has wound
   // down, and Resolve stays taken until it has.
   let toolCalls = 0;
-  // New threads start with the agent picked last.
+  // New threads start with the agent picked last, or one that's on while it's off.
   let lastProvider: Provider = options.settings?.load().defaultProvider ?? "claude";
+  const agents = createAgents({ probe: options.probeAgent, settings: options.settings, changed: () => sendMeta() });
+  const startingProvider = () => (agents.enabled(lastProvider) ? lastProvider : agents.fallback());
   const watch = createResolveWatch();
   /**
    * The running turn looks at another project, read only; back is where Resolve goes after it, and opened says the
@@ -362,14 +365,16 @@ export function createApp(options: AppOptions) {
         // The agent may have written PROJECT.md in its turn.
         publishProjectFile(projectId);
       },
-      check: (ask) => {
+      check: async (ask) => {
+        const refusal = await agents.refusal(thread.provider);
+        if (refusal) return { refusal };
         prepareFolder(project.saved);
         const { dir, template } = project.saved;
         if (template) {
           try {
             backupTemplate(dir, template);
           } catch (error) {
-            return Promise.resolve({ refusal: `Linker-Edit copies the template before each turn and couldn't, so nothing was sent: ${errorText(error)}` });
+            return { refusal: `Linker-Edit copies the template before each turn and couldn't, so nothing was sent: ${errorText(error)}` };
           }
           publishGraphic(projectId);
         }
@@ -401,12 +406,15 @@ export function createApp(options: AppOptions) {
   function newThread(projectId: string): Thread {
     // An untouched new thread is reused rather than piling up.
     const empty = projectThreads(projectId).find((thread) => thread.empty && !thread.archived && !thread.busy);
-    if (empty) return empty;
+    if (empty) {
+      empty.setProvider(startingProvider());
+      return empty;
+    }
     const now = new Date().toISOString();
     return addThread(projectId, {
       id: randomUUID(),
       title: DEFAULT_TITLE,
-      provider: lastProvider,
+      provider: startingProvider(),
       resumeId: null,
       items: [],
       context: null,
@@ -702,7 +710,7 @@ export function createApp(options: AppOptions) {
     if (owner) {
       const where = owner.projectId === projectId ? "" : ` (${projectName(projects.get(owner.projectId)!.saved)})`;
       return {
-        message: `${PROVIDER_NAME[owner.thread.provider]} is working in "${owner.thread.title}"${where}. One thread works in Resolve at a time.`,
+        message: `${AGENTS[owner.thread.provider].label} is working in "${owner.thread.title}"${where}. One thread works in Resolve at a time.`,
         canOpen: false,
       };
     }
@@ -734,6 +742,7 @@ export function createApp(options: AppOptions) {
       ownSkillsSync: collections.ownSkillsSync(),
       gimp: options.gimp?.status(),
       templates: ownTemplates(),
+      agents: agents.statuses(),
     } satisfies Partial<AppMeta>;
   }
 
@@ -744,8 +753,9 @@ export function createApp(options: AppOptions) {
       projects: shared.projects,
       threadId: entry ? threadId : null,
       projectId: entry?.projectId ?? null,
-      provider: entry?.thread.provider ?? lastProvider,
-      defaultProvider: lastProvider,
+      provider: entry?.thread.provider ?? startingProvider(),
+      defaultProvider: startingProvider(),
+      agents: shared.agents,
       approvalMode,
       autoSettleAfterDays,
       busy: entry?.thread.busy ?? false,
@@ -1849,18 +1859,26 @@ export function createApp(options: AppOptions) {
         current?.thread.stop();
         break;
       case "set_provider":
-        if (!(message.provider in PROVIDER_NAME)) break;
-        lastProvider = message.provider;
-        options.settings?.save({ defaultProvider: lastProvider });
-        current?.thread.setProvider(message.provider);
-        sendMeta();
-        break;
       case "set_default_provider":
-        if (!(message.provider in PROVIDER_NAME)) break;
+        if (!isProvider(message.provider)) break;
+        if (!agents.enabled(message.provider)) {
+          toast(client, `${AGENTS[message.provider].label} is turned off in Settings → Agents.`);
+          break;
+        }
         lastProvider = message.provider;
         options.settings?.save({ defaultProvider: lastProvider });
+        if (message.type === "set_provider") current?.thread.setProvider(message.provider);
         sendMeta();
         break;
+      case "check_agents":
+        agents.check();
+        break;
+      case "set_agent_enabled": {
+        if (!isProvider(message.provider) || typeof message.enabled !== "boolean") break;
+        const refusal = agents.setEnabled(message.provider, message.enabled);
+        if (refusal) toast(client, refusal);
+        break;
+      }
       case "set_approval_mode":
         // Anything but "ask" would let every call run.
         if (message.mode !== "ask" && message.mode !== "auto") break;

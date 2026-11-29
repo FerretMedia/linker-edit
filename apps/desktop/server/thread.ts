@@ -3,6 +3,7 @@ import type { ApprovalMode, ApprovalRequest, ChatItem, ContextUsage, Provider, T
 import { handoffSummary, withHandoff } from "./handoff.ts";
 import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
 import { threadTitle, type SavedThread } from "./projects/store.ts";
+import { AGENTS } from "./providers/agents.ts";
 import type { ItemPatch, ProviderSession, TurnSink } from "./providers/types.ts";
 
 /** What a thread needs from the app around it. */
@@ -36,8 +37,6 @@ export interface ThreadHost {
   persist(thread: SavedThread): void;
   refreshResolve(): void;
 }
-
-const PROVIDER_NAME: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
 
 export const DEFAULT_TITLE = "New thread";
 
@@ -316,7 +315,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       upsert({
         id: randomUUID(),
         kind: "notice",
-        text: `Switched to ${PROVIDER_NAME[next]}. It gets a summary of this chat with your next message.`,
+        text: `Switched to ${AGENTS[next].label}. It gets a summary of this chat with your next message.`,
         tone: "info",
       });
     }

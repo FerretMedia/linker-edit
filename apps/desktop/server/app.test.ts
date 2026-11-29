@@ -20,6 +20,7 @@ import { writeBrief } from "./projects/brief.ts";
 import { fileProjectStore, NEW_THREAD_SIDEBAR, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import type { PreviewEvent, PreviewRenderer } from "./preview/preview.ts";
+import type { AgentProbe } from "./providers/agents.ts";
 import type { ProviderSession, TurnSink } from "./providers/types.ts";
 import type { Settings } from "./settings.ts";
 import { createTranscriber } from "./transcribe/transcriber.ts";
@@ -89,7 +90,22 @@ const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
     AppOptions,
-    "checkResolve" | "preview" | "timelineStills" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "gimp" | "driveSync" | "skills" | "collections" | "templates" | "linker"
+    | "checkResolve"
+    | "probeAgent"
+    | "preview"
+    | "timelineStills"
+    | "resolveProjects"
+    | "resolveTools"
+    | "backupProject"
+    | "applyTimeline"
+    | "settings"
+    | "transcriber"
+    | "gimp"
+    | "driveSync"
+    | "skills"
+    | "collections"
+    | "templates"
+    | "linker"
   >
 > & {
   store?: S;
@@ -134,6 +150,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
       };
     },
     checkResolve: options.checkResolve ?? (async () => ({ state: "not_running" })),
+    probeAgent: options.probeAgent,
     histories: {
       resolve: options.history ? () => options.history! : undefined,
       gimp: options.graphicHistory ? createGraphicHistory : undefined,
@@ -399,6 +416,34 @@ describe("app approvals", () => {
     expect(setupWith({ settings }).client.state.defaultProvider).toBe("codex");
   });
 
+  it("keeps one agent on, and starts new threads with one that's on", async () => {
+    const saved: Settings = { defaultProvider: "codex" };
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const { client, send } = setupWith({ settings });
+    send({ type: "set_agent_enabled", provider: "codex", enabled: false });
+    const state = (provider: Provider) => client.state.agents?.find((agent) => agent.provider === provider)?.state;
+    expect(state("codex")).toBe("disabled");
+    expect(client.state.defaultProvider).toBe("claude");
+    send({ type: "new_thread", projectId: "workspace" });
+    expect(client.state.provider).toBe("claude");
+
+    // The last agent that's on stays on, and one that's off can't be picked.
+    send({ type: "set_agent_enabled", provider: "claude", enabled: false });
+    send({ type: "set_provider", provider: "codex" });
+    send({ type: "set_default_provider", provider: "codex" });
+    expect(client.toasts).toHaveLength(3);
+    expect(state("claude")).not.toBe("disabled");
+    expect(client.state.provider).toBe("claude");
+    expect(saved).toMatchObject({ defaultProvider: "codex", agents: { claude: { enabled: true }, codex: { enabled: false } } });
+
+    // Off across a restart; back on, new threads start with the agent picked last again.
+    const restarted = setupWith({ settings });
+    expect(restarted.client.state.defaultProvider).toBe("claude");
+    restarted.send({ type: "set_agent_enabled", provider: "codex", enabled: true });
+    await restarted.client.until((next) => next.agents?.find((agent) => agent.provider === "codex")?.state === "ready");
+    expect(restarted.client.state.defaultProvider).toBe("codex");
+  });
+
   it("downloads the speech engine by itself, but not on a computer said to have no Resolve", async () => {
     const saved: Settings = {};
     const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
@@ -569,6 +614,40 @@ describe("app chats", () => {
     expect(store.threads.get("workspace")!.size).toBe(0);
   });
 
+  it("refuses a turn to an agent that's off, or signed out once checked again", async () => {
+    let claude: AgentProbe = { state: "signed_out", version: "2.1.316", account: null, message: "Run `claude auth login`." };
+    const checked: Provider[] = [];
+    const probeAgent = async (provider: Provider): Promise<AgentProbe> => {
+      checked.push(provider);
+      return provider === "claude" ? claude : { state: "ready", version: "0.166.0", account: null };
+    };
+    const { client, send, turnDone, prompts } = setupWith({ probeAgent }, async () => {});
+    await client.until((state) => !!state.agents?.every((agent) => agent.state !== "checking"));
+    expect(checked.sort()).toEqual(["claude", "codex"]);
+
+    send({ type: "send", text: "cut it" });
+    await client.until(() => client.refused.length === 1);
+    // Checked once more in case it signed in since, then refused with how to sign in.
+    expect(checked.filter((provider) => provider === "claude")).toHaveLength(2);
+    expect(client.refused).toEqual(["cut it"]);
+    expect(client.toasts.at(-1)).toContain('"claude auth login"');
+
+    // Signed in since: the check before the turn finds it.
+    claude = { state: "ready", version: "2.1.316", account: { plan: "Claude Max" } };
+    send({ type: "send", text: "cut it" });
+    await turnDone();
+    expect(prompts).toEqual(["cut it"]);
+
+    // A thread whose agent was turned off keeps it, and its turns are refused until it's back on or switched.
+    send({ type: "set_provider", provider: "codex" });
+    send({ type: "set_agent_enabled", provider: "codex", enabled: false });
+    send({ type: "send", text: "shorter" });
+    await client.until(() => client.refused.length === 2);
+    expect(client.toasts.at(-1)).toContain("Settings → Agents");
+    expect(client.state.provider).toBe("codex");
+    expect(prompts).toEqual(["cut it"]);
+  });
+
   it("starts a fresh session when the provider changes, and only then", async () => {
     const { client, send, sessions } = setup();
     send({ type: "set_provider", provider: "claude" });
@@ -729,7 +808,8 @@ describe("app restarts", () => {
     await first.turnDone();
 
     const second = setupWith({ store }, async () => {});
-    expect(second.client.state).toEqual({ ...first.client.state, resolve: { state: "checking" } });
+    // Each start checks the agents again, at its own time.
+    expect(second.client.state).toEqual({ ...first.client.state, resolve: { state: "checking" }, agents: second.client.state.agents });
     expect(second.resumeIds).toEqual(["claude-1"]);
     expect(second.dirs).toEqual(["/work"]);
     second.send({ type: "send", text: "shorter" });

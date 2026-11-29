@@ -14,11 +14,12 @@ describe("settings", () => {
     expect(fileSettings(file).load()).toEqual({ approvalMode: "ask" });
   });
 
-  it("keeps whether this computer has Resolve, next to the approval mode", () => {
+  it("keeps whether this computer has Resolve and which agents are on, next to the approval mode", () => {
     const file = tempFile();
     fileSettings(file).save({ approvalMode: "ask" });
     fileSettings(file).save({ resolveHere: false });
-    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", resolveHere: false });
+    fileSettings(file).save({ agents: { claude: { enabled: true }, codex: { enabled: false } } });
+    expect(fileSettings(file).load()).toEqual({ approvalMode: "ask", resolveHere: false, agents: { claude: { enabled: true }, codex: { enabled: false } } });
   });
 
   it("ignores a broken file and values it doesn't know", () => {
@@ -27,8 +28,13 @@ describe("settings", () => {
     fs.writeFileSync(file, "{ not json");
     expect(fileSettings(file, (error) => errors.push(error)).load()).toEqual({});
     expect(errors).toHaveLength(1);
-    fs.writeFileSync(file, JSON.stringify({ approvalMode: "yes", resolveHere: "no", autoSettleAfterDays: 0.5 }));
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ approvalMode: "yes", resolveHere: "no", autoSettleAfterDays: 0.5, defaultProvider: "gemini", agents: { codex: { enabled: "no" }, gemini: { enabled: false } } }),
+    );
     expect(fileSettings(file).load()).toEqual({});
+    fs.writeFileSync(file, JSON.stringify({ agents: { codex: { enabled: false }, claude: null } }));
+    expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false } } });
     fs.writeFileSync(file, JSON.stringify({ autoSettleAfterDays: null }));
     expect(fileSettings(file).load()).toEqual({ autoSettleAfterDays: null });
   });

@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { AUTO_SETTLE_DAYS, type ApprovalMode, type Provider } from "../shared/protocol.ts";
+import { isProvider } from "./providers/agents.ts";
 
 export interface Settings {
   approvalMode?: ApprovalMode;
@@ -12,6 +13,8 @@ export interface Settings {
   defaultProvider?: Provider;
   /** Quiet threads settle by themselves after this many days; null never. Missing is AUTO_SETTLE_DAYS.default. */
   autoSettleAfterDays?: number | null;
+  /** An agent missing here is on. */
+  agents?: Partial<Record<Provider, { enabled?: boolean }>>;
 }
 
 export const isAutoSettleDays = (days: unknown): days is number =>
@@ -23,7 +26,6 @@ export interface SettingsStore {
 }
 
 const APPROVAL_MODES = new Set<unknown>(["ask", "auto"]);
-const PROVIDERS = new Set<unknown>(["claude", "codex"]);
 
 /** Reads only what it knows; a missing or broken file is no settings, never an error that stops the app. */
 export function fileSettings(file: string, onError: (error: unknown) => void = console.error): SettingsStore {
@@ -39,8 +41,14 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     const settings: Settings = {};
     if (APPROVAL_MODES.has(values.approvalMode)) settings.approvalMode = values.approvalMode as ApprovalMode;
     if (typeof values.resolveHere === "boolean") settings.resolveHere = values.resolveHere;
-    if (PROVIDERS.has(values.defaultProvider)) settings.defaultProvider = values.defaultProvider as Provider;
+    if (isProvider(values.defaultProvider)) settings.defaultProvider = values.defaultProvider;
     if (values.autoSettleAfterDays === null || isAutoSettleDays(values.autoSettleAfterDays)) settings.autoSettleAfterDays = values.autoSettleAfterDays;
+    const agents: Settings["agents"] = {};
+    for (const [provider, value] of Object.entries(values.agents && typeof values.agents === "object" ? values.agents : {})) {
+      const enabled = (value as { enabled?: unknown } | null)?.enabled;
+      if (isProvider(provider) && typeof enabled === "boolean") agents[provider] = { enabled };
+    }
+    if (Object.keys(agents).length > 0) settings.agents = agents;
     return settings;
   }
   return {
