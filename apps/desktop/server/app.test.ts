@@ -14,6 +14,7 @@ import type {
   AppState,
   ClientMessage,
   DriveSync,
+  FigmaLink,
   GraphicView,
   HistoryEntry,
   ModelChoice,
@@ -2769,6 +2770,26 @@ describe("graphic design projects", () => {
       expect(design().figma).toEqual({ file: "second", name: "Second v2", key: "K2" });
       expect(store.load().find(({ project }) => project.kind === "design")?.project.figma).toEqual({ file: "second", name: "Second v2", key: "K2" });
       await renamed.close();
+    } finally {
+      plugin.close();
+    }
+  });
+
+  it("takes only a file no other project works in, so a plugin reconnecting after a restart stays with its own project", async () => {
+    const design = (id: string, figma?: FigmaLink): SavedProject => ({ ...workspaceProject, id, dir: `/projects/${id}`, name: id, kind: "design", ...(figma ? { figma } : {}) });
+    const banner = { file: "banner-file", name: "Banner", key: "K1" };
+    const plugin = await figma();
+    // Linker-Edit starts again with Posters still waiting for its file, while the plugin runs on in Banner's.
+    const { client } = setupWith({ store: memoryProjectStore([{ project: workspaceProject }, { project: design("banner", banner) }, { project: design("posters") }]), figma: plugin.option });
+    const linked = (id: string) => client.state.projects.find((project) => project.id === id)?.figma;
+    try {
+      await plugin.connect("banner-file", "Banner", "K1");
+      await client.until((state) => state.figma?.state === "connected");
+      expect([linked("banner"), linked("posters")]).toEqual([banner, null]);
+
+      await plugin.connect("posters-file", "Posters", null);
+      await client.until(() => linked("posters")?.file === "posters-file");
+      expect(linked("banner")).toEqual(banner);
     } finally {
       plugin.close();
     }
