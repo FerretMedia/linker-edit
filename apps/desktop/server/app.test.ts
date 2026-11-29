@@ -1934,6 +1934,38 @@ describe("app projects", () => {
       google.server.close();
     }
   });
+
+  it("takes the lock of a project on Drive that Resolve here has open already, as Move to Drive leaves it", async () => {
+    const google = fakeGoogle();
+    await new Promise<void>((resolve) => google.server.listen(0, "127.0.0.1", resolve));
+    try {
+      const drive = createDriveClient({ token: async () => "fake-access-test", url: `http://127.0.0.1:${(google.server.address() as AddressInfo).port}`, sleep: async () => {} });
+      const folderId = google.drive.add({ name: "Doc", parent: "root" }).id;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-app-handoff-"));
+      const sync = () => syncProject({ drive, dir, folderId, computer: "rig" });
+      const handoff = createResolveHandoff({ drive, me: { computerId: "rig", name: "Edit rig", kind: "desktop" }, syncNow: sync, settle: async () => {} });
+      let passed = (_projectId: string, _remote: RemoteView) => {};
+      const driveSync: NonNullable<AppOptions["driveSync"]> = { start() {}, stop() {}, status: () => undefined, onStatus() {}, onChanged() {}, onPass: (listener) => void (passed = listener) };
+      const resolve = resolveWith(connected("Doc", "doc-id"));
+      const store = memoryProjectStore([{ project: linked("Doc", "doc-id", { dir, drive: { folderId, accountId: "a1" }, mirrored: true }) }]);
+      const { app } = setupWith({ store, checkResolve: resolve.checkResolve, driveSync, handoff });
+      await app.refreshResolve();
+
+      const lockFile = () => [...google.drive.files.values()].find((file) => file.name === "lock.json" && !file.trashed);
+      const taken = new Promise<void>((resolve) => handoff.onChange(() => lockFile() && resolve()));
+      passed("doc", (await sync()).remote);
+      await taken;
+      expect(parseLock(lockFile()!.content!.toString())).toMatchObject({ holder: { computerId: "rig" }, wanted: null });
+
+      // So the laptop is told who has it, and can ask for it.
+      const laptopDir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-app-laptop-"));
+      const laptopSync = () => syncProject({ drive, dir: laptopDir, folderId, computer: "laptop" });
+      const laptop = createResolveHandoff({ drive, me: { computerId: "laptop", name: "Laptop", kind: "desktop" }, syncNow: laptopSync, settle: async () => {} });
+      await expect(laptop.claim({ id: "doc", dir: laptopDir, drive: { folderId, accountId: "a1" }, name: "Doc" })).rejects.toThrow("Edit rig is editing this project");
+    } finally {
+      google.server.close();
+    }
+  });
 });
 
 describe("app sidebar (T3 Code)", () => {
