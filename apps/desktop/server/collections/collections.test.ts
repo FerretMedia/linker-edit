@@ -143,6 +143,21 @@ describe("brands, sub-brands and series", () => {
     expect(send({ type: "delete_collection", id: byName("Ferret Studios").id })).toMatch(/is a Linker org, so it stays/);
   });
 
+  it("gives a brand its org's id, so it is the same brand on every computer, and one made before that takes it", () => {
+    expect(setup().byName("Ferret Media").id).toBe("org_ferret");
+
+    // Made with an id of its own, as before brands had their org's: what is in it and its projects follow.
+    const old = { ...collection("old-id", "brand", null), name: "Ferret Media", orgId: "org_ferret", rules: "Cut tight.\n" };
+    const shorts = collection("shorts", "subbrand", "old-id");
+    const { byName, saved, store, commits } = setup([{ ...project("reel"), collection: { id: "old-id", name: "Ferret Media" } }], [], [old, shorts]);
+    expect(byName("Ferret Media")).toMatchObject({ id: "org_ferret", rules: "Cut tight.\n" });
+    expect(byName("shorts").parentId).toBe("org_ferret");
+    expect(store.collections.get("shorts")?.parentId).toBe("org_ferret");
+    expect([...store.collections.keys()]).toEqual(["org_ferret", "shorts"]);
+    expect(saved.get("reel")?.collection).toEqual({ id: "org_ferret", name: "Ferret Media" });
+    expect(commits).toEqual(['Brand "Ferret Media" has its Linker org\'s id']);
+  });
+
   it("builds all four shapes, and moves sub-brands and series only where PARENT_KINDS allows", () => {
     const { send, byName, collections } = setup();
     const brand = byName("Ferret Media").id;

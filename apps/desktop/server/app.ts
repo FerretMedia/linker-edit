@@ -284,7 +284,6 @@ export function createApp(options: AppOptions) {
       sendMeta();
     },
   });
-  collections.syncBrands();
 
   /** A folder of templates as clients see it; GIMP renders the previews it lacks behind it. */
   function templateSummaries(root: TemplateRoot): TemplateSummary[] {
@@ -418,6 +417,8 @@ export function createApp(options: AppOptions) {
   }
 
   for (const { project, threads: saved } of store.load()) addProject(project, saved);
+  // After the projects: a brand made before brands had their org's id takes it, and its projects follow.
+  collections.syncBrands();
 
   function projectThreads(projectId: string): Thread[] {
     return [...threads.values()]

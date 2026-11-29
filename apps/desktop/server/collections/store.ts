@@ -35,8 +35,11 @@ export const NEW_COLLECTION = { library: [], musicOnlyFromHere: false, autonomou
 export interface CollectionStore {
   /** Every collection that could be read, in the order they were made. */
   load(): SavedCollection[];
-  create(fields: Pick<SavedCollection, "kind" | "name" | "parentId" | "orgId" | "icon" | "rules">): SavedCollection;
+  /** A brand passes its org's id, so it has the same id on every computer; others get a new one. */
+  create(fields: Pick<SavedCollection, "kind" | "name" | "parentId" | "orgId" | "icon" | "rules"> & { id?: string }): SavedCollection;
   save(collection: SavedCollection): void;
+  /** Gives a collection another id, keeping its folder and everything in it. */
+  rekey(from: string, to: string): void;
   /** Takes it out of the list and deletes its folder, rules included. */
   remove(id: string): void;
   /** Where its rules are: its SKILL.md, or a RULES.md not taken over yet. Null when it isn't in the list. */
@@ -276,12 +279,24 @@ export function fileCollectionStore(options: { root: string; onError?: (error: u
       return registry.collections.flatMap(({ id, folder }) => read(id, folder) ?? []);
     },
     create(fields) {
-      const collection: SavedCollection = { ...structuredClone(NEW_COLLECTION), ...fields, id: randomUUID() };
+      const collection: SavedCollection = { ...structuredClone(NEW_COLLECTION), ...fields, id: fields.id ?? randomUUID() };
       const folder = uniqueFolder(fields.name);
       write(folder, collection);
       registry = { ...registry, collections: [...registry.collections, { id: collection.id, folder }] };
       save(registry);
       return collection;
+    },
+    rekey(from, to) {
+      const folder = folderOf(from);
+      const collection = folder && !unreadable.has(from) ? read(from, folder) : null;
+      if (!folder || !collection) return;
+      try {
+        write(folder, { ...collection, id: to });
+        registry = { ...registry, collections: registry.collections.map((entry) => (entry.id === from ? { id: to, folder } : entry)) };
+        save(registry);
+      } catch (error) {
+        onError(error);
+      }
     },
     save(collection) {
       const folder = folderOf(collection.id);

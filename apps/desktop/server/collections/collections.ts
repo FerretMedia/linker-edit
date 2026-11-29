@@ -404,6 +404,26 @@ export function createCollections(host: CollectionsHost) {
     return next;
   }
 
+  /** Gives a collection another id; what is in it, and its projects, follow. */
+  function rekey(from: string, to: string) {
+    store.rekey(from, to);
+    // In place, keeping the order they were made in.
+    const entries = [...collections.values()].map((collection) => (collection.id === from ? { ...collection, id: to } : collection));
+    collections.clear();
+    for (const collection of entries) {
+      if (collection.parentId !== from) {
+        collections.set(collection.id, collection);
+        continue;
+      }
+      const moved = { ...collection, parentId: to };
+      collections.set(moved.id, moved);
+      store.save(moved);
+    }
+    for (const project of host.projects()) {
+      if (project.collection?.id === from) host.setCollection(project.id, { ...project.collection, id: to }, `${label(collections.get(to)!)} has its Linker org's id`);
+    }
+  }
+
   function change(id: string, update: (collection: SavedCollection) => SavedCollection): SavedCollection | null {
     const current = collections.get(id);
     if (!current) return null;
@@ -523,14 +543,23 @@ export function createCollections(host: CollectionsHost) {
 
     place,
 
-    /** Makes a brand for each Linker org that has none yet, and follows a rename in Linker. A brand is never deleted here. */
+    /**
+     * Makes a brand for each Linker org that has none yet, and follows a rename in Linker. A brand is never deleted here.
+     * A brand's id is its org's, so it is the same brand on every computer; one made before that takes it now.
+     */
     syncBrands() {
       let changed = false;
+      for (const brand of [...collections.values()]) {
+        if (brand.kind === "brand" && brand.orgId && brand.id !== brand.orgId && !collections.has(brand.orgId)) {
+          rekey(brand.id, brand.orgId);
+          changed = true;
+        }
+      }
       for (const org of host.orgs() ?? []) {
         const name = cleanName(org.name) ?? "Linker org";
-        const brand = [...collections.values()].find((collection) => collection.kind === "brand" && collection.orgId === org.id);
+        const brand = collections.get(org.id);
         if (!brand) {
-          const made = store.create({ kind: "brand", name, parentId: null, orgId: org.id, icon: defaultIcon(name), rules: "" });
+          const made = store.create({ id: org.id, kind: "brand", name, parentId: null, orgId: org.id, icon: defaultIcon(name), rules: "" });
           collections.set(made.id, made);
         } else if (brand.name !== name) {
           const renamed = { ...brand, name };
