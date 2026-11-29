@@ -44,6 +44,7 @@
     "test:e2e": "playwright test",
     "test:live": "node scripts/live-check.ts",
     "test:gimp": "node scripts/gimp-check.ts",
+    "test:figma": "node scripts/figma-check.ts",
     "record-fixture": "node scripts/record-fixture.ts"
   },
   "dependencies": {
