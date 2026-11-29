@@ -33,6 +33,25 @@ export function clipsAhead(clips: PlayableClip[], time: number, seconds = 3): Pl
 
 export const clipKey = (clip: PlayableClip) => `${clip.track}:${clip.start}`;
 
+/**
+ * The time in `to` that shows the same moment as `time` in `from`: the same media at the same source time.
+ * Tries the clips at `time` from the top video track down, then the audio, so new B-roll or a title still
+ * finds the recording under it. When `to` uses that source moment twice, the one nearest `time` wins.
+ * Null when nothing at `time` is in `to`.
+ */
+export function matchMoment(from: PlayableTimeline, to: PlayableTimeline, time: number): number | null {
+  const slack = 1e-6;
+  for (const clip of [...clipsAt(from.video, time).reverse(), ...clipsAt(from.audio, time)]) {
+    if (!clip.media) continue;
+    const source = clip.offset + (time - clip.start) * clip.rate;
+    const times = [...to.video, ...to.audio]
+      .filter((other) => other.media === clip.media && source >= other.offset - slack && source < other.offset + (other.end - other.start) * other.rate)
+      .map((other) => other.start + (source - other.offset) / other.rate);
+    if (times.length) return times.reduce((best, next) => (Math.abs(next - time) < Math.abs(best - time) ? next : best));
+  }
+  return null;
+}
+
 /** The previous or next edit point, including the timeline's start and end. */
 export function nearestCut(timeline: PlayableTimeline, time: number, direction: 1 | -1): number {
   const cuts = [...new Set([0, timeline.duration, ...timeline.video.flatMap((clip) => [clip.start, clip.end])])].sort((a, b) => a - b);

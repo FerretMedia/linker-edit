@@ -572,6 +572,19 @@ export function createServer(
         .catch((error: unknown) => json(500, { error: error instanceof Error ? error.message : String(error) }));
       return;
     }
+    if (urlPath === "/api/still") {
+      const id = query.get("id");
+      const seconds = Number(query.get("at"));
+      if (!id || !query.has("at") || !Number.isFinite(seconds) || seconds < 0) {
+        json(400, { error: "Ask for a timeline id and a time in seconds (at)." });
+        return;
+      }
+      app
+        .timelineStill(query.get("project") || null, id, seconds)
+        .then((still) => res.writeHead(200, { "content-type": still.type, "cache-control": "no-store" }).end(still.data))
+        .catch((error: unknown) => json(500, { error: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
     // What this computer's disks and projects take, for the computer that shows every computer's.
     if (urlPath === "/api/storage") {
       app.measureStorage().then(
