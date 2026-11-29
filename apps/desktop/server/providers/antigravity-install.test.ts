@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -247,6 +247,32 @@ describe("createAntigravityInstaller", () => {
     const resolved = resolveAntigravityExecutable(toolsDir, undefined, { platform: "win32", arch: "x64", findOnPath: () => null });
     expect(resolved).toMatchObject({ source: "managed", managedVersion: "1.5.20" });
     expect(path.basename(resolved!.path)).toBe("agy.exe");
+  });
+
+  it("installs while something still holds the new copy's folder for a moment, as Windows Defender does", async () => {
+    const toolsDir = makeTempDir();
+    const exeBytes = Buffer.from("MZ-fake-windows-agy-binary", "utf8");
+    const url = manifestUrl("1.5.20", "windows-x64", "cli_windows_x64.exe");
+
+    const installer = createAntigravityInstaller({
+      toolsDir,
+      version: "0.0.0",
+      platform: "win32",
+      arch: "x64",
+      fetch: async (input) =>
+        String(input) === `${ANTIGRAVITY_CLI_MANIFEST_BASE}/windows_amd64.json`
+          ? responseOf(JSON.stringify({ version: "1.5.20", url, sha512: sha512Hex(exeBytes) }))
+          : responseOf(exeBytes, { headers: { "content-length": String(exeBytes.length) } }),
+      // A process working in the folder keeps Windows from moving it until the process ends.
+      verifyBinary: async (executablePath) => {
+        const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 1500)"], { cwd: path.dirname(executablePath), stdio: "ignore" });
+        await new Promise((resolve) => holder.once("spawn", resolve));
+      },
+    });
+
+    await installer.start();
+    expect(installer.state()).toMatchObject({ phase: "idle", installedVersion: "1.5.20" });
+    expect(resolveAntigravityExecutable(toolsDir, undefined, { platform: "win32", arch: "x64", findOnPath: () => null })).toMatchObject({ managedVersion: "1.5.20" });
   });
 
   it("rejects SHA-512 mismatches and symlink escapes without leaving active.json or staging files", async () => {
