@@ -265,6 +265,11 @@ export function createResolveHandoff(options: HandoffOptions) {
       return lock!;
     },
 
+    /** Takes a free lock for a project Resolve here has open already, as Move to Drive leaves it. */
+    async take(project: HandoffProject): Promise<void> {
+      await take(project, await drpOnDrive(project));
+    },
+
     /** Takes a stale lock: its holder hasn't been seen for a day. */
     async takeOver(project: HandoffProject): Promise<void> {
       const lock = await fresh(project);
