@@ -141,20 +141,27 @@ describe("fileProjectStore", () => {
     expect(open().load()[1]!.project).toMatchObject({ name: null, kind: "video", link: null });
   });
 
-  it("keeps a project's Drive folder in linker-edit.json and whether this computer mirrors it in local.json", () => {
-    const { open } = setup();
+  it("keeps a project's Drive folder in linker-edit.json, and whether this computer mirrors it and its Resolve copy's id in local.json", () => {
+    const { home, open } = setup();
     const store = open();
     const drive = { folderId: "f1", accountId: "a1" };
-    const project = store.create({ name: "Launch", kind: "video", link: null, local: { folder: ["Clients"] } });
+    const link = { kind: "local" as const, name: "Launch", projectId: "rig-id" };
+    const project = store.create({ name: "Launch", kind: "video", link, local: { folder: ["Clients"] } });
     store.saveProject({ ...project, drive, mirrored: true });
 
-    expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ drive });
-    expect(JSON.parse(fs.readFileSync(path.join(project.dir, ".linker-edit", "local.json"), "utf8"))).toEqual({ folder: ["Clients"], mirror: { state: "mirrored" } });
-    expect(open().load()[1]?.project).toMatchObject({ drive, mirrored: true, local: { folder: ["Clients"] } });
+    expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ drive, resolve: { ...link, projectId: null } });
+    expect(JSON.parse(fs.readFileSync(path.join(project.dir, ".linker-edit", "local.json"), "utf8"))).toEqual({ folder: ["Clients"], projectId: "rig-id", mirror: { state: "mirrored" } });
+    expect(open().load()[1]?.project).toMatchObject({ drive, mirrored: true, link, local: { folder: ["Clients"] } });
 
-    // Another computer's linker-edit.json, synced down, is what reload reads.
-    fs.writeFileSync(path.join(project.dir, "linker-edit.json"), JSON.stringify({ version: 1, name: "Launch v2", resolve: null, drive }));
-    expect(store.reload(project)).toMatchObject({ name: "Launch v2", drive, mirrored: true });
+    // Another computer's linker-edit.json, synced down, is what reload reads. Resolve gave that computer's copy its own id.
+    fs.writeFileSync(path.join(project.dir, "linker-edit.json"), JSON.stringify({ version: 1, name: "Launch v2", resolve: { ...link, projectId: "laptop-id" }, drive }));
+    expect(store.reload(project)).toMatchObject({ name: "Launch v2", drive, mirrored: true, link });
+
+    // A computer that mirrors it from Drive finds its own copy by name.
+    const copy = path.join(home, "copy");
+    fs.mkdirSync(copy);
+    fs.copyFileSync(path.join(project.dir, "linker-edit.json"), path.join(copy, "linker-edit.json"));
+    expect(store.adopt(copy, { mirrored: true }).project.link).toEqual({ ...link, projectId: null });
   });
 
   it("rebuilds a damaged project list from the project folders, keeping the damaged file", () => {
