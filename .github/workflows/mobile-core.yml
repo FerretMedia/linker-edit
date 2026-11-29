@@ -62,11 +62,13 @@ jobs:
           cache: gradle
       - run: ./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework
 
+      # SKIE ran if each slice has the API notes it writes (ApiNotesGenerationPhase). It adds a Swift module only once
+      # the API has something to bridge, such as a Flow.
       - name: Check the framework
         run: |
           xcf=packages/mobile-core/build/XCFrameworks/release/LinkerEditCore.xcframework
-          find "$xcf" -maxdepth 5 | sort
-          find packages/mobile-core/build/skie -maxdepth 6 | sort | head -100
           for slice in ios-arm64 ios-arm64-simulator; do
-            grep -n "RetryPolicy" "$xcf/$slice/LinkerEditCore.framework/Headers/LinkerEditCore.h"
+            headers="$xcf/$slice/LinkerEditCore.framework/Headers"
+            grep -n 'swift_name("RetryPolicy")' "$headers/LinkerEditCore.h"
+            test -f "$headers/LinkerEditCore.apinotes"
           done
