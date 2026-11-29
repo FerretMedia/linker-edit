@@ -2,10 +2,12 @@ import type { ResolveStatus } from "#shared/protocol.ts";
 
 export const SETTINGS_SECTIONS = [
   { id: "general", label: "General" },
+  { id: "skills", label: "Skills" },
   { id: "resolve", label: "Resolve" },
   { id: "transcription", label: "Transcription" },
   { id: "remote", label: "Remote access" },
-  { id: "account", label: "Linker account" },
+  { id: "storage", label: "Computers and storage" },
+  { id: "account", label: "Accounts" },
   { id: "about", label: "About & updates" },
 ] as const;
 

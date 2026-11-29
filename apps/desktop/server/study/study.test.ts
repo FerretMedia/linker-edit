@@ -2,10 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseSilences } from "../resolve/media.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
-import type { Transcript } from "../transcribe/whisper.ts";
+import { buildSegments, parseVadSegments, type Transcript, type WhisperJson } from "../transcribe/whisper.ts";
 import { compareCut } from "./compare.ts";
 import { parseShots, parseSound, parseVideoInfo, sheetLayout, STUDY_VERSION, type Study } from "./measure.ts";
+import { findRetakes } from "./retakes.ts";
 import { createStudy, videoFiles } from "./study.ts";
 
 /** A transcript of evenly spoken words; "|" is a two-second pause. */
@@ -114,6 +116,108 @@ describe("raw footage against the finished video", () => {
   });
 });
 
+/**
+ * A talking-head take spoken by a synthetic voice, with false starts put in on purpose, through the real whisper-cli
+ * (large-v3-turbo, voice detection on) and ffmpeg's silencedetect at -35 dB and 0.2 s, as find_retakes runs them.
+ * `truth` is where each piece of speech starts and ends in the audio, and which pieces a good cut leaves out.
+ */
+function take(name: string) {
+  const fixture = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "transcribe", "fixtures", name), "utf8")) as {
+    truth: { text: string; start: number; end: number; role?: "drop" }[];
+    log: string;
+    silences: string;
+    json: WhisperJson;
+  };
+  const cuts: number[] = [];
+  fixture.truth.forEach((piece, i) => {
+    const previous = fixture.truth[i - 1];
+    if (piece.role === "drop" && previous?.role !== "drop") cuts.push(piece.start);
+    if (piece.role !== "drop" && previous?.role === "drop") cuts.push(piece.start);
+  });
+  return { segments: buildSegments(fixture.json, parseVadSegments(fixture.log)), silences: parseSilences(fixture.silences, 0).silences, cuts };
+}
+
+// A cut sits 0.12 seconds before the word after it, as cutting-speech asks, and lands on the right frame at 30 fps.
+const LEAD = 0.12;
+const onFrames = (seconds: number[]) => seconds.map((value) => Math.round(value * 30));
+
+describe("finding retakes", () => {
+  it.each([
+    [
+      "retakes-en.json",
+      [
+        ["repeat", "Today I want to show you,"],
+        ["cue", "The battery lasts for about, sorry, let me say that again."],
+        ["cut-off", "And the screen is,"],
+        ["repeat", "The lens is sharp,"],
+      ],
+      "sorry, let me say that again.",
+    ],
+    [
+      "retakes-nl.json",
+      [
+        ["repeat", "Vandaag laat ik je,"],
+        ["cue", "De batterij gaat ongeveer, nog een keer,"],
+        ["cut-off", "En het scherm is,"],
+        ["repeat", "De lens is scherp,"],
+      ],
+      "nog een keer,",
+    ],
+  ])("drops each false start in %s, cut in the pauses to the frame", (name, expected, cue) => {
+    const { segments, silences, cuts } = take(name);
+    const retakes = findRetakes(segments, silences);
+
+    expect(retakes.map((retake) => [retake.reason, retake.dropped])).toEqual(expected);
+    expect(retakes[1]).toMatchObject({ cue });
+    expect(onFrames(retakes.flatMap((retake) => [retake.drop.start, retake.drop.end]))).toEqual(onFrames(cuts.map((cut) => cut - LEAD)));
+  });
+
+  it("finds the same retakes without the pauses, cut on the word times", () => {
+    const { segments, silences } = take("retakes-en.json");
+    const withPauses = findRetakes(segments, silences);
+    const without = findRetakes(segments);
+
+    expect(without.map((retake) => retake.dropped)).toEqual(withPauses.map((retake) => retake.dropped));
+    // Whisper times "today" at 5.14, in the pause; it is said at 5.56.
+    expect(without[0]!.drop.end).toBe(5.14);
+  });
+
+  it("leaves a phrase Whisper writes again with no time to say it in", () => {
+    const { segments } = transcript("take.mov", "She went home. I shall drive out at five.");
+    const looped = segments[0]!.words.slice(3).map((word) => ({ ...word, start: 4, end: 4 }));
+    expect(findRetakes([{ ...segments[0]!, words: [...segments[0]!.words, ...looped] }])).toEqual([]);
+  });
+
+  it("cuts before the kept take's first word, also when a longer pause follows that word", () => {
+    const { segments } = transcript("take.mov", "Today, I want to show you, | today, | I want to show you three things.");
+    const [retake] = findRetakes(segments, [
+      [2.95, 4.95],
+      [5.45, 7.5],
+    ]);
+    expect(retake).toMatchObject({ drop: { end: 4.83 }, kept: "today, I want to show you three things." });
+  });
+
+  it("leaves words said twice on purpose, and drops the takes a speaker abandons", () => {
+    const dropped = (text: string) => findRetakes(transcript("take.mov", text).segments).map((retake) => retake.dropped);
+
+    expect(dropped("You can use it for photos, you can use it for video.")).toEqual([]);
+    expect(dropped("We have a red one, we have a blue one, and we have a green one.")).toEqual([]);
+    expect(dropped("If you like it, like and subscribe.")).toEqual([]);
+    expect(dropped("It is very, very bright. No, no, no.")).toEqual([]);
+    expect(dropped("Now the camera. The camera has a big sensor.")).toEqual([]);
+    expect(dropped("Now the camera. So the camera has a big sensor.")).toEqual([]);
+    expect(dropped("What do you make of that? asked Holmes. The name of the maker, no doubt.")).toEqual([]);
+    expect(dropped("Before I knew where I was, I found myself at the altar.")).toEqual([]);
+    expect(dropped("And she will do it. I know that she will do it. I know her.")).toEqual([]);
+    expect(dropped("Ik wil het nog een keer proberen.")).toEqual([]);
+
+    expect(dropped("The battery lasts four hours. The battery lasts four hours on one charge.")).toEqual(["The battery lasts four hours."]);
+    expect(dropped("I think that, I think that's right.")).toEqual(["I think that,"]);
+    expect(dropped("The lens is, the lens is, the lens is sharp.")).toEqual(["The lens is, the lens is,"]);
+    expect(dropped("So the thing is, let me start again. Today we test the lens.")).toEqual(["So the thing is, let me start again."]);
+  });
+});
+
 describe("the study tools", () => {
   function setup() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-study-"));
@@ -128,7 +232,12 @@ describe("the study tools", () => {
         files.map((file) =>
           file.endsWith("b.mp4")
             ? { file, error: "No audio." }
-            : { file, transcript: transcript(file, "so today we are testing three lenses"), textFile: `${file}.txt`, jsonFile: `${file}.json` },
+            : {
+                file,
+                transcript: transcript(file, file.endsWith("retake.mov") ? "so today we are | so today we are testing three lenses" : "so today we are testing three lenses"),
+                textFile: `${file}.txt`,
+                jsonFile: `${file}.json`,
+              },
         ),
       measure: async (_ffmpeg, file, sheetFile): Promise<Study> => {
         measured.push(path.basename(file));
@@ -205,5 +314,20 @@ describe("the study tools", () => {
     expect(compared.kept_share).toBe(1);
     await expect(study.run("compare_cut", { final: path.join(videos, "b.mp4"), raw: [path.join(videos, "inside")] })).rejects.toThrow(/Couldn't transcribe/);
     await expect(study.run("compare_cut", { final: path.join(videos, "a.MOV"), raw: [] })).rejects.toThrow(/raw footage/);
+  });
+
+  it("finds the retakes in each file it transcribes, and says which it couldn't", async () => {
+    const { videos, study } = setup();
+    const result = JSON.parse((await study.run("find_retakes", { files: [path.join(videos, "retake.mov"), path.join(videos, "b.mp4")] })).text) as { files: unknown[] };
+    // These files hold no sound, so the cuts fall on the word times.
+    expect(result.files).toEqual([
+      {
+        file: path.join(videos, "retake.mov"),
+        cuts: "on word times",
+        retakes: [{ reason: "repeat", drop: { start: 0, end: 4 }, keep: { start: 4, end: 7.4 }, dropped: "so today we are", kept: "so today we are testing three lenses" }],
+      },
+      { file: path.join(videos, "b.mp4"), error: "No audio." },
+    ]);
+    await expect(study.run("find_retakes", { files: [] })).rejects.toThrow(/file path/);
   });
 });

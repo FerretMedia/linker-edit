@@ -11,6 +11,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 ## What works today
 
 - **Chat with Claude or Codex** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
+- **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. Brand setup threads keep their tool rows.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
 - **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
@@ -79,7 +80,7 @@ Linker-Edit opens in its own window. Closing the window stops it; `npx linker-ed
 
 ## Configuration
 
-**Settings** (the gear at the bottom of the sidebar, or Ctrl+, / ⌘,) has what you change day to day: approvals, the agent new threads start with, the theme, how the sidebar groups and settles threads, Resolve on this computer, the speech engine, remote access, your Linker account and updates. It also shows where Linker-Edit keeps its files. Each computer has its own settings: with more than one, choose the computer at the top of the settings list. It starts on the computer of the thread you have open.
+**Settings** (the gear at the bottom of the sidebar, or Ctrl+, / ⌘,) has what you change day to day: approvals, the agent new threads start with, the theme, how the sidebar groups and settles threads, Resolve on this computer, the speech engine, remote access, your Linker and Google Drive accounts, and updates. It also shows where Linker-Edit keeps its files. **Computers and storage** lists every one of your computers with a bar per disk and the space each project takes there, largest first. A computer that's offline shows what it measured last, greyed, with when. Each computer has its own settings: with more than one, choose the computer at the top of the settings list. It starts on the computer of the thread you have open.
 
 The defaults work for a standard install. To change where things go, create `~/LinkerEdit/linker-edit.config.json` (see `linker-edit.config.example.json`):
 
@@ -139,9 +140,9 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `set_current_timeline`, which only changes which timeline Resolve shows;
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);
-  - `study_media` and `compare_cut`, which only measure and transcribe video files.
+  - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude and Codex alike.
-  - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`.
+  - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
   - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and with a style renders them into `captions/` in the project's folder first.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
@@ -307,7 +308,11 @@ A skill says how one kind of work is done, such as color grading. The agent sees
 - `sound`: choosing music, levels, loudness.
 - `titles-and-captions`: what to put on screen, and where.
 
-A brand, sub-brand or series can have skills of its own: pick it on the Brands page, and use **Add skill**. You can also add your own for every project, as a file. Each is a folder with a `SKILL.md` in the Agent Skills format, plus other `.md` files it names:
+Bring your own skills by dropping them on the **Skills** card, or with **Import**: your own, for every project, in **Settings → Skills**; a brand's, sub-brand's or series' on the Brands page. Drop one `SKILL.md`, a skill's folder, a folder of many skills, or a `.zip` or `.skill` export, such as Claude's. Every `SKILL.md` makes its folder a skill, with its `references/`, `scripts/` and other text files; a loose `.md` file becomes a skill by itself. A skill of the same name is replaced whole. Hidden files, binaries and files over 256 KB are left out, and the app says which and why. One drop can be up to 8 MB.
+
+**Import → From Git…** takes skills from a Git repo: paste a link to it, or to a folder or `SKILL.md` in it, such as `https://github.com/anthropics/skills`. Only folders with a `SKILL.md` come in; the repo's docs and code are left out without a word. A public GitHub repo downloads without Git. Any other host, or a private repo, needs Git installed on the computer Linker-Edit runs on, signed in to that host: Linker-Edit never asks for a password. Each skill keeps the link to where it came from and the commit, in its `SKILL.md` front matter under `metadata`, and shows the repo next to its name. **Update from Git** asks each repo once and replaces the skills whose files changed there; one that is gone from the repo stays until you remove it. Skills only update when you click it, so a skill never changes under you.
+
+Each skill is a folder with a `SKILL.md` in the Agent Skills format, so you can also put one in place by hand:
 
 ```
 ~/LinkerEdit/skills/color-grading/SKILL.md                     for all your projects, with or without a brand
@@ -315,7 +320,14 @@ A brand, sub-brand or series can have skills of its own: pick it on the Brands p
 ~/LinkerEdit/collections/reels/skills/color-grading/           for a series
 ```
 
-Skills of the same name add up. The agent reads all of them, and the most specific one wins where they disagree, so a series' skill only says what is different. The `description` in its front matter tells the agent what work it is for.
+Skills of the same name add up. The agent reads all of them, and the most specific one wins where they disagree, so a series' skill only says what is different. The `description` in its front matter tells the agent what work it is for; an imported skill without one gets its first paragraph, and one that only adds to a skill of its name needs none.
+
+Signed in with Linker, your own skills are on every computer you use, and a brand's are with everyone in its Linker org. Linker-Edit checks with Linker when it starts, when you sign in, right after an import or a removal, and every minute. A sub-brand's and a series' skills stay on the computer they're on, like the sub-brand or series itself. Each Skills card says where its list stands: **Synced with Linker**, **On this computer only**, or what's wrong.
+
+- **Only admins and editors** of a brand's org can add or remove its skills; anyone in it gets them.
+- **A skill Linker can't keep**, such as one over 64 files or 512 KB, or with a file name other than letters, digits, dots, dashes and underscores, stays on this computer, and the card says which and why.
+- **Changed on two computers before they synced**, Linker's copy wins. The other is kept in `~/LinkerEdit/skills-bin/<date>/`.
+- **Offline**, imports and removals happen on this computer, and Linker catches up when it's back.
 
 ## Library
 
@@ -387,6 +399,16 @@ Optional. Press **Sign in with Linker** at the bottom of the sidebar and sign in
 
 - **Sign in on the edit machine itself.** Linker sends your browser back to Linker-Edit on `127.0.0.1`, so it works on the computer Linker-Edit runs on, on the default port 4317.
 - **Linker-Edit asks for your name and email,** and to stay signed in. It keeps the sign-in in `~/LinkerEdit/linker-account.json`, readable only by you. **Sign out** in the account's menu removes it and tells Linker to forget it.
+
+## Google Drive
+
+Linker-Edit is getting a Google Drive sync of its own, so each of your computers keeps only the projects it works on (see [docs/brands-and-drive-plan.md](docs/brands-and-drive-plan.md)). Signing in comes first: **Settings > Accounts > Google Drive > Sign in**. A build without Linker-Edit's Google sign-in says it isn't set up yet.
+
+- **Linker-Edit sees only its own files on your Drive:** the ones it makes and the ones you pick. That's the one permission it asks for; your name and email come from Drive.
+- **Sign in on the edit machine itself.** Google sends your browser back to Linker-Edit on `127.0.0.1`.
+- **It keeps the sign-in in `~/LinkerEdit/google-account.json`,** readable only by you. **Sign out** removes it and tells Google to forget it.
+- **A project on Drive that this computer mirrors syncs both ways, every 30 seconds.** Its row in the sidebar and in the Projects menu shows a cloud: a tick when it's up to date, how far along it is while syncing, and an amber cloud when it can't sync. Hover the row to see why. Putting a project on Drive and mirroring one from Drive come next.
+- **Each computer keeps its own** edit history (`.git`), threads and `.linker-edit/local.json`. A file changed on two computers before they synced keeps both versions: the computer that syncs second renames its own to `<name> (from <computer>)`. A file you delete goes to Drive's bin and off your other computers; restore it in Drive to get it back.
 
 ## Testing
 
