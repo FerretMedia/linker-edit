@@ -9,7 +9,7 @@
   import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
   import { useHost } from "#lib/hostContext.ts";
-  import { gimpStatusLine, resolveStatusLine } from "#lib/settings.ts";
+  import { figmaStatusLine, gimpStatusLine, resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
   import AppUpdateCard from "../AppUpdateCard.svelte";
   import LinkerAccountRow from "../LinkerAccount.svelte";
 
@@ -32,7 +32,8 @@
     asked: boolean;
     /** To the open machine. */
     send: (message: ClientMessage) => void;
-    onSettings: () => void;
+    /** Opens Settings, at a section when given. */
+    onSettings: (section?: SettingsSection) => void;
     onBrands: () => void;
     /** Opens the usage page, as T3 Code's sidebar does. */
     onUsage: () => void;
@@ -45,7 +46,9 @@
   const remotePage = $derived(!host().local);
   const status = $derived(app ? resolveStatusLine(app.resolve) : null);
   const openProject = $derived(app?.projects.find((project) => project.id === app.projectId));
-  const gimpLine = $derived(app?.gimp && openProject && PROJECT_KINDS[openProject.kind].worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
+  const worksIn = $derived(openProject ? PROJECT_KINDS[openProject.kind].worksIn : null);
+  const gimpLine = $derived(app?.gimp && worksIn === "gimp" ? gimpStatusLine(app.gimp) : null);
+  const figmaLine = $derived(app?.figma && openProject && worksIn === "figma" ? figmaStatusLine(app.figma, openProject.figma ?? null) : null);
   // A computer that only drives an edit rig: nothing to set up here, so nothing to show.
   const controlOnly = $derived(!app || (!app.resolveHere && app.resolve.state === "setup_needed"));
 
@@ -132,7 +135,7 @@
       class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground/80 outline-hidden ring-ring hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset [&>svg]:size-4 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground"
       aria-label="Settings"
       title="Settings (Ctrl+,)"
-      onclick={onSettings}
+      onclick={() => onSettings()}
     >
       <Settings />
     </button>
@@ -165,12 +168,12 @@
         <LogOut />
       </button>
     {/if}
-    {#snippet pill(line: { tone: string; title: string; detail: string }, program: string, refresh: () => void)}
+    {#snippet pill(line: { tone: string; title: string; detail: string }, program: string, refresh: () => void, action = "Click to refresh", Icon = RefreshCw)}
       <button
         type="button"
         class="group flex min-h-8 w-full cursor-pointer items-start gap-2 rounded-(--control-radius) px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
         onclick={refresh}
-        title={[machine && `${program} on ${machine}`, line.title, line.detail, "Click to refresh"].filter(Boolean).join("\n")}
+        title={[machine && `${program} on ${machine}`, line.title, line.detail, action].filter(Boolean).join("\n")}
       >
         <span class="mt-1.5 size-2 shrink-0 rounded-full {line.tone}"></span>
         <span class="min-w-0 flex-1">
@@ -182,7 +185,7 @@
             <span class="mt-0.5 block text-2xs text-muted-foreground">{line.detail}</span>
           {/if}
         </span>
-        <RefreshCw class="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+        <Icon class="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
       </button>
     {/snippet}
     {#if app?.gimp && gimpLine}
@@ -191,6 +194,10 @@
         {#if app.gimp.state === "not_installed"}
           <a class="mb-1 ml-6 block text-2xs text-primary hover:underline" href={app.gimp.download} target="_blank" rel="noreferrer">Get GIMP at gimp.org</a>
         {/if}
+      </div>
+    {:else if figmaLine}
+      <div class="min-w-0 flex-1">
+        {@render pill(figmaLine, "Figma", () => onSettings("figma"), "Click for the plugin's setup", Settings)}
       </div>
     {:else if app && status && !controlOnly}
       <div class="min-w-0 flex-1">

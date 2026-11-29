@@ -118,13 +118,16 @@
     onClose();
   }
 
-  // A video in Resolve, or a graphic in GIMP. An older server makes no graphics.
+  // A video in Resolve, a graphic in GIMP, or a graphic design in Figma. An older server makes no graphics or designs.
   const KINDS = [
-    { value: "video", label: "Video in Resolve" },
-    { value: "graphic", label: "Graphic in GIMP" },
+    { value: "video", label: "Video", title: "Edited in Resolve" },
+    { value: "graphic", label: "Graphic", title: "Made in GIMP" },
+    { value: "design", label: "Graphic design", title: "Made in Figma" },
   ] as const;
   let kind = $state<(typeof KINDS)[number]["value"]>("video");
   const makesGraphics = $derived(server?.state?.gimp !== undefined);
+  const figma = $derived(server?.state?.figma);
+  const kinds = $derived(KINDS.filter((option) => option.value === "video" || (option.value === "graphic" ? makesGraphics : figma !== undefined)));
   const gimp = $derived(server?.state?.gimp ?? { state: "checking" as const });
   let graphicName = $state("");
   let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
@@ -156,6 +159,16 @@
     const picked = graphicFile.split(/[\\/]/).at(-1)?.replace(/\.xcf$/i, "");
     if (picked && untrack(() => !graphicName.trim())) graphicName = picked;
   });
+
+  let designName = $state("");
+  /** The Figma file picked, by id; "" for the next one the plugin runs in, and null for the first one running now. */
+  let designFile = $state<string | null>(null);
+  const figmaFiles = $derived(figma?.state === "connected" ? figma.files : []);
+  const pickedFile = $derived(designFile ?? figmaFiles[0]?.file ?? "");
+  function addDesign() {
+    const name = designName.trim();
+    if (name) add({ kind: "design", name, file: pickedFile || null });
+  }
 
   function addGraphic() {
     if (!canAddGraphic) return;
@@ -235,10 +248,53 @@
         {/if}
       </div>
     {/if}
-    {#if makesGraphics}
-      <Segmented label="Kind of project" options={KINDS} value={kind} onChange={(value) => (kind = value)} />
+    {#if kinds.length > 1}
+      <Segmented label="Kind of project" options={kinds} value={kind} onChange={(value) => (kind = value)} />
     {/if}
-    {#if kind === "graphic" && makesGraphics}
+    {#if kind === "design" && figma}
+      <form
+        class="flex flex-col gap-3"
+        onsubmit={(event) => {
+          event.preventDefault();
+          addDesign();
+        }}
+      >
+        <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+          Name
+          <input class={field} maxlength="120" placeholder="Channel art" bind:value={designName} />
+        </label>
+        {#if figmaFiles.length}
+          <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+            Figma file
+            <select class={field} value={pickedFile} onchange={(event) => (designFile = event.currentTarget.value)}>
+              {#each figmaFiles as file (file.file)}
+                <option value={file.file}>{file.name}</option>
+              {/each}
+              <option value="">The next file I run the plugin in</option>
+            </select>
+          </label>
+        {/if}
+        <div class="flex items-center gap-3">
+          <p class="flex-1 text-xs text-muted-foreground">
+            {#if pickedFile}
+              The agent works in {figmaFiles.find((file) => file.file === pickedFile)?.name}, through Linker-Edit's plugin in Figma on {machine.name}.
+            {:else if figma.state === "no_plugin"}
+              Linker-Edit's plugin isn't running in Figma on {machine.name}. The project takes the first file you run it in: Settings › Figma
+              shows how to set it up.
+            {:else}
+              The project takes the next file you run Linker-Edit's plugin in.
+            {/if}
+          </p>
+          <button
+            type="submit"
+            class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+            disabled={!designName.trim()}
+          >
+            Add
+          </button>
+        </div>
+      </form>
+    {:else if kind === "graphic" && makesGraphics}
       <form
         class="flex flex-col gap-3"
         onsubmit={(event) => {
