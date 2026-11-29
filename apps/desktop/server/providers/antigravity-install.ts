@@ -202,17 +202,35 @@ function locateExtractedBinary(extractedDir: string): string {
   return candidates[0]!.rel;
 }
 
-function publishVersionDirectory(extractedDir: string, versionsDir: string, version: string, stagingDir: string): string {
+/** How long a move waits for Windows to let go of a folder, as while Defender scans the new agy.exe. */
+const RENAME_WAIT_MS = 30_000;
+
+async function renameWhenFree(from: string, to: string): Promise<void> {
+  const until = Date.now() + RENAME_WAIT_MS;
+  for (let delay = 50; ; delay = Math.min(delay * 2, 1000)) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const held = process.platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
+      if (!held || Date.now() + delay > until) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
+async function publishVersionDirectory(extractedDir: string, versionsDir: string, version: string, stagingDir: string): Promise<string> {
   fs.mkdirSync(versionsDir, { recursive: true });
   const targetDir = path.join(versionsDir, version);
   const backupDir = path.join(stagingDir, "previous");
   let swapped = false;
   try {
     if (fs.existsSync(targetDir)) {
-      fs.renameSync(targetDir, backupDir);
+      await renameWhenFree(targetDir, backupDir);
       swapped = true;
     }
-    fs.renameSync(extractedDir, targetDir);
+    await renameWhenFree(extractedDir, targetDir);
     return targetDir;
   } catch (error) {
     if (swapped && !fs.existsSync(targetDir) && fs.existsSync(backupDir)) {
@@ -495,7 +513,7 @@ export function createAntigravityInstaller(options: AntigravityInstallerOptions)
         await verifyBinary(stagedExecutable, asset.version, signal);
         if (signal.aborted) throw signal.reason ?? new Error("Aborted");
 
-        publishVersionDirectory(extractedDir, versionsDir, asset.version, stagingDir);
+        await publishVersionDirectory(extractedDir, versionsDir, asset.version, stagingDir);
         writeActiveRecord(root, asset.version, relativeExecutable);
         pruneOldVersions(versionsDir, asset.version);
 
