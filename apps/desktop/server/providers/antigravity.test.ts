@@ -392,30 +392,48 @@ describe("createAntigravitySession", () => {
     spawns[0]!.exit(0);
   });
 
-  it("resumes an existing sessionId after restart or process exit", async () => {
+  it("resumes an existing sessionId after restart or process exit, on the chosen model and thought level", async () => {
     const { spawnAcp, spawns } = makeFakeAcpSpawner((handle, msg) => {
       if (msg.method === "initialize") return handle.send({ id: msg.id, result: initResult });
       if (msg.method === "authenticate") return handle.send({ id: msg.id, result: {} });
-      if (msg.method === "session/resume") return handle.send({ id: msg.id, result: {} });
+      // A cold resume comes back on the account's default model.
+      if (msg.method === "session/resume") return handle.send({ id: msg.id, result: { configOptions: agyConfig("gemini-4-neon") } });
+      if (msg.method === "session/set_config_option") {
+        const { configId, value } = msg.params as { configId: string; value: string };
+        return handle.send({ id: msg.id, result: { configOptions: configId === "model" ? agyConfig(value) : agyConfig("claude-opus-5-5") } });
+      }
       if (msg.method === "session/prompt") return handle.send({ id: msg.id, result: { stopReason: "end_turn" } });
     });
+    const settings = (spawn: FakeAcpHandle) =>
+      spawn.received.filter((m) => m.method === "session/set_config_option").map((m) => m.params as { configId: string; value: string });
 
+    let choice: { model?: string; effort?: string } = { model: "claude-opus-5-5", effort: "low" };
     const session = createAntigravitySession(testConfig, () => "auto", {
       resumeId: "saved-session-42",
       findOnPath: (name) => (name === "agy" ? "/usr/bin/agy" : null),
       spawnAcp,
+      choice: () => choice,
     });
     expect(session.resumeId()).toBe("saved-session-42");
 
     await session.send("Continue", collectingSink().sink, new AbortController().signal);
     expect(spawns).toHaveLength(1);
     expect(spawns[0]!.received.find((m) => m.method === "session/resume")?.params).toMatchObject({ sessionId: "saved-session-42" });
+    expect(settings(spawns[0]!)).toEqual([
+      { sessionId: "saved-session-42", configId: "model", value: "claude-opus-5-5" },
+      { sessionId: "saved-session-42", configId: "thought_level", value: "low" },
+    ]);
+    // Set once: the next turn on the same choice changes nothing.
+    await session.send("More", collectingSink().sink, new AbortController().signal);
+    expect(settings(spawns[0]!)).toHaveLength(2);
+    choice = { model: "gemini-3.8-flash" };
 
     // If the child exits between turns, the next turn respawns and resumes the saved session id.
     spawns[0]!.exit(0);
     await session.send("Again", collectingSink().sink, new AbortController().signal);
     expect(spawns).toHaveLength(2);
     expect(spawns[1]!.received.find((m) => m.method === "session/resume")?.params).toMatchObject({ sessionId: "saved-session-42" });
+    expect(settings(spawns[1]!)).toEqual([{ sessionId: "saved-session-42", configId: "model", value: "gemini-3.8-flash" }]);
     spawns[1]!.exit(0);
   });
 

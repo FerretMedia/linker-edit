@@ -3,10 +3,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseProjectIcon } from "../../shared/project-icon.ts";
 import { parseProjectKind } from "../../shared/project-kind.ts";
-import type { ChatItem, ContextUsage, LocalLink, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
+import type { ChatItem, ContextUsage, LocalLink, ModelChoice, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
 
 /** A thread as kept on disk, so a restart continues it. The sidebar fields are null in files from before them. */
-export interface SavedThread extends Omit<ThreadSidebarState, "createdAt"> {
+export interface SavedThread extends Omit<ThreadSidebarState, "createdAt">, ModelChoice {
   id: string;
   title: string;
   provider: Provider;
@@ -72,6 +72,8 @@ function withSidebarFields(thread: SavedThread): SavedThread {
     const value = loaded[key];
     loaded[key] = typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
   }
+  // Missing is the agent's default, as in threads saved before they had a model.
+  for (const key of ["model", "effort"] as const) if (typeof loaded[key] !== "string" || !loaded[key].trim()) delete loaded[key];
   return loaded;
 }
 

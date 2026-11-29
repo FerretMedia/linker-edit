@@ -522,6 +522,8 @@ function selectPermissionOption(options: unknown, kinds: readonly string[]): { o
 
 export interface AntigravitySessionOptions extends ResolveAntigravityOptions {
   resumeId?: string;
+  /** The model and effort, read before each turn; the session's own without it. */
+  choice?: () => ModelChoice;
   rules?: () => string;
   scope?: AgentScope;
   spawnAcp?: SpawnAcp;
@@ -570,6 +572,9 @@ export function createAntigravitySession(
   let supportsSystemPromptAppend = false;
   let supportsResume = false;
   let activeTurn: ActiveTurn | null = null;
+  // The open session's configOptions, and what this session set in it.
+  let configOptions: unknown;
+  let applied: ModelChoice = {};
 
   function handleSessionUpdate(params: unknown) {
     const turn = activeTurn;
@@ -730,12 +735,14 @@ export function createAntigravitySession(
       signal.addEventListener("abort", abortOpen, { once: true });
       try {
         if (sessionId && supportsResume) {
-          await opening.request("session/resume", {
-            sessionId,
-            cwd: config.workspaceDir,
-            mcpServers,
-            ...(meta ? { _meta: meta } : {}),
-          });
+          configOptions = configOptionsOf(
+            await opening.request("session/resume", {
+              sessionId,
+              cwd: config.workspaceDir,
+              mcpServers,
+              ...(meta ? { _meta: meta } : {}),
+            }),
+          );
           activeSessionId = sessionId;
         } else {
           const created = (await opening.request("session/new", {
@@ -746,15 +753,38 @@ export function createAntigravitySession(
           if (typeof created?.sessionId !== "string" || !created.sessionId) {
             throw new Error("Antigravity started a session without a sessionId.");
           }
+          configOptions = configOptionsOf(created);
           sessionId = created.sessionId;
           activeSessionId = sessionId;
         }
+        applied = {};
       } finally {
         signal.removeEventListener("abort", abortOpen);
       }
     }
 
     return { acp: client, id: activeSessionId };
+  }
+
+  /**
+   * Puts the session on the chosen model and effort before a turn. A resumed session comes back on its default, so
+   * it is set again then; a model Antigravity no longer lists is still asked for, and its refusal shows.
+   */
+  async function applyChoice(acp: AcpClient, id: string) {
+    const { model, effort } = options.choice?.() ?? {};
+    const set = async (configId: string, value: string) => {
+      const answer = await acp.request("session/set_config_option", { sessionId: id, configId, value });
+      configOptions = configOptionsOf(answer) ?? configOptions;
+    };
+    if (model !== undefined && model !== (applied.model ?? modelSelect(configOptions)?.currentValue)) {
+      await set(modelSelect(configOptions)?.id ?? "model", model);
+      applied = { model };
+    }
+    const thought = thoughtSelect(configOptions);
+    if (effort !== undefined && thought && effort !== (applied.effort ?? thought.currentValue)) {
+      await set(thought.id, effort);
+      applied = { ...applied, effort };
+    }
   }
 
   return {
@@ -765,6 +795,7 @@ export function createAntigravitySession(
       let id: string;
       try {
         ({ acp, id } = await ensureSession(signal));
+        await applyChoice(acp, id);
       } catch (error) {
         if (signal.aborted) return;
         throw error;
