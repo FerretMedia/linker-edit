@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { afterAll, describe, expect, it } from "vitest";
 import { createCollections } from "../collections/collections.ts";
 import { fileCollectionStore } from "../collections/store.ts";
-import { addTemplate, findTemplate, listTemplates, removeTemplate, templateCache, type TemplateRoot } from "./templates.ts";
+import { addTemplate, findTemplate, listTemplates, removeTemplate, templateCache, thumbnailTemplate, type TemplateRoot } from "./templates.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -92,6 +92,28 @@ describe("a project's templates", () => {
     fs.writeFileSync(path.join(root.dir, ".hidden.xcf"), "");
     fs.mkdirSync(path.join(root.dir, "old.xcf"));
     expect(listTemplates([root]).map((template) => template.name)).toEqual(["Thumbnail"]);
+  });
+
+  it("give a video's thumbnail the one with thumbnail in its name from the most specific folder, or none", () => {
+    const { collections, id, put } = library();
+    const [brand, shorts, weekly] = [id("Ferret Media"), id("Shorts"), id("Weekly")];
+    const picked = (collectionId: string | null) => {
+      const template = thumbnailTemplate(collections.templateRoots(collectionId));
+      return template && whose(template.file);
+    };
+    put(collections.templateRoot(null), "Story");
+    expect(picked(weekly)).toBeUndefined();
+    put(collections.templateRoot(null), "YouTube thumbnail");
+    expect(picked(weekly)).toBe("Your own: YouTube thumbnail");
+    put(collections.templateRoot(brand), "Thumbnail");
+    put(collections.templateRoot(brand), "Banner");
+    put(collections.templateRoot(weekly), "Banner");
+    expect(picked(weekly)).toBe('Brand "Ferret Media": Thumbnail');
+    put(collections.templateRoot(weekly), "Episode THUMBNAIL");
+    put(collections.templateRoot(weekly), "Short thumbnail");
+    expect(picked(weekly)).toBe('Series "Weekly": Episode THUMBNAIL');
+    expect(picked(shorts)).toBe('Brand "Ferret Media": Thumbnail');
+    expect(picked(null)).toBe("Your own: YouTube thumbnail");
   });
 });
 

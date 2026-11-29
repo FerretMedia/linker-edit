@@ -5,6 +5,7 @@
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
   import Image from "@lucide/svelte/icons/image";
+  import ImagePlus from "@lucide/svelte/icons/image-plus";
   import Library from "@lucide/svelte/icons/library";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorPlay from "@lucide/svelte/icons/monitor-play";
@@ -537,6 +538,18 @@
             </span>
           {/if}
           <div class="ml-auto flex shrink-0 items-center gap-1.5">
+            {#if project?.kind === "video"}
+              {@const videoId = project.id}
+              <button
+                type="button"
+                class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                title="A YouTube thumbnail made in GIMP, from 6 stills of this video in Resolve"
+                onclick={() => server.send({ type: "make_thumbnail", projectId: videoId })}
+              >
+                <ImagePlus class="size-3.5" />
+                Thumbnail
+              </button>
+            {/if}
             <button
               type="button"
               class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
