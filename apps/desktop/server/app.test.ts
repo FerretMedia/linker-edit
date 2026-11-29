@@ -1662,6 +1662,10 @@ describe("graphic projects", () => {
         }
         return { text: "{}", isError: false };
       },
+      preview: async ({ out }) => {
+        fs.writeFileSync(out, "png");
+        return { width: 1280, height: 720, layers: [] };
+      },
       open: (file) => void opened.push(file),
       close: () => {},
     };

@@ -2,6 +2,7 @@
 // run in, and opening a graphic in the user's own GIMP.
 import { spawn } from "node:child_process";
 import type { GimpStatus } from "../../shared/protocol.ts";
+import type { RenderPreview } from "../templates/previews.ts";
 import { findGimp, GIMP_DOWNLOAD_URL, type FoundGimp } from "./find.ts";
 import { runGraphicTool } from "./tools.ts";
 import { createGimpWorker, gimpBridgeCommand, type BridgeCommand, type GimpWorker } from "./worker.ts";
@@ -13,6 +14,8 @@ export interface Gimp {
   onStatus(listener: () => void): void;
   /** Runs a graphic tool on a project's graphics; GIMP starts with the first call, and calls queue. */
   run(tool: string, input: Record<string, unknown>, projectDir: string): Promise<{ text: string; isError: boolean; images?: string[] }>;
+  /** Renders a template's preview, in the same worker. */
+  preview: RenderPreview;
   /** Opens a graphic in the user's own GIMP, on this computer. */
   open(file: string): void;
   close(): void;
@@ -39,17 +42,29 @@ export function createGimp({ find = findGimp, command = (gimp) => gimpBridgeComm
     return status;
   }
 
+  /** The one worker, made when GIMP is installed; null when it isn't. */
+  async function started(): Promise<GimpWorker | null> {
+    const found = status.state === "found" ? status : await check();
+    if (found.state !== "found") return null;
+    worker ??= { console: found.console, gimp: createGimpWorker({ command: command(found) }) };
+    return worker.gimp;
+  }
+
   return {
     status: () => status,
     check,
     onStatus: (listener) => void listeners.push(listener),
     async run(tool, input, projectDir) {
-      const found = status.state === "found" ? status : await check();
-      if (found.state !== "found") {
+      const gimp = await started();
+      if (!gimp) {
         return { text: `GIMP isn't installed on this computer. Graphic projects need GIMP 3.2 or newer (${GIMP_DOWNLOAD_URL}): ask the user to install it.`, isError: true };
       }
-      worker ??= { console: found.console, gimp: createGimpWorker({ command: command(found) }) };
-      return runGraphicTool(tool, input, { projectDir, gimp: worker.gimp });
+      return runGraphicTool(tool, input, { projectDir, gimp });
+    },
+    async preview(args) {
+      const gimp = await started();
+      if (!gimp) throw new Error(`GIMP isn't installed on this computer, so it can't render a preview.`);
+      return gimp.call("preview", args);
     },
     open(file) {
       if (status.state !== "found") throw new Error(`GIMP isn't installed on this computer. Get it at ${GIMP_DOWNLOAD_URL}`);
