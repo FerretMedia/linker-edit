@@ -4,7 +4,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import { isAgentInstalling, type AgentModel, type AgentStatus, type ModelSelection, type Provider } from "#shared/protocol.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
-  import { effortOptions, effortShown, keptEffort, listedModel } from "#lib/models.ts";
+  import { effortOptions, effortShown, inPicker, keptEffort, listedModel } from "#lib/models.ts";
   import { agentStatusLine } from "#lib/settings.ts";
   import ProviderIcon from "./ProviderIcon.svelte";
 
@@ -33,6 +33,8 @@
   const efforts = $derived(listed ? effortOptions(listed) : []);
   const effortText = $derived(effortShown(listed, effort));
 
+  const isCurrent = (value: Provider, each: AgentModel) => value === provider && each.id === (model ?? listed?.id);
+
   const groups = $derived(
     (agents ? agents.map((agent) => agent.provider) : DEFAULT_PROVIDERS).map((value) => {
       const agent = agents?.find((each) => each.provider === value);
@@ -48,14 +50,13 @@
             : agent?.state === "not_installed"
               ? `${PROVIDER_LABEL[value]} isn't installed`
               : undefined;
-      const models = unavailable ? [] : (agent?.models ?? []);
+      // A hidden model still shows in the thread that runs it.
+      const models = unavailable || !agent ? [] : (agent.models ?? []).filter((each) => inPicker(agent, each.id) || isCurrent(value, each));
       // The thread's own model still shows when the CLI no longer lists it.
       const unlisted = value === provider && model && models.length && !models.some((each) => each.id === model) ? [{ id: model, name: model, efforts: [] }] : [];
       return { value, agent, unavailable, reason, tooltip, models: [...models, ...unlisted] };
     }),
   );
-
-  const isCurrent = (value: Provider, each: AgentModel) => value === provider && each.id === (model ?? listed?.id);
 
   function pickModel(agent: AgentStatus, picked: AgentModel) {
     open = null;
