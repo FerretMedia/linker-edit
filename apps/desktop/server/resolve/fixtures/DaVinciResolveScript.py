@@ -141,6 +141,11 @@ class Item:
         log("CopyGrades", self.data["id"], [i.GetUniqueId() for i in items])
         return True
 
+    # True, False when Resolve couldn't, or None as when this Resolve has no Smart Reframe.
+    def SmartReframe(self):
+        log("SmartReframe", self.data["id"])
+        return self.data.get("smart_reframe", True)
+
 
 class Graph:
     def __init__(self, item_id):
@@ -179,11 +184,15 @@ class Timeline:
         return self.data["name"]
 
     def GetSetting(self, key):
-        return {"timelineFrameRate": 25, "timelineResolutionWidth": "1920", "timelineResolutionHeight": "1080"}.get(key)
+        defaults = {"timelineFrameRate": 25, "timelineResolutionWidth": "1920", "timelineResolutionHeight": "1080"}
+        return dict(defaults, **self.data.get("settings", {})).get(key)
 
     def SetSetting(self, key, value):
         log("SetSetting", self.data["name"], key, value)
-        return key != "timelineFrameRate"
+        if key == "timelineFrameRate":
+            return False
+        self.data.setdefault("settings", {})[key] = value
+        return True
 
     def GetStartFrame(self):
         return 90000
@@ -289,7 +298,12 @@ class Timeline:
 
     def DuplicateTimeline(self, name):
         log("DuplicateTimeline", self.data["name"], name)
-        return self.project.add_timeline(dict(json.loads(json.dumps(self.data)), id=f"dup-{len(self.project.timelines)}", name=name))
+        copy = json.loads(json.dumps(self.data))
+        # The copy's clips get ids of their own, as in Resolve.
+        for track in copy.get("video", []) + copy.get("audio", []):
+            for item in track:
+                item["id"] = f"{item['id']}-copy"
+        return self.project.add_timeline(dict(copy, id=f"dup-{len(self.project.timelines)}", name=name))
 
 
 class MediaPool:
@@ -407,6 +421,9 @@ class Project:
         return {"JobStatus": "Inactive"}
 
     def GetDetectSceneCutsStatus(self):
+        return {"JobStatus": "Complete", "CompletionPercentage": 100}
+
+    def GetSmartReframeStatus(self):
         return {"JobStatus": "Complete", "CompletionPercentage": 100}
 
     def ExportCurrentFrameAsStill(self, path):
