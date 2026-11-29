@@ -10,6 +10,7 @@ import type {
   ComputerSetup,
   ChatItem,
   ClientMessage,
+  DriveProjects,
   FigmaLink,
   FigmaStatus,
   GraphicView,
@@ -52,12 +53,13 @@ import { describeFile, LIBRARY_IMPORT, LIBRARY_SEARCH, libraryImport, queryFromI
 import type { LinkerService } from "./linker.ts";
 import { answerLocally, SIGNED_OUT, type LinkerRelay } from "./linkerTools.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
+import type { DriveBrands, DriveBrandsHost } from "./drive/brands.ts";
 import { elsewhereText, type HandoffProject, type ResolveHandoff } from "./drive/handoff.ts";
 import type { RemoteView } from "./drive/sync/plan.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROGRAM_NAME, PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
@@ -146,6 +148,8 @@ export interface AppOptions {
   driveSync?: Pick<DriveSyncService, "start" | "stop" | "status" | "onStatus" | "onChanged" | "onPass">;
   /** Hands the Resolve projects of projects on Google Drive between this computer and the user's other devices. */
   handoff?: ResolveHandoff;
+  /** Keeps brands and projects in their tree on Google Drive, with what the app's brands are. */
+  driveBrands?: (host: DriveBrandsHost) => Pick<DriveBrands, "status" | "onChange" | "refresh" | "changedHere" | "moveToDrive" | "place" | "mirror">;
   /** Linker Connect: this computer at its own address at Linker, for your other computers. */
   connect?: ConnectService;
   /** Choices kept across restarts, such as supervised mode. */
@@ -300,14 +304,28 @@ export function createApp(options: AppOptions) {
       project.saved = { ...project.saved, collection };
       store.saveProject(project.saved);
       project.history?.commitProjectFile(commitMessage).catch((error: unknown) => console.error("Couldn't commit linker-edit.json", error));
+      placeOnDrive(project.saved);
     },
     removeProject: (projectId) => removeProject(projectId),
     changed() {
       for (const project of projects.values()) prepareFolder(project.saved);
+      driveBrands?.changedHere();
       sendMeta();
     },
   });
-  collections.syncBrands();
+  const driveBrands = options.driveBrands?.({ collections: () => collections.all(), pulled: (collection) => collections.fromDrive(collection) });
+
+  /** A project on Drive follows a move to another brand, sub-brand or series, and a rename, with its folder there. */
+  function placeOnDrive(saved: SavedProject) {
+    if (!saved.drive || !driveBrands) return;
+    driveBrands
+      .place(saved.drive, { name: projectName(saved), in: saved.collection?.id ?? null })
+      .then(() => driveBrands.refresh())
+      .catch((error: unknown) => {
+        console.error(error);
+        toast(null, `Couldn't move "${projectName(saved)}" on Google Drive: ${errorText(error)}`);
+      });
+  }
 
   /** A folder of templates as clients see it; GIMP renders the previews it lacks behind it. */
   function templateSummaries(root: TemplateRoot): TemplateSummary[] {
@@ -449,6 +467,8 @@ export function createApp(options: AppOptions) {
   }
 
   for (const { project, threads: saved } of store.load()) addProject(project, saved);
+  // After the projects: a brand made before brands had their org's id takes it, and its projects follow.
+  collections.syncBrands();
 
   function projectThreads(projectId: string): Thread[] {
     return [...threads.values()]
@@ -732,7 +752,16 @@ export function createApp(options: AppOptions) {
         autonomous: collections.autonomous(saved),
         sync: options.driveSync?.status(saved.id),
         ...(PROJECT_KINDS[saved.kind].worksIn === "figma" ? { figma: saved.figma ?? null } : {}),
+        ...(saved.drive ? { drive: { folderId: saved.drive.folderId } } : {}),
       }));
+  }
+
+  /** The projects on Drive, each with this computer's copy when it has one. */
+  function driveProjects(): DriveProjects | undefined {
+    const found = driveBrands?.status();
+    if (!found) return undefined;
+    const here = new Map([...projects.values()].flatMap(({ saved }) => (saved.drive ? [[saved.drive.folderId, saved.id] as const] : [])));
+    return { ...found, projects: found.projects.map((project) => ({ ...project, projectId: here.get(project.folderId) ?? null })) };
   }
 
   function blockedFor(thread: Thread, projectId: string): AppMeta["blocked"] {
@@ -788,6 +817,7 @@ export function createApp(options: AppOptions) {
       computer: os.hostname(),
       linker: options.linker?.status() ?? { state: "signed_out", problem: null },
       googleDrive: options.google?.status() ?? { state: "not_set_up" },
+      driveProjects: driveProjects(),
       // Templates are for graphics.
       collections: roles.includes("graphics") ? collections.summaries() : collections.summaries().map(({ templates: _templates, ...rest }) => rest),
       skills: collections.sharedSkills(),
@@ -833,6 +863,7 @@ export function createApp(options: AppOptions) {
       setup: options.setup ?? null,
       linker: shared.linker,
       googleDrive: shared.googleDrive,
+      driveProjects: shared.driveProjects,
       collections: shared.collections,
       skills: shared.skills,
       ownSkills: shared.ownSkills,
@@ -899,7 +930,12 @@ export function createApp(options: AppOptions) {
   void collections.syncSkills();
   // Unref'd: it never keeps a server, or a test, from exiting.
   setInterval(() => void collections.syncSkills(), 60_000).unref();
-  options.google?.onStatus(sendMeta);
+  options.google?.onStatus(() => {
+    sendMeta();
+    void driveBrands?.refresh();
+  });
+  driveBrands?.onChange(sendMeta);
+  void driveBrands?.refresh();
   options.driveSync?.onStatus(sendMeta);
   options.driveSync?.onPass((projectId, remote) => void handoffPassed(projectId, remote));
   options.handoff?.onChange(sendMeta);
@@ -1509,6 +1545,41 @@ export function createApp(options: AppOptions) {
     select(client, defaultThread(state.saved.id));
   }
 
+  /** Keeps a copy of a project on Drive in a new folder inside parent, and adds it. */
+  async function mirrorFromDrive(client: Client, folderId: unknown, parent: unknown) {
+    if (!driveBrands || typeof folderId !== "string" || typeof parent !== "string") return;
+    if (!parent.trim()) return toast(client, "Pick the folder the copy goes in.");
+    if ([...projects.values()].some(({ saved }) => saved.drive?.folderId === folderId)) return toast(client, "This computer has a copy of that project already.");
+    try {
+      const adopted = store.adopt(await driveBrands.mirror(folderId, expandHome(parent.trim())), { mirrored: true });
+      const state = addProject(adopted.project, adopted.threads);
+      select(client, defaultThread(state.saved.id));
+    } catch (error) {
+      toast(client, errorText(error));
+    }
+  }
+
+  /** Puts a project on Drive, in its brand's folder there, and keeps this computer's copy in sync with it, both ways. */
+  async function moveToDrive(client: Client, projectId: string) {
+    const project = projects.get(projectId);
+    if (!project || !driveBrands) return;
+    const name = projectName(project.saved);
+    if (project.saved.drive) return toast(client, `"${name}" is on Google Drive already.`);
+    if (project.saved.kind === "setup") return toast(client, "Setup threads stay on this computer.");
+    try {
+      await driveBrands.moveToDrive({ dir: project.saved.dir, name, in: project.saved.collection?.id ?? null }, (drive) => {
+        project.saved = { ...project.saved, drive, mirrored: true };
+        store.saveProject(project.saved);
+      });
+    } catch (error) {
+      return toast(client, `Couldn't put "${name}" on Google Drive: ${errorText(error)}`);
+    }
+    project.history?.commitProjectFile("Put the project on Google Drive").catch((error: unknown) => console.error("Couldn't commit linker-edit.json", error));
+    syncDrive(project.saved);
+    sendMeta();
+    void driveBrands.refresh();
+  }
+
   function updateProject(projectId: string, changes: { name?: string; autonomous?: boolean }) {
     const project = projects.get(projectId);
     if (!project) return;
@@ -1519,6 +1590,7 @@ export function createApp(options: AppOptions) {
     if (project.saved.autonomous !== saved.autonomous) prepareFolder(project.saved);
     if (name !== saved.name) {
       project.history?.commitProjectFile(`Rename project to "${projectName(project.saved)}"`).catch((error: unknown) => console.error(error));
+      placeOnDrive(project.saved);
     }
     sendMeta();
   }
@@ -2185,6 +2257,15 @@ export function createApp(options: AppOptions) {
       case "add_project":
         addProjectFrom(client, message.source, message.collectionId ?? null);
         break;
+      case "refresh_drive":
+        void driveBrands?.refresh();
+        break;
+      case "mirror_from_drive":
+        void mirrorFromDrive(client, message.folderId, message.dir);
+        break;
+      case "move_to_drive":
+        void moveToDrive(client, message.projectId);
+        break;
       case "update_project":
         updateProject(message.projectId, message);
         updateProjectSidebar(message.projectId, message);
@@ -2405,16 +2486,6 @@ export function createApp(options: AppOptions) {
     handleMessage,
     refreshResolve: pollResolve,
     prepareTranscription,
-    /** Puts a project in a folder on Google Drive and keeps this computer's copy in sync with it, both ways. */
-    mirrorOnDrive(projectId: string, drive: DriveLink) {
-      const project = projects.get(projectId);
-      if (!project) throw new Error("That project isn't in Linker-Edit.");
-      project.saved = { ...project.saved, drive, mirrored: true };
-      store.saveProject(project.saved);
-      project.history?.commitProjectFile("Put the project on Google Drive").catch((error: unknown) => console.error("Couldn't commit linker-edit.json", error));
-      syncDrive(project.saved);
-      sendMeta();
-    },
     /** A newer release the UI offers, or null. */
     setUpdate(version: string | null) {
       if (version === update) return;

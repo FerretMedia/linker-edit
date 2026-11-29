@@ -9,6 +9,7 @@ import { createAppUpdates } from "./appUpdate.ts";
 import { fileCollectionStore } from "./collections/store.ts";
 import { APP_ROOT, loadConfigOrExit } from "./config.ts";
 import { createGoogleAuth } from "./drive/auth.ts";
+import { createDriveBrands } from "./drive/brands.ts";
 import { createDriveClient } from "./drive/client.ts";
 import { createResolveHandoff } from "./drive/handoff.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
@@ -99,7 +100,7 @@ const linker = createLinker({ ...config.linker, redirectUri: `http://127.0.0.1:$
 const google = config.google.client ? createGoogleAuth({ ...config.google, client: config.google.client }) : undefined;
 // Projects this computer mirrors sync with Drive through Linker-Edit's own engine, not Google Drive for desktop.
 const drive = google && createDriveClient({ token: google.token, url: config.google.url });
-const driveSync = drive && createDriveSync({ drive, accountId: google!.accountId, computer: os.hostname() });
+const driveSync = google && drive && createDriveSync({ drive, accountId: google.accountId, computer: os.hostname() });
 google?.onStatus(() => driveSync?.wake());
 const settings = fileSettings(config.settingsFile);
 // One device edits a project on Drive at a time: this computer, another one, or the iPad.
@@ -198,6 +199,7 @@ const app = createApp({
   google,
   driveSync,
   handoff,
+  driveBrands: google && drive && ((host) => createDriveBrands({ drive, accountId: google.accountId, host })),
   connect,
   settings,
   setup: {

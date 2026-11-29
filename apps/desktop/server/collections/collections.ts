@@ -87,6 +87,7 @@ const isMessage = (message: ClientMessage): message is CollectionMessage =>
   ["create_collection", "update_collection", "delete_collection", "move_project", "remove_lesson", "remove_example"].includes(message.type);
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const now = () => new Date().toISOString();
 
 export function isCollectionIcon(value: unknown): value is CollectionIcon {
   if (!value || typeof value !== "object") return false;
@@ -300,7 +301,7 @@ export function createCollections(host: CollectionsHost) {
     const refusal = placeRefusal(message.kind, parentId);
     if (refusal) return refusal;
     const icon = isCollectionIcon(message.icon) ? message.icon : defaultIcon(name);
-    const collection = store.create({ kind: message.kind, name, parentId, orgId: null, icon, rules: "" });
+    const collection = store.create({ kind: message.kind, name, parentId, orgId: null, icon, rules: "", updatedAt: now() });
     collections.set(collection.id, collection);
     return null;
   }
@@ -308,7 +309,7 @@ export function createCollections(host: CollectionsHost) {
   function update(message: Extract<CollectionMessage, { type: "update_collection" }>): string | null {
     const current = collections.get(message.id);
     if (!current) return null;
-    const next = { ...current };
+    const next = { ...current, updatedAt: now() };
     if (message.name !== undefined) {
       if (current.kind === "brand") return `A ${COLLECTION_LABEL.brand.lower}'s name comes from Linker. Change it there.`;
       const name = cleanName(message.name);
@@ -395,20 +396,40 @@ export function createCollections(host: CollectionsHost) {
 
   function saveRules(found: { collection: SavedCollection } | { create: string; parentId: string }, rules: string): SavedCollection {
     if ("create" in found) {
-      const created = store.create({ kind: "series", name: found.create, parentId: found.parentId, orgId: null, icon: defaultIcon(found.create), rules });
+      const created = store.create({ kind: "series", name: found.create, parentId: found.parentId, orgId: null, icon: defaultIcon(found.create), rules, updatedAt: now() });
       collections.set(created.id, created);
       return created;
     }
-    const next = { ...collections.get(found.collection.id)!, rules };
+    const next = { ...collections.get(found.collection.id)!, rules, updatedAt: now() };
     collections.set(next.id, next);
     store.save(next);
     return next;
   }
 
+  /** Gives a collection another id; what is in it, and its projects, follow. */
+  function rekey(from: string, to: string) {
+    store.rekey(from, to);
+    // In place, keeping the order they were made in.
+    const entries = [...collections.values()].map((collection) => (collection.id === from ? { ...collection, id: to } : collection));
+    collections.clear();
+    for (const collection of entries) {
+      if (collection.parentId !== from) {
+        collections.set(collection.id, collection);
+        continue;
+      }
+      const moved = { ...collection, parentId: to };
+      collections.set(moved.id, moved);
+      store.save(moved);
+    }
+    for (const project of host.projects()) {
+      if (project.collection?.id === from) host.setCollection(project.id, { ...project.collection, id: to }, `${label(collections.get(to)!)} has its Linker org's id`);
+    }
+  }
+
   function change(id: string, update: (collection: SavedCollection) => SavedCollection): SavedCollection | null {
     const current = collections.get(id);
     if (!current) return null;
-    const next = update(current);
+    const next = { ...update(current), updatedAt: now() };
     collections.set(id, next);
     store.save(next);
     return next;
@@ -519,19 +540,47 @@ export function createCollections(host: CollectionsHost) {
 
     get: (id: string): SavedCollection | undefined => collections.get(id),
 
+    /** Every brand, sub-brand and series, parents before what is in them. */
+    all: (): SavedCollection[] => [...collections.values()].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)),
+
+    /** A brand, sub-brand or series as Google Drive has it, newer there or new here. A brand keeps Linker's name. */
+    fromDrive(drive: SavedCollection) {
+      const current = collections.get(drive.id);
+      const parent = drive.parentId ? collections.get(drive.parentId) : undefined;
+      const next: SavedCollection = {
+        ...drive,
+        name: current?.kind === "brand" ? current.name : drive.name,
+        parentId: parent && !parentRefusal(drive.kind, parent.kind) ? parent.id : null,
+      };
+      collections.set(next.id, next);
+      if (current) store.save(next);
+      else store.create(next);
+      if (current && current.name !== next.name) renameInProjects(next);
+      host.changed();
+    },
+
     /** The project's brand, sub-brand and series, root first. */
     chain: (project: SavedProject): SavedCollection[] => collectionChain(collections, project),
 
     place,
 
-    /** Makes a brand for each Linker org that has none yet, and follows a rename in Linker. A brand is never deleted here. */
+    /**
+     * Makes a brand for each Linker org that has none yet, and follows a rename in Linker. A brand is never deleted here.
+     * A brand's id is its org's, so it is the same brand on every computer; one made before that takes it now.
+     */
     syncBrands() {
       let changed = false;
+      for (const brand of [...collections.values()]) {
+        if (brand.kind === "brand" && brand.orgId && brand.id !== brand.orgId && !collections.has(brand.orgId)) {
+          rekey(brand.id, brand.orgId);
+          changed = true;
+        }
+      }
       for (const org of host.orgs() ?? []) {
         const name = cleanName(org.name) ?? "Linker org";
-        const brand = [...collections.values()].find((collection) => collection.kind === "brand" && collection.orgId === org.id);
+        const brand = collections.get(org.id);
         if (!brand) {
-          const made = store.create({ kind: "brand", name, parentId: null, orgId: org.id, icon: defaultIcon(name), rules: "" });
+          const made = store.create({ id: org.id, kind: "brand", name, parentId: null, orgId: org.id, icon: defaultIcon(name), rules: "" });
           collections.set(made.id, made);
         } else if (brand.name !== name) {
           const renamed = { ...brand, name };

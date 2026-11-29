@@ -162,6 +162,21 @@ export function createDriveClient(options: DriveClientOptions) {
     return parseFile(raw);
   }
 
+  /** Starts a resumable upload of size bytes. Keep the session address it answers to resume after a restart. */
+  async function startUpload(target: UploadTarget, size: number): Promise<string> {
+    const created = "parent" in target;
+    const path = created ? "/upload/drive/v3/files" : `/upload/drive/v3/files/${encodeURIComponent(target.fileId)}`;
+    const res = await send(`${api}${path}?${new URLSearchParams({ uploadType: "resumable", fields: FILE_FIELDS })}`, {
+      method: created ? "POST" : "PATCH",
+      headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-length": String(size) },
+      body: JSON.stringify(created ? { name: target.name, parents: [target.parent] } : {}),
+    });
+    const session = res.headers.get("location");
+    if (!res.ok || !session) throw await driveError(res);
+    await res.body?.cancel();
+    return session;
+  }
+
   /** Where Drive has a resumable upload up to, or the file when it has all of it. */
   async function uploaded(session: string, size: number): Promise<number | DriveFile> {
     // The session address is its own credential: no token, which may run out during a long upload.
@@ -224,19 +239,22 @@ export function createDriveClient(options: DriveClientOptions) {
       return { permissionId: user.permissionId, email: user.emailAddress, name: user.displayName || null };
     },
 
-    /** Starts a resumable upload of size bytes. Keep the session address it answers to resume after a restart. */
-    async startUpload(target: UploadTarget, size: number): Promise<string> {
-      const created = "parent" in target;
-      const path = created ? "/upload/drive/v3/files" : `/upload/drive/v3/files/${encodeURIComponent(target.fileId)}`;
-      const res = await send(`${api}${path}?${new URLSearchParams({ uploadType: "resumable", fields: FILE_FIELDS })}`, {
-        method: created ? "POST" : "PATCH",
-        headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-length": String(size) },
-        body: JSON.stringify(created ? { name: target.name, parents: [target.parent] } : {}),
-      });
-      const session = res.headers.get("location");
-      if (!res.ok || !session) throw await driveError(res);
-      await res.body?.cancel();
-      return session;
+    startUpload,
+
+    /** A small file, such as a collection.json, written in one go. */
+    async write(target: UploadTarget, bytes: Buffer<ArrayBuffer>): Promise<DriveFile> {
+      const session = await startUpload(target, bytes.length);
+      const range = bytes.length === 0 ? "bytes */0" : `bytes 0-${bytes.length - 1}/${bytes.length}`;
+      const res = await send(session, { method: "PUT", headers: { "content-range": range }, body: bytes }, false);
+      if (!res.ok) throw await driveError(res);
+      return parseFile((await res.json()) as RawFile);
+    },
+
+    /** A small file's bytes, such as a collection.json. */
+    async read(fileId: string): Promise<Buffer> {
+      const res = await send(`${api}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
+      if (!res.ok) throw await driveError(res);
+      return Buffer.from(await res.arrayBuffer());
     },
 
     /**
