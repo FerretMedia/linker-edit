@@ -35,6 +35,7 @@ import { ADD_LESSON, isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections
 import { isStudyTool, type StudyService } from "./study/study.ts";
 import { browseFolders, expandHome } from "./folders.ts";
 import { briefRefusal, parseBrief, writeBrief } from "./projects/brief.ts";
+import { renderAt } from "./history/graphics.ts";
 import type { History, ProjectCheck } from "./history/history.ts";
 import { checkFolder, cleanFolder, cleanTags, keepLibrary, newFolder, projectFolders, withProjectFolders } from "./library/folders.ts";
 import type { LibraryLink, LibraryService } from "./library/library.ts";
@@ -48,7 +49,7 @@ import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
 import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
-import { PROJECT_KINDS } from "../shared/project-kind.ts";
+import { PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
@@ -85,8 +86,8 @@ export interface AppOptions {
     scope: AgentScope,
   ) => ProviderSession;
   checkResolve: () => Promise<ResolveCheck>;
-  /** Each project's edit history in its folder; saving is off without it. */
-  createHistory?: (dir: string, checkProject: ProjectCheck) => History;
+  /** Each project's edit history in its folder, by the program the project works in; saving is off without one. */
+  histories?: Partial<Record<WorksIn, (dir: string, checkProject: ProjectCheck) => History>>;
   /** Renders timelines through Resolve for the preview panel. */
   preview?: PreviewRenderer;
   /** Lists and opens Resolve projects; without it projects can only follow what Resolve has open. */
@@ -273,7 +274,8 @@ export function createApp(options: AppOptions) {
   function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
-    state.history = !PROJECT_KINDS[saved.kind].ownsResolveProject ? undefined : options.createHistory?.(saved.dir, (open) => {
+    const kind = PROJECT_KINDS[saved.kind];
+    state.history = !kind.panels.includes("history") ? undefined : options.histories?.[kind.worksIn]?.(saved.dir, (open) => {
       const link = state.saved.link;
       if (!link) return null;
       const same = link.projectId && open.id ? link.projectId === open.id : link.name === open.name;
@@ -322,7 +324,7 @@ export function createApp(options: AppOptions) {
         prepareFolder(project.saved);
         return checkBeforeTurn(project, ask);
       },
-      resolveConnected: () => resolve.state === "connected",
+      historyReady: () => PROJECT_KINDS[project.saved.kind].worksIn !== "resolve" || resolve.state === "connected",
       shared: () => project.saved.link?.kind === "cloud",
       saved: async () => {
         if (preview.state === "ready" && previewProject === projectId) preview = { ...preview, outdated: true };
@@ -893,6 +895,28 @@ export function createApp(options: AppOptions) {
       publishGraphic(projectId);
     } catch (error) {
       toast(client, errorText(error));
+    }
+  }
+
+  /**
+   * Puts a graphic project's graphics back as they were in a version of its history, as a new version. Not during one
+   * of its turns, while the agent's GIMP may be saving the same file. GIMP keeps showing what it had open.
+   */
+  async function restoreVersion(client: Client, projectId: string, commit: unknown) {
+    const project = projects.get(projectId);
+    if (!project?.history?.restore || typeof commit !== "string") return;
+    if (projectThreads(projectId).some((thread) => thread.busy)) return toast(client, "Wait for the agent to finish, then restore.");
+    try {
+      const restored = await project.history.restore(commit);
+      if (!restored) return toast(client, `The graphics are as in ${commit} already.`, "info");
+      for (const name of restored.graphics) {
+        const opened = inGimp.get(gimpKey(projectId, name));
+        if (opened) opened.outdated = true;
+      }
+      publishGraphic(projectId);
+      await publishHistory(projectId);
+    } catch (error) {
+      toast(client, `Couldn't restore ${commit}: ${errorText(error)}`);
     }
   }
 
@@ -1572,8 +1596,10 @@ export function createApp(options: AppOptions) {
     }
     const result = await options.gimp.run(tool, input, project.saved.dir);
     if (!result.isError && !definition.annotations.readOnlyHint) {
-      const opened = typeof input.name === "string" ? inGimp.get(gimpKey(project.saved.id, input.name.replace(/\.xcf$/i, "").trim())) : undefined;
+      const name = typeof input.name === "string" ? input.name.replace(/\.xcf$/i, "").trim() : null;
+      const opened = name === null ? undefined : inGimp.get(gimpKey(project.saved.id, name));
       if (opened && tool !== "render" && tool !== "export") opened.outdated = true;
+      if (name !== null) project.history?.hashAhead?.(name).catch((error: unknown) => console.error(`Couldn't hash ${name} into the edit history`, error));
       publishGraphic(project.saved.id);
     }
     return result;
@@ -1704,6 +1730,9 @@ export function createApp(options: AppOptions) {
         break;
       case "open_in_gimp":
         openInGimp(client, message.projectId, message.name);
+        break;
+      case "restore_version":
+        void restoreVersion(client, message.projectId, message.commit);
         break;
       case "refresh_gimp":
         void options.gimp?.check();
@@ -1888,6 +1917,12 @@ export function createApp(options: AppOptions) {
       if (!project || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic")) return null;
       const file = renderFile(project.saved.dir, name);
       return file && fs.existsSync(file) ? file : null;
+    },
+    /** A graphic's render as it was in a version of its project's history, for the history panel; null when there is none. */
+    graphicVersion: async (projectId: string, commit: string, name: string): Promise<Buffer | null> => {
+      const project = projects.get(projectId);
+      if (!project?.history || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic") || !renderFile(project.saved.dir, name)) return null;
+      return renderAt(project.saved.dir, commit, name);
     },
     usage: options.usage ?? null,
     storage: options.storage ?? null,

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createHistory, resolveWriteAction } from "./history.ts";
+import { createHistory, writeAction } from "./history.ts";
 import type { RawSnapshot, RawTimeline } from "./model.ts";
 
 const item = (id: string, start: number, properties: Record<string, unknown> = {}) => ({
@@ -201,9 +201,12 @@ describe("edit history", () => {
   });
 });
 
-describe("resolveWriteAction", () => {
+describe("writeAction", () => {
   it.each([
     ["mcp__linker__create_timeline", { name: "Cut" }, 'create_timeline {"name":"Cut"}'],
+    ["mcp__linker__set_text", { name: "Thumbnail", layer: "title", color: "#ff0000" }, 'set_text {"name":"Thumbnail","layer":"title","color":"#ff0000"}'],
+    ["mcp__linker__render", { name: "Thumbnail" }, 'render {"name":"Thumbnail"}'],
+    ["mcp__linker__graphic_layers", { name: "Thumbnail" }, null],
     ["mcp__linker__add_markers", {}, "add_markers"],
     ["mcp__linker__get_timeline", { timeline: "AI - Cut" }, null],
     ["mcp__linker__set_current_timeline", { timeline: "AI - Cut" }, null],
@@ -213,6 +216,6 @@ describe("resolveWriteAction", () => {
     ["Write", { file_path: "notes.md" }, null],
     [undefined, {}, null],
   ])("%s %j → %s", (tool, input, expected) => {
-    expect(resolveWriteAction(tool, input)).toBe(expected);
+    expect(writeAction(tool, input)).toBe(expected);
   });
 });

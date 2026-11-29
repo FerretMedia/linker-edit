@@ -186,8 +186,8 @@ export interface GraphicView {
   /** Its latest render, which the server serves; null before the first. */
   render: { url: string; renderedAt: string } | null;
   /**
-   * The user opened it in their own GIMP, and the agent changed it after that. GIMP doesn't load a file again by
-   * itself, so saving there would undo the agent's change.
+   * The user opened it in their own GIMP, and the agent or a restore from the history changed it after that. GIMP
+   * doesn't load a file again by itself, so saving there would undo that change.
    */
   outdatedInGimp: boolean;
 }
@@ -261,6 +261,11 @@ export interface HistoryEntry {
   /** The Linker-Edit thread the agent's turn ran in; null for other saves. */
   thread: string | null;
   timelines: TimelineStrip[];
+  /**
+   * In a graphic project: the graphics the save changed, by name. Each one's render in it is at
+   * /graphic/<project id>/<commit>/<name>.png.
+   */
+  graphics: string[];
 }
 
 export type MediaKind = "video" | "image" | "audio" | "unsupported" | "missing";
@@ -684,6 +689,8 @@ export type ClientMessage =
   | { type: "load_graphic" }
   /** Opens graphics/<name>.xcf in the user's own GIMP, on the server's computer. */
   | { type: "open_in_gimp"; projectId: string; name: string }
+  /** Puts back a graphic project's graphics as they were in a save of its edit history, as a new save. */
+  | { type: "restore_version"; projectId: string; commit: string }
   /** Looks for GIMP again, as after the user installed it. */
   | { type: "refresh_gimp" }
   | { type: "load_library" }

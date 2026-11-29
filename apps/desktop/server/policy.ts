@@ -1,4 +1,5 @@
 import type { ApprovalMode } from "../shared/protocol.ts";
+import { GRAPHIC_TOOLS } from "./gimp/tools.ts";
 import { LIBRARY_IMPORT } from "./library/tools.ts";
 import { findResolveTool } from "./resolve/tools.ts";
 import { LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "./rules.ts";
@@ -83,6 +84,12 @@ export function isResolveWrite(toolName: string): boolean {
     return tool === LIBRARY_IMPORT || findResolveTool(tool)?.kind === "write";
   }
   return toolName === RESOLVE_RUN_SCRIPT;
+}
+
+/** Does this tool call change a graphic project's files? Every graphic tool but the reads. The edit history lists these too. */
+export function isGraphicWrite(toolName: string): boolean {
+  const tool = toolName.startsWith(LINKER_PREFIX) ? GRAPHIC_TOOLS.find((candidate) => candidate.name === toolName.slice(LINKER_PREFIX.length)) : undefined;
+  return tool !== undefined && !tool.annotations.readOnlyHint;
 }
 
 /** In "ask" mode: does this tool call need the user's OK before it runs? */
