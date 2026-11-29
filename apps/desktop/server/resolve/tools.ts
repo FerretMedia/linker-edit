@@ -3,6 +3,7 @@
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
 import { ANIMATION_NAMES, TITLE_CHANGES_SCHEMA, TITLE_STYLE_NAMES } from "./titles.ts";
+import { CAPTION_STYLE_NAMES, STYLE_CHANGES_SCHEMA } from "../overlay/style.ts";
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -438,6 +439,29 @@ const tools: ResolveTool[] = [
         overrides: TITLE_CHANGES_SCHEMA,
       },
       required: ["text", "frame"],
+    },
+  },
+  {
+    name: "add_captions",
+    kind: "write",
+    description:
+      'Adds captions to an AI timeline. First as Resolve\'s own subtitles, which Resolve Studio makes from the timeline\'s audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no style and no overrides that is all, and tell_user in the result says what to tell the user. With a style or overrides, it also transcribes the speech on an audio track (cached), times the subtitles\' words by it, renders them in that look as a transparent overlay on a new top video track named "Captions", and turns the subtitle track off so they don\'t show twice. Overlay captions keep to the part of the frame a phone\'s buttons don\'t cover and never run across a cut. Styles: clean (two lines in sentence case, no animation), highlight (a few words in capitals, the word being said in yellow), pop (three big words in capitals, the word being said in green, each caption popping in), boxed (sentence case on a dark box). Only when the user or the rules ask for captions. The result lists each caption at its timeline frame, and fonts says which font each one became: a font that isn\'t installed falls back to another. To change an overlay, take the old clip off with remove_clips and call this again: it reads the subtitles as they are now.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        style: { type: "string", enum: CAPTION_STYLE_NAMES, description: "The overlay's look. Leave out, with overrides, for Resolve's own subtitles only." },
+        overrides: STYLE_CHANGES_SCHEMA,
+        track: { type: "integer", description: "The audio track with the speech, for timing an overlay. Defaults to 1." },
+        language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl", for the subtitles and the transcript. Leave out to detect it.' },
+        corrections: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: 'Words heard wrong, as heard → as written, one word each: {"farret": "Ferret"}. Names and numbers first. They are fixed on the subtitle track too.',
+        },
+        from_frame: { type: "integer", description: "Only captions from this timeline frame on. Resolve subtitles the whole timeline." },
+        to_frame: { type: "integer", description: "Only captions up to this timeline frame." },
+      },
     },
   },
   {
