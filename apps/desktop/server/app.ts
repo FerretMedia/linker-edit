@@ -1000,11 +1000,13 @@ export function createApp(options: AppOptions) {
     sendMeta();
   }
 
-  // A graphic design project without a file takes the next one the plugin runs in, and a linked file's new name follows.
+  // A graphic design project without a file takes the next one the plugin runs in that no other project works in: after
+  // a restart, the plugin in another project's file connects again. A linked file's new name follows.
   let figmaFiles = new Set<string>();
   options.figma?.bridge.onChange(() => {
     const files = options.figma!.bridge.files();
-    const next = files.find((file) => !figmaFiles.has(file.file));
+    const taken = new Set([...projects.values()].flatMap(({ saved }) => (saved.figma ? [saved.figma.file] : [])));
+    const next = files.find((file) => !figmaFiles.has(file.file) && !taken.has(file.file));
     figmaFiles = new Set(files.map((file) => file.file));
     for (const project of projects.values()) {
       if (PROJECT_KINDS[project.saved.kind].worksIn !== "figma") continue;
