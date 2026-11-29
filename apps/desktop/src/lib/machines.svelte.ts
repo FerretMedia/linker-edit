@@ -60,7 +60,7 @@ export class MachineConnection {
 /** Every machine the page shows, each connected at once, and which thread on which machine is open. */
 class Machines {
   list = $state<MachineConnection[]>([]);
-  /** False until the first list is in: the page waits for it rather than flash "no computers". */
+  /** False until there's a machine to show (web mode: the first list): the page waits rather than flash "no computers". */
   loaded = $state(false);
   selection = $state<Selection | null>(readSelection(localStorage));
   #refreshTimer: ReturnType<typeof setInterval> | undefined;
@@ -133,12 +133,14 @@ class Machines {
   }
 
   /**
-   * Host mode: the machines this computer's server lists, this computer first, each reached through it. A server
-   * older than the list is just this computer. Looked at again on focus and every minute.
+   * Host mode: this computer at once, then the machines its server lists, this computer first, each reached through
+   * it. The list waits on the other computers, which can take seconds (one asleep), so this one doesn't wait for it.
+   * A server older than the list is just this computer. Looked at again on focus and every minute.
    */
   async startHere() {
-    await this.#loadHere();
+    this.#syncHere([THIS_MACHINE]);
     this.loaded = true;
+    await this.#loadHere();
     this.#refreshTimer = setInterval(() => void this.#loadHere(), REFRESH_MS);
     window.addEventListener("focus", () => void this.#loadHere());
   }
@@ -149,11 +151,13 @@ class Machines {
       const res = await fetch("/api/machines", { cache: "no-store" });
       machines = res.ok ? parseMachines(await res.json()) : null;
     } catch {
-      // An older server, or this one restarting: this computer alone for now.
+      // An older server, or this one restarting: the machines already shown stay.
     }
-    // Without a list, the machines already shown stay; only the first time is it this computer alone.
-    if (!machines && this.list.length) return;
-    this.sync(machines ?? [THIS_MACHINE], (machine) => {
+    if (machines) this.#syncHere(machines);
+  }
+
+  #syncHere(next: Machine[]) {
+    this.sync(next, (machine) => {
       const local = machine.base === "";
       return new MachineConnection(machine, new Host(machine.base), readCache(localStorage)[machine.id] ?? null, { reloads: local });
     });
