@@ -1,4 +1,4 @@
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 /// Writing to the agent, stopping it, and choosing between full access and supervised: a glass bar floating over
@@ -9,7 +9,7 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
     @Namespace private var glass
 
-    private var meta: AppMeta? { model.store.state?.meta }
+    private var meta: AppMeta? { model.state?.meta }
     private var busy: Bool { meta?.busy == true }
     private var canSend: Bool {
         model.online && meta?.threadId != nil && !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -38,11 +38,11 @@ struct ComposerView: View {
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.25), value: busy)
-        .onChange(of: model.store.refused) {
+        .onChange(of: model.refused) {
             // The host didn't pass the message on: it goes back here, as on the desktop.
-            guard let refused = model.store.refused, refused.threadId == meta?.threadId else { return }
+            guard let refused = model.refused, refused.threadId == meta?.threadId else { return }
             text = refused.text
-            model.store.refused = nil
+            model.store.refused.value = nil
         }
     }
 
@@ -58,15 +58,15 @@ struct ComposerView: View {
                     Menu {
                         Picker("Access", selection: Binding(
                             get: { meta.approvalMode },
-                            set: { model.send(.setApprovalMode($0)) }
+                            set: { model.send(ClientMessageSetApprovalMode(mode: $0)) }
                         )) {
-                            Text("Full access").tag(ApprovalMode.auto)
-                            Text("Supervised").tag(ApprovalMode.ask)
+                            Text("Full access").tag(ApprovalMode.companion.auto)
+                            Text("Supervised").tag(ApprovalMode.companion.ask)
                         }
                     } label: {
                         Label(
-                            meta.approvalMode == .ask ? "Supervised" : "Full access",
-                            systemImage: meta.approvalMode == .ask ? "hand.raised" : "bolt"
+                            meta.approvalMode == ApprovalMode.companion.ask ? "Supervised" : "Full access",
+                            systemImage: meta.approvalMode == ApprovalMode.companion.ask ? "hand.raised" : "bolt"
                         )
                         .font(.footnote)
                     }
@@ -85,7 +85,7 @@ struct ComposerView: View {
     private var action: some View {
         if busy {
             Button {
-                model.send(.stop)
+                model.send(ClientMessageStop.shared)
             } label: {
                 Image(systemName: "stop.fill")
                     .font(.title3.weight(.semibold))
@@ -115,7 +115,7 @@ struct ComposerView: View {
 
     private func send() {
         guard canSend else { return }
-        model.send(.send(text: text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        model.send(ClientMessageSend(text: text.trimmingCharacters(in: .whitespacesAndNewlines)))
         text = ""
     }
 }

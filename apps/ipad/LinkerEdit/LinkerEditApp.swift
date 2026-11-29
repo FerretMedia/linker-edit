@@ -1,4 +1,4 @@
-import LinkerEditKit
+import LinkerEditCore
 import SwiftUI
 
 @main

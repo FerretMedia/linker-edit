@@ -12,9 +12,6 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-packages:
-  LinkerEditKit:
-    path: Packages/LinkerEditKit
 targets:
   LinkerEdit:
     type: application
@@ -24,7 +21,9 @@ targets:
         excludes:
           - Info.plist
     dependencies:
-      - package: LinkerEditKit
+      # The Kotlin core, built first with ./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework.
+      - framework: ../../packages/mobile-core/build/XCFrameworks/release/LinkerEditCore.xcframework
+        embed: true
     info:
       path: LinkerEdit/Info.plist
       properties:

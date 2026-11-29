@@ -1,3 +1,4 @@
+import co.touchlab.skie.configuration.DefaultArgumentInterop
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
@@ -37,9 +38,15 @@ kotlin {
     }
 }
 
-// SKIE's analytics would send Touchlab the machine, git statistics and build settings of every link.
 skie {
+    // SKIE's analytics would send Touchlab the machine, git statistics and build settings of every link.
     analytics {
         enabled = false
+    }
+    // Swift gets the Kotlin defaults, such as the shared HTTP client of HostConnection and LinkerConnectClient.
+    features {
+        group {
+            DefaultArgumentInterop.Enabled(true)
+        }
     }
 }
