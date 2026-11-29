@@ -4,6 +4,25 @@
 
 export type Provider = "claude" | "codex";
 
+/** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, or not working. */
+export type AgentState = "checking" | "ready" | "signed_out" | "error" | "disabled";
+
+/** An agent on this computer, for Settings → Agents and the composer's picker. */
+export interface AgentStatus {
+  provider: Provider;
+  state: AgentState;
+  /** Its CLI's version, once a check read it. */
+  version: string | null;
+  /** Who it's signed in as; null when signed out or not known. */
+  account: { email?: string; plan?: string } | null;
+  /** What to do next, or what went wrong. */
+  message?: string;
+  /** The command that signs its CLI in, run in a terminal. */
+  signIn: string;
+  /** When the last check finished, as an ISO date. */
+  checkedAt: string | null;
+}
+
 /**
  * Like T3 Code's runtime modes. "auto" (the default) is full access: everything allowed runs without asking.
  * "ask" is supervised: Resolve changes, scripts and file edits wait for the user. What the policy refuses,
@@ -601,6 +620,8 @@ export interface AppMeta {
   provider: Provider;
   /** The agent new threads start with. */
   defaultProvider: Provider;
+  /** Each agent's status, in the order they're listed. Missing from older servers. */
+  agents?: AgentStatus[];
   approvalMode: ApprovalMode;
   /** This computer's threads settle by themselves after this many days without activity; null never. */
   autoSettleAfterDays: number | null;
@@ -677,6 +698,10 @@ export type ClientMessage =
   | { type: "set_provider"; provider: Provider }
   /** The agent new threads start with, without changing the open thread's. */
   | { type: "set_default_provider"; provider: Provider }
+  /** Checks again whether each agent that's on works and is signed in. */
+  | { type: "check_agents" }
+  /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */
+  | { type: "set_agent_enabled"; provider: Provider; enabled: boolean }
   | { type: "set_approval_mode"; mode: ApprovalMode }
   /** Days between AUTO_SETTLE_DAYS.min and max, or null to never settle threads by themselves. */
   | { type: "set_auto_settle"; days: number | null }

@@ -1,7 +1,10 @@
 // Claude Code and Codex asked about themselves without a prompt, as T3 Code asks them (apps/server/src/provider/
-// ClaudeProvider.ts and CodexProvider.ts; MIT, see NOTICE), so asking costs no tokens. Usage limits are read this way.
+// ClaudeProvider.ts and CodexProvider.ts; MIT, see NOTICE), so asking costs no tokens. Usage limits and the agents'
+// status are read this way.
 import { spawn } from "node:child_process";
+import * as fs from "node:fs";
 import { createRequire } from "node:module";
+import * as path from "node:path";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
@@ -49,6 +52,16 @@ export async function withClaude<T>(cwd: string, use: (query: Query) => Promise<
 /** The Codex CLI that @openai/codex-sdk runs, started through its Node launcher so every platform finds its binary. */
 function codexLauncher(): string {
   return createRequire(fileURLToPath(import.meta.resolve("@openai/codex-sdk"))).resolve("@openai/codex/bin/codex.js");
+}
+
+/** The version of the Codex CLI that comes with Linker-Edit. */
+export function codexVersion(): string | null {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(codexLauncher()), "..", "package.json"), "utf8")) as { version?: unknown };
+    return typeof pkg.version === "string" ? pkg.version : null;
+  } catch {
+    return null;
+  }
 }
 
 export type CodexRequest = (method: string, params: unknown) => Promise<unknown>;
