@@ -47,4 +47,9 @@ describe("loadConfig", () => {
     const file = configFile('{ "port": 4317, }');
     expect(() => loadConfig(file)).toThrow(`Can't read ${file}`);
   });
+
+  it("reads an optional Antigravity CLI override", () => {
+    expect(loadConfig(configFile("{}"), () => null).antigravity).toBeUndefined();
+    expect(loadConfig(configFile(JSON.stringify({ antigravity: "/opt/bin/agy" })), () => null).antigravity).toBe("/opt/bin/agy");
+  });
 });

@@ -56,6 +56,8 @@ interface UserConfig {
   linkerClientId?: string;
   /** Your own cloudflared for Linker Connect, instead of one on PATH or the one Linker-Edit downloads. */
   cloudflared?: string;
+  /** Your own Antigravity CLI (agy), instead of one installed by Linker-Edit or on PATH. */
+  antigravity?: string;
   /** A stand-in for Google's sign-in and Drive API, for testing. */
   googleUrl?: string;
 }
@@ -74,6 +76,7 @@ export interface AppConfig {
   transcriptsDir: string;
   toolsDir: string;
   whisperCli?: string;
+  antigravity?: string;
   tailscalePort: number;
   /** This configuration's own file, which the user writes by hand; it may not exist. */
   configFile: string;
@@ -137,6 +140,7 @@ export function loadConfig(
     transcriptsDir: user.transcriptsDir ?? path.join(HOME_DIR, "transcripts"),
     toolsDir: user.toolsDir ?? path.join(HOME_DIR, "tools"),
     ...(user.whisperCli ? { whisperCli: user.whisperCli } : {}),
+    ...(user.antigravity ? { antigravity: user.antigravity } : {}),
     tailscalePort,
     configFile: file,
     settingsFile: path.join(path.dirname(file), "settings.json"),
