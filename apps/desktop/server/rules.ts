@@ -71,7 +71,9 @@ Tools:
 - Make: graphic_new, at a preset (youtube_thumbnail, square, portrait, story), a size, or as a copy of a template.
 - Read: graphic_layers, list_fonts.
 - Change: set_text (fit "shrink" makes long words fit their box), place_image, add_layer, set_layer, delete_layer, layer_effect.
-- See and deliver: render, export.`;
+- See and deliver: render, export.
+
+Edit history: the working folder is a Git repository. After each turn in which you changed a graphic, Linker-Edit saves graphics/ and renders/ as a version, and before a turn, what the user saved in GIMP. Never commit to it or rewrite it yourself. When the user wants an earlier version back, read git log -- graphics, and tell them to restore it in Linker-Edit's History panel: a restore is a new version, so it can be undone.`;
 
 /**
  * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, and last the graphics in

@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { PROGRAM_NAME } from "../../shared/project-kind.ts";
 import type { HistoryEntry, PlayableTimeline, Provider } from "../../shared/protocol.ts";
-import { isResolveWrite } from "../policy.ts";
+import { isGraphicWrite, isResolveWrite } from "../policy.ts";
 import { PROJECT_FILE } from "../projects/store.ts";
 import { PROJECT_NOTES_FILE, SCRIPT_FILE } from "../rules.ts";
 import type { ResolveConnection } from "../resolve/connection.ts";
@@ -113,20 +113,23 @@ export async function gitOk(cwd: string, args: string[], input?: string): Promis
 
 const AGENT_NAMES: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
 
-/** `create_timeline {"name":"Cut"}` for a Resolve call that writes; null for reads and other tools. */
-export function resolveWriteAction(tool: string | undefined, input: unknown): string | null {
-  if (!tool || !isResolveWrite(tool)) return null;
+/** `create_timeline {"name":"Cut"}` for a call that changes Resolve or a graphic; null for reads and other tools. */
+export function writeAction(tool: string | undefined, input: unknown): string | null {
+  if (!tool || !(isResolveWrite(tool) || isGraphicWrite(tool))) return null;
   const name = tool.split("__").at(-1)!;
   const args = input && typeof input === "object" ? JSON.stringify(input) : "";
   const line = args && args !== "{}" ? `${name} ${args}` : name;
   return line.length > 240 ? `${line.slice(0, 239)}…` : line;
 }
 
+/** The same for a Resolve call that writes only. */
+export const resolveWriteAction = (tool: string | undefined, input: unknown) => (tool && isResolveWrite(tool) ? writeAction(tool, input) : null);
+
 /** Puts recent history ahead of the first message of a chat, so a fresh agent knows what changed. */
 export function withHistoryContext(context: string, text: string): string {
   if (!context) return text;
   return `<edit_history>
-Recent saves of the Resolve project, newest first, from the Git history in your working folder. Use git log and git show for details.
+Recent saves in the edit history, newest first, from the Git history in your working folder. Use git log and git show for details.
 ${context}
 </edit_history>
 

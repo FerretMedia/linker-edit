@@ -19,7 +19,10 @@ interface KindRules {
    * app-wide; GIMP's calls queue, so a turn in it runs beside the others.
    */
   worksIn: WorksIn;
-  /** The panels beside its chat. Without "file" it has no PROJECT.md. */
+  /**
+   * The panels beside its chat. Without "file" it has no PROJECT.md. With "history" it keeps an edit history of what it
+   * works on: the Resolve project's timelines, or the graphics.
+   */
   panels: readonly ProjectPanel[];
 }
 
@@ -27,7 +30,7 @@ interface KindRules {
 export const PROJECT_KINDS: Record<ProjectKind, KindRules> = {
   video: { ownsResolveProject: true, worksIn: "resolve", panels: ["preview", "history", "file"] },
   setup: { ownsResolveProject: false, worksIn: "resolve", panels: [] },
-  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic"] },
+  graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"] },
 };
 
 /**
