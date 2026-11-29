@@ -3,7 +3,8 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { SavedSkill, SkillImportResult } from "../../shared/protocol.ts";
+import { PROJECT_KINDS } from "../../shared/project-kind.ts";
+import type { ProjectKind, SavedSkill, SkillImportResult } from "../../shared/protocol.ts";
 import { FRONT_MATTER, skillBody } from "../collections/store.ts";
 import type { ImportedSkill } from "./import.ts";
 
@@ -18,6 +19,8 @@ export interface SkillRoot {
 export interface Skill {
   name: string;
   description: string;
+  /** The kind of project it is for, as the most specific root that names one says; null is every kind. */
+  kind: ProjectKind | null;
   sources: { label: string; file: string }[];
 }
 
@@ -61,6 +64,14 @@ function plainText(found: string): string {
   const value = found.replace(/^[>|][+-]?(?=\s|$)/, "").replace(/\s+/g, " ").trim();
   const [, quote, inner] = /^(["'])(.*)\1$/.exec(value) ?? [];
   return quote === '"' ? inner!.replaceAll('\\"', '"') : quote ? inner!.replaceAll("''", "'") : value;
+}
+
+const KIND = /^kind:[ \t]*(["']?)([\w-]+)\1[ \t]*$/m;
+
+/** The front matter's kind of project; null when it names none, or one this Linker-Edit doesn't know. */
+function kindOf(text: string): ProjectKind | null {
+  const value = KIND.exec(FRONT_MATTER.exec(text)?.[1] ?? "")?.[2]?.toLowerCase();
+  return value && Object.hasOwn(PROJECT_KINDS, value) ? (value as ProjectKind) : null;
 }
 
 /** A field of a skill's front matter as one line of plain text; "" when it has none. */
@@ -110,8 +121,11 @@ const description = (text: string) => frontMatterValue(text, "description").slic
 
 const capped = (text: string) => (text.length <= MAX_TEXT ? text : `${text.slice(0, MAX_TEXT)}\n\n(The rest is left out: a skill can be up to ${MAX_TEXT.toLocaleString("en-US")} characters.)`);
 
-/** The skills in these roots, most general root first. The most specific description wins. */
-export function listSkills(roots: SkillRoot[]): Skill[] {
+/**
+ * The skills in these roots, most general root first. The most specific description and kind win. With a kind of
+ * project, only the skills for it and those for every kind.
+ */
+export function listSkills(roots: SkillRoot[], forKind?: ProjectKind): Skill[] {
   const skills = new Map<string, Skill>();
   for (const { label, dir } of roots) {
     let names: string[] = [];
@@ -124,18 +138,18 @@ export function listSkills(roots: SkillRoot[]): Skill[] {
       const file = path.join(dir, name, SKILL_FILE);
       const text = readText(file);
       if (text === null) continue;
-      const skill = skills.get(name) ?? { name, description: "", sources: [] };
-      skills.set(name, { name, description: description(text) || skill.description, sources: [...skill.sources, { label, file }] });
+      const skill = skills.get(name) ?? { name, description: "", kind: null, sources: [] };
+      skills.set(name, { name, description: description(text) || skill.description, kind: kindOf(text) ?? skill.kind, sources: [...skill.sources, { label, file }] });
     }
   }
-  return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...skills.values()].filter(({ kind }) => !forKind || !kind || kind === forKind).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The skills in one folder, as the app lists them. */
 export function savedSkills(dir: string): SavedSkill[] {
-  return listSkills([{ label: "", dir }]).map(({ name, description: about, sources }) => {
+  return listSkills([{ label: "", dir }]).map(({ name, description: about, kind, sources }) => {
     const source = skillOrigin(readText(sources[0]!.file) ?? "")?.source;
-    return { name, description: about, file: sources[0]!.file, ...(source ? { source } : {}) };
+    return { name, description: about, file: sources[0]!.file, ...(kind ? { kind } : {}), ...(source ? { source } : {}) };
   });
 }
 
@@ -206,7 +220,7 @@ export function skillsSection(skills: Skill[]): string {
   if (skills.length === 0) return "";
   return `# Skills
 
-A skill says how a kind of work is done: Linker-Edit's way, then what the user and this project's brand, sub-brand and series add. Before you plan or change anything, read every skill the task needs with ${READ_SKILL}, and follow it. The user's rules above win over a skill, and no skill lifts rules 1 to 8.
+A skill says how a kind of work is done: Linker-Edit's way, then what the user and this project's brand, sub-brand and series add. Before you plan or change anything, read every skill the task needs with ${READ_SKILL}, and follow it. The user's rules above win over a skill, and no skill lifts the numbered rules at the top.
 
 ${skills.map(({ name, description: about, sources }) => `- ${name}: ${about} (${sources.map((source) => source.label).join(", ")})`).join("\n")}`;
 }
@@ -222,16 +236,19 @@ function skillFiles(roots: SkillRoot[], name: string): string[] {
   });
 }
 
-/** A skill's text from every root that has it, or one of its other files from the most specific root that has that. */
-export function readSkill(roots: SkillRoot[], name: string, file?: string): string {
-  const skills = listSkills(roots);
+/**
+ * A skill's text from every root that has it, or one of its other files from the most specific root that has that.
+ * With a kind of project, only a skill listed for it.
+ */
+export function readSkill(roots: SkillRoot[], name: string, file?: string, forKind?: ProjectKind): string {
+  const skills = listSkills(roots, forKind);
   const skill = skills.find((candidate) => candidate.name === name);
   // Agents ask for a skill's file as if it were a skill.
   const owner =
     skill || !SKILL_NAME.test(name)
       ? undefined
       : skills.find((other) => skillFiles(roots, other.name).some((found) => found === `${name}.md` || found.endsWith(`/${name}.md`)));
-  if (owner) return readSkill(roots, owner.name, `${name}.md`);
+  if (owner) return readSkill(roots, owner.name, `${name}.md`, forKind);
   if (!skill) throw new Error(skills.length ? `There is no skill "${name}". There are: ${skills.map((candidate) => candidate.name).join(", ")}.` : "There are no skills here.");
   if (file) {
     if (!file.split("/").every((part) => SAFE_PART.test(part))) throw new Error(`"${file}" isn't a path in the skill's folder, such as "references/interview.md".`);

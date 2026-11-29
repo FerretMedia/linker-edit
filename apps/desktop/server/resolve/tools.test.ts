@@ -9,8 +9,10 @@ import { findFfmpeg } from "../transcribe/tools.ts";
 import { ResolveError } from "./connection.ts";
 import { parseSilences } from "./media.ts";
 import { runResolveTool, type ToolContext } from "./run.ts";
+import { mainTimelineStills } from "./stills.ts";
 import { titleTemplate } from "./titles.ts";
 import { hasPython, pythonConnection } from "./testing.ts";
+import { recordOrigin } from "./versions.ts";
 
 const FAKE = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "DaVinciResolveScript.py"), "utf8");
 
@@ -53,7 +55,7 @@ function setup(state: object = STATE) {
     const result = await runResolveTool(connection, name, input, { ...context, ...extra });
     return { ...result, json: JSON.parse(result.text) as T };
   };
-  return { dir, project, calls, tool };
+  return { dir, project, calls, tool, connection };
 }
 
 const refusal = (promise: Promise<unknown>) =>
@@ -131,6 +133,48 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       ["ExportFrame", "AI - Cut", 0, { outputType: "file", maxDimension: 640, quality: 90 }],
       ["ExportFrame", "AI - Cut", 30, { outputType: "file", maxDimension: 640, quality: 90 }],
     ]);
+  });
+
+  it("takes stills spread over the main timeline for a thumbnail, and puts the timeline and playhead back", async () => {
+    const { connection, project, dir, calls } = setup({ ...STATE, project: { ...STATE.project, current: "AI - Cut" } });
+    recordOrigin(project, "t2", { id: "t1", name: "Edit" });
+    const stills = path.join(dir, "stills");
+    fs.mkdirSync(stills);
+    // "AI - Cut" is open, a new version of the main timeline "Edit".
+    const taken = await mainTimelineStills(connection, project, stills, 6);
+    expect(taken.timeline).toBe("Edit");
+    expect(taken.files.map((file) => path.relative(stills, file))).toEqual(["frame-0-90004.jpg", "frame-1-90012.jpg", "frame-2-90020.jpg", "frame-3-90029.jpg", "frame-4-90037.jpg", "frame-5-90045.jpg"]);
+    for (const file of taken.files) expect(fs.statSync(file).size).toBeGreaterThan(0);
+    // Edit is 50 frames from 90000 at 25 fps: the middle of each sixth, big enough for a thumbnail, and nothing moved.
+    expect(calls().filter((call) => call[0] === "ExportFrame")).toEqual(
+      [4, 12, 20, 29, 37, 45].map((offset) => ["ExportFrame", "Edit", offset, { outputType: "file", maxDimension: 1920, quality: 90 }]),
+    );
+    expect(calls().filter((call) => call[0] === "SetCurrentTimecode" || call[0] === "SetCurrentTimeline")).toEqual([]);
+  });
+
+  it("takes a thumbnail's stills at the playhead on a Resolve without ExportFrame, and puts the timeline and playhead back", async () => {
+    const { connection, project, dir, calls } = setup({ ...STATE, resolve_before_21_1_2: true, project: { ...STATE.project, current: "AI - Cut" } });
+    recordOrigin(project, "t2", { id: "t1", name: "Edit" });
+    const stills = path.join(dir, "stills");
+    fs.mkdirSync(stills);
+    const taken = await mainTimelineStills(connection, project, stills, 6);
+    expect(taken.files.map((file) => path.relative(stills, file))).toEqual(["frame-0-90004.png", "frame-1-90012.png", "frame-2-90020.png", "frame-3-90029.png", "frame-4-90037.png", "frame-5-90045.png"]);
+    // The middle of each sixth, then the playhead back where it was.
+    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual([
+      "01:00:00:04",
+      "01:00:00:12",
+      "01:00:00:20",
+      "01:00:01:04",
+      "01:00:01:12",
+      "01:00:01:20",
+      "01:00:00:00",
+    ]);
+    expect(calls().filter((call) => call[0] === "SetCurrentTimeline")).toEqual([
+      ["SetCurrentTimeline", "Edit"],
+      ["SetCurrentTimeline", "AI - Cut"],
+    ]);
+    // With the main timeline open, its stills are its own.
+    expect((await mainTimelineStills(setup().connection, project, stills, 1)).timeline).toBe("Edit");
   });
 
   it.skipIf(!ffmpeg)("shows moments of a media file, and finds its silences", async () => {

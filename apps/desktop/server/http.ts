@@ -157,14 +157,12 @@ async function transcribe(app: App, { files, language }: Record<string, unknown>
   return { text: await app.transcribe(files, typeof language === "string" ? language : undefined) };
 }
 
-async function resolveTool(app: App, { tool, input }: Record<string, unknown>) {
-  if (typeof tool !== "string") throw new Error("tool must be a tool name.");
-  return app.resolveTool(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
-}
+type ToolRoute = (tool: string, input: Record<string, unknown>, thread?: unknown) => Promise<unknown>;
 
-async function libraryTool(app: App, { tool, input }: Record<string, unknown>) {
+/** An agent's tool call: the tool, its input, and the thread its MCP server says it works for. */
+async function toolCall(run: ToolRoute, { tool, input, thread }: Record<string, unknown>) {
   if (typeof tool !== "string") throw new Error("tool must be a tool name.");
-  return app.libraryTool(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
+  return run(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {}, thread);
 }
 
 export interface RemoteRoutes {
@@ -208,7 +206,7 @@ const CORS = {
 
 /** Routes a <video>, <img> or <audio> plays from, which take a media ticket (?t=) instead of a header. */
 const isMediaRoute = (urlPath: string) =>
-  urlPath.startsWith("/preview/") || urlPath.startsWith("/media/") || urlPath.startsWith("/library/") || urlPath === "/api/timeline";
+  ["/preview/", "/media/", "/library/", "/graphic/", "/template/"].some((prefix) => urlPath.startsWith(prefix)) || urlPath === "/api/timeline";
 
 /** The session in Sec-WebSocket-Protocol: exactly "linker-edit" and "bearer.<session>"; null for anything else. */
 export function subprotocolSession(header: string | undefined): string | null {
@@ -530,24 +528,33 @@ export function createServer(
       }
       return;
     }
+    // A GIMP file dropped or picked on a Templates list, copied in as it arrives. Any web page can POST to localhost,
+    // so on this computer only its own pages may.
+    if (urlPath === "/api/templates") {
+      if (req.method !== "POST" || (source === "local" && !isAllowedOrigin(req.headers.origin, req.headers.host))) {
+        json(403, { error: "Not allowed." });
+        return;
+      }
+      app.addTemplate(query.get("collection") || null, query.get("name") ?? "", req).then(
+        (added) => json(200, added),
+        (error: unknown) => json(400, { error: error instanceof Error ? error.message : String(error) }),
+      );
+      return;
+    }
     if (urlPath === "/api/transcribe") {
       handleAgentCall(apiToken, req, res, (body) => transcribe(app, body));
       return;
     }
-    if (urlPath === "/api/resolve-tool") {
-      handleAgentCall(apiToken, req, res, (body) => resolveTool(app, body));
-      return;
-    }
-    if (urlPath === "/api/library-tool") {
-      handleAgentCall(apiToken, req, res, (body) => libraryTool(app, body));
-      return;
-    }
-    const run = { "/api/study-tool": app.studyTool, "/api/brief-tool": app.briefTool, "/api/skill-tool": app.skillTool }[urlPath];
+    const run: ToolRoute | undefined = {
+      "/api/resolve-tool": app.resolveTool,
+      "/api/library-tool": app.libraryTool,
+      "/api/study-tool": app.studyTool,
+      "/api/brief-tool": app.briefTool,
+      "/api/skill-tool": app.skillTool,
+      "/api/graphic-tool": app.graphicTool,
+    }[urlPath];
     if (run) {
-      handleAgentCall(apiToken, req, res, async ({ tool, input }) => {
-        if (typeof tool !== "string") throw new Error("tool must be a tool name.");
-        return run(tool, input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
-      });
+      handleAgentCall(apiToken, req, res, (body) => toolCall(run, body));
       return;
     }
     // Plays library files on the library page. Every request already passed the gate above: this computer, or
@@ -611,6 +618,36 @@ export function createServer(
     if (urlPath.startsWith("/preview/")) {
       const preview = app.previewFile(urlPath.slice("/preview/".length));
       if (preview) sendFile(req, res, preview, "video/mp4");
+      else res.writeHead(404).end();
+      return;
+    }
+    // /graphic/<project id>/<name>.png: a graphic project's latest render of one graphic. With /<commit> before the
+    // name: as it was in that save of its history, which never changes.
+    if (urlPath.startsWith("/graphic/")) {
+      const [projectId = "", ...rest] = urlPath.slice("/graphic/".length).split("/");
+      const file = rest.pop() ?? "";
+      const name = file.endsWith(".png") ? file.slice(0, -".png".length) : null;
+      if (name !== null && rest.length === 1) {
+        app.graphicVersion(projectId, rest[0]!, name).then(
+          (png) => {
+            if (!png) return void res.writeHead(404).end();
+            res.writeHead(200, { "content-type": "image/png", "content-length": png.length, "cache-control": "private, max-age=31536000, immutable" });
+            res.end(req.method === "HEAD" ? undefined : png);
+          },
+          () => res.writeHead(500).end(),
+        );
+        return;
+      }
+      const render = name !== null && rest.length === 0 ? app.graphicRender(projectId, name) : null;
+      if (render) sendFile(req, res, render, "image/png");
+      else res.writeHead(404).end();
+      return;
+    }
+    // /template/<collection id, or "own">/<name>.png: a template's preview.
+    if (urlPath.startsWith("/template/")) {
+      const [owner = "", file = "", ...rest] = urlPath.slice("/template/".length).split("/");
+      const preview = rest.length === 0 && file.endsWith(".png") ? app.templatePreview(owner, file.slice(0, -".png".length)) : null;
+      if (preview) sendFile(req, res, preview, "image/png");
       else res.writeHead(404).end();
       return;
     }

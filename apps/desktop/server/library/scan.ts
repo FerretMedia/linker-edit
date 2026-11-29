@@ -8,7 +8,7 @@ import type { LibraryFolder, LibraryKind } from "../../shared/protocol.ts";
 
 export const AUDIO = new Set([".wav", ".mp3", ".aif", ".aiff", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".caf"]);
 export const VIDEO = new Set([".mov", ".mp4", ".m4v", ".mxf", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".braw", ".r3d", ".mpg", ".mpeg"]);
-export const IMAGE = new Set([".png", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".exr", ".dpx", ".tga", ".bmp", ".gif", ".webp", ".heic", ".svg"]);
+export const IMAGE = new Set([".png", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".xcf", ".exr", ".dpx", ".tga", ".bmp", ".gif", ".webp", ".heic", ".svg"]);
 export const LUT = new Set([".cube", ".3dl", ".dat", ".mga", ".m3d", ".look", ".ilut", ".olut", ".csp"]);
 
 /** Which files each kind of folder lists; "other" lists every file. */

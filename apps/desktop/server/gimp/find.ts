@@ -4,25 +4,13 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { GimpStatus } from "../../shared/protocol.ts";
 
 export const GIMP_DOWNLOAD_URL = "https://www.gimp.org/downloads/";
 const MIN_VERSION = [3, 2] as const;
 
-export type GimpStatus =
-  | {
-      state: "found";
-      /** gimp-console, which the bridge runs in. */
-      console: string;
-      /** The GIMP app, for opening a file in the user's own GIMP. */
-      app: string;
-      version: string;
-    }
-  | {
-      state: "not_installed";
-      download: typeof GIMP_DOWNLOAD_URL;
-      /** A GIMP older than 3.2 is installed, which can't run the bridge. */
-      tooOld?: string;
-    };
+/** What a look for GIMP finds. */
+export type FoundGimp = Exclude<GimpStatus, { state: "checking" }>;
 
 interface Install {
   console: string[];
@@ -73,7 +61,7 @@ export interface FindOptions {
   version?: (consoleFile: string) => Promise<string | null>;
 }
 
-export async function findGimp(options: FindOptions = {}): Promise<GimpStatus> {
+export async function findGimp(options: FindOptions = {}): Promise<FoundGimp> {
   const { platform = process.platform, env = process.env, home = os.homedir(), version = gimpVersion } = options;
   let tooOld: string | undefined;
   for (const install of installs(platform, env, home)) {

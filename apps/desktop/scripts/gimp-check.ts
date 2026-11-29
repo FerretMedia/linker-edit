@@ -33,7 +33,7 @@ const failures: string[] = [];
 
 async function call(tool: string, input: Record<string, unknown>) {
   const started = performance.now();
-  const reply = await runGraphicTool(tool, input, { projectDir, gimp });
+  const reply = await runGraphicTool(tool, input, { projectDir, templates: [], gimp });
   const ms = Math.round(performance.now() - started);
   const pid = gimp.pid();
   if (pid) pids.add(pid);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ChatItem } from "#shared/protocol.ts";
-  import { formatJson, isResolveTool, toolLabel, toolSummary } from "#lib/labels.ts";
+  import { formatJson, isGimpTool, isResolveTool, toolLabel, toolSummary } from "#lib/labels.ts";
   import ToolIcon, { type ToolIconKind } from "./ToolIcon.svelte";
 
   let { item }: { item: Extract<ChatItem, { kind: "tool" }> } = $props();
@@ -9,6 +9,7 @@
   const icon = $derived.by((): ToolIconKind => {
     const name = item.name;
     if (isResolveTool(name)) return "resolve";
+    if (isGimpTool(name)) return "graphic";
     if (name === "shell" || name === "Bash") return "terminal";
     if (name === "Read") return "read";
     if (name === "Edit" || name === "Write" || name === "edit files") return "edit";

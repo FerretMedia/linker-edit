@@ -119,7 +119,7 @@ export function filterFiles(files: readonly string[], filter: string): string[] 
 const FILE_KINDS: Record<string, "video" | "audio" | "image"> = Object.fromEntries([
   ...["mp4", "mov", "mxf", "mkv", "avi", "m4v", "webm", "braw", "r3d", "ari", "mts", "m2ts", "wmv", "mpg", "mpeg", "3gp"].map((ext) => [ext, "video"]),
   ...["wav", "mp3", "aac", "m4a", "flac", "aif", "aiff", "ogg", "opus", "wma"].map((ext) => [ext, "audio"]),
-  ...["png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp", "heic", "svg", "psd", "exr", "dpx"].map((ext) => [ext, "image"]),
+  ...["png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp", "heic", "svg", "psd", "xcf", "exr", "dpx"].map((ext) => [ext, "image"]),
 ]);
 
 /** What a file holds by its extension, for its icon in the folder picker. */

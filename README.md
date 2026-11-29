@@ -13,6 +13,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Chat with Claude or Codex** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
 - **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. Brand setup threads keep their tool rows.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
+- **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
 - **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
 - **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
 - **You decide what becomes the real edit.** When you're happy with an AI version of a timeline, click **Use as main timeline** in the preview. It takes your timeline's name, and your old one stays next to it as `<name> (before AI …)`.
@@ -47,6 +48,7 @@ Priorities come from real use. If something here matters to you, or is missing, 
 - **DaVinci Resolve Studio 21.1.2 or newer**, which comes with its own MCP server (`ResolveMCP`). Linker-Edit finds it in Resolve's install folder. Set Preferences → System → General → *External scripting using* to **Local**, and restart Resolve after changing it. The free edition has no MCP server.
 - **Claude Code** (`claude`, logged in) and/or **Codex** (`codex`, logged in). Linker-Edit uses your sign-in, but not your own setup for coding: chats leave out your skills, your global `CLAUDE.md`, connectors such as Gmail, and for Claude your MCP servers. Codex is told to ignore your global `AGENTS.md`, and still loads the MCP servers in its `config.toml`.
 - **[Git](https://git-scm.com)**, for the edit history.
+- **[GIMP](https://www.gimp.org/downloads/) 3.2 or newer**, only for graphic projects.
 
 ## Install
 
@@ -164,7 +166,7 @@ These refusals run in a hook that Claude's `bypassPermissions` doesn't skip. Cod
 
 ## Projects and threads
 
-A **project** is one Resolve project with its own folder: its edit history, `PROJECT.md` (what this video is, kept by the agent), exports, and its **threads**. A thread is one chat with an agent. Start a new one with the pen icon at the top of the sidebar; rename, archive or delete one with a right-click.
+A **project** is one Resolve project with its own folder: its edit history, `PROJECT.md` (what this video is, kept by the agent), exports, and its **threads**. A project can also be a graphic made in GIMP; see [Graphics in GIMP](#graphics-in-gimp). A thread is one chat with an agent. Start a new one with the pen icon at the top of the sidebar; rename, archive or delete one with a right-click.
 
 The sidebar lists every project's threads together, like T3 Code: **pinned** threads on top, then the **active** ones, newest first. At the bottom are shelves you open and close: **Working** (turns running now; a thread that finishes or asks for an approval goes back to the top), **Snoozed** and **Settled**. Hover a thread to **Settle** it when you're done with it, or to snooze it; the open thread then moves on to the next one. Threads with no activity for a week settle by themselves (Settings → Sidebar: turn it off or pick 1 to 90 days), and writing in a settled thread brings it back. The folder button next to Search lists one project's threads: click a project, Shift+click to add another, **All projects** to list them all again. It also has **Add project**, and each project's pin, settings and right-click menu. Prefer a folder per project? Turn on **Group threads into project folders** in Settings.
 
@@ -195,12 +197,45 @@ Resolve doesn't have to be running when you send a message. When the task needs 
 - **Database:** any project in the database Resolve has open, local or network (PostgreSQL). To add one from another database, switch to that database in Resolve's Project Manager first.
 - **Cloud:** a Blackmagic Cloud project, by its name. You open it in Resolve's Project Manager yourself, and Linker-Edit picks it up once it's open: [Blackmagic Cloud's terms](https://static.cloud.blackmagicdesign.com/html/terms) don't allow scripts to use the service, so Linker-Edit never opens, creates, uploads or syncs cloud projects. If it's open in Resolve now, use **Open in Resolve** instead.
 - **Folder:** a project folder from another computer, such as a teammate's edit history you cloned.
+- **Graphic in GIMP**, at the top: a graphic instead of a video; see [Graphics in GIMP](#graphics-in-gimp).
 
 Folder fields list the folders as you type, like T3 Code's **Add project**. Use ↑/↓ to choose a folder, and Enter or Tab to open it. Enter with no folder chosen picks the path you typed. Project folders are marked **Linker-Edit project**. The folders listed are on the project's computer, even when you use it from another one. For a project on the computer in front of you, **Browse…** in the desktop app also opens the system's folder dialog.
 
 A project with no Resolve project yet links itself to the one open in Resolve with its first message. To link it to another one later, open that one in Resolve and use **Project settings**. Projects stay linked when you rename them in Resolve.
 
+A file field, such as the GIMP file a graphic starts from, works the same, and also lists the files it takes.
+
 Each project folder has a `linker-edit.json` that says which Resolve project it belongs to. It's committed with the edit history, so a teammate who clones it gets the link. What differs per computer, such as the database name and the cloud media folder, stays in `.linker-edit/local.json`, which Git ignores. Removing a project from Linker-Edit keeps its folder.
+
+## Graphics in GIMP
+
+A project can be a **graphic** instead of a video: a YouTube thumbnail, a social post or a banner, made in GIMP 3.2 or newer by its agent. In **Add project**, choose **Graphic in GIMP**, name it, and start from one of your [templates](#templates), from a size (YouTube thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920), or from **a GIMP file** anywhere on the computer. A template or file is copied into the project's `graphics/` folder and stays as it is. A blank graphic is made in GIMP, so it needs GIMP installed.
+
+- The agent works with Linker-Edit's own GIMP tools, in a GIMP it starts in the background without a window. It reads the layers first, changes the words in text layers, puts photos into slot layers named like `{photo}`, adds text and shapes, renders to look at its work, and exports. It gets none of the Resolve tools, and a graphic thread never waits for Resolve: it runs while another thread edits a video.
+- **The Graphic panel** shows the agent's latest render, and the next one as soon as it's made. `graphics/<name>.xcf` is the GIMP file, `renders/` holds the latest look at each graphic, and `exports/` the files to upload.
+- **Open in GIMP** opens the graphic in your own GIMP, on the computer it's on, to finish it by hand. When you save there, the agent loads your version before its next step. GIMP doesn't load a file again by itself, though: when the agent or a restore changes a graphic after you opened it, the panel says so. Use **File → Revert** in GIMP, or open it again from the panel, before you save there, or your save undoes that change.
+- **History** lists a version of the graphics after each turn that changed them, and one for what you saved in GIMP before the next turn, each with its render. **Restore** puts a version back as a new version, so restoring the one before it undoes the restore. It waits while the agent works. The versions are Git commits of `graphics/` and `renders/` in the project's folder.
+- In a graphic project, the status at the bottom of the sidebar is GIMP's instead of Resolve's, with a link to gimp.org when it isn't installed. Click it to look for GIMP again.
+- In Supervised mode each change to a graphic shows Allow/Deny.
+
+### Templates
+
+A template is a GIMP file of yours that graphics start from: its text layers hold the words to change, and layers named like `{photo}` are slots for pictures. **Your own** templates, at the top of the **Brands** page, are for every graphic. Each brand, sub-brand and series has its own **Templates** too, and a project gets them stacked like skills: Your own, then its brand's, sub-brand's and series'. A template of the same name further down takes the place of the one above.
+
+- **Add one** by dropping GIMP files (`.xcf`) on a Templates list, or with **Add templates**. Each is copied in, and your file stays where it is. One with the name of a template that's there replaces it once you agree. They're kept in `templates/` next to your settings (`~/LinkerEdit/templates/`), and in each brand's, sub-brand's or series' `collections/<name>/templates/`.
+- Each template shows a **preview** GIMP renders, kept in `.previews/` next to it and made again when the file changes. Without GIMP there are no previews, but the templates still work.
+- In **Add project**, the Graphic form shows the templates of the brand or series you pick, with their previews, above the sizes. The agent finds them too: `list_templates` gives it each one's size, layers and preview, and it starts a graphic from one by name.
+- **Edit** on a template opens the template itself as a graphic project, `<name> template`, in its brand, sub-brand or series. There the agent's changes and your saves in **Open in GIMP** go into the template, not a copy, and it can't make other graphics. Before each turn there, and before Open in GIMP, Linker-Edit copies the template into the project's `backups/` folder, unless it's unchanged since the last copy. The Graphic panel lists these **earlier versions**; **Put back** restores one, after copying the template as it is, so putting back can be undone too.
+- **Remove** deletes a template's file from the list's folder. Graphics already made from it keep their copy.
+
+### A video's thumbnail
+
+**Thumbnail**, at the top of a video project, starts its YouTube thumbnail in one click. Linker-Edit takes 6 stills of the video in Resolve and makes a graphic project, `<video> thumbnail`, in the video's brand, sub-brand or series, with the stills in its `stills/` folder. Its agent starts at once, with the video's title and the stills.
+
+- The stills are spread evenly over the video's main timeline. That's the timeline open in Resolve, or, when an AI timeline is open, the timeline it's a new version of. Taking them holds Resolve for a few seconds, like a preview render, so it waits until no thread is working in Resolve. Resolve's timeline, playhead and page are put back after.
+- The video has to be open in Resolve. When it isn't, or Resolve isn't running, nothing is made and Linker-Edit says what to open. A graphic's agent can't reach Resolve to take the stills later.
+- It starts from the template with "thumbnail" in its name, from the most specific folder that has one: the series', sub-brand's, brand's, then Your own. Without one, it starts from a blank 1280×720 graphic.
+- The title is the heading of the video's `PROJECT.md`, which **New video** writes from its brief, or else the project's name.
 
 ## Edit history
 

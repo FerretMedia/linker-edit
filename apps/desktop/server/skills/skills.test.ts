@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BRIEF_TOOLS } from "../collections/tools.ts";
 import { APP_ROOT } from "../config.ts";
+import { GRAPHIC_TOOLS } from "../gimp/tools.ts";
 import { LIBRARY_TOOLS } from "../library/tools.ts";
 import { RESOLVE_TOOLS } from "../resolve/tools.ts";
 import { AUTONOMOUS_RULES } from "../rules.ts";
@@ -63,6 +64,13 @@ describe("imported skills", () => {
     expect(result).toMatchObject({ imported: ["sound"], replaced: [], skipped: [{ path: "color", reason: expect.stringMatching(/^Couldn't write it: /) }] });
     expect(readSkill(roots, "color")).toMatch(/Warm\.$/);
     expect(fs.readdirSync(own()).sort()).toEqual(["color", "sound"]);
+  });
+
+  it("say the kind of project their file names", () => {
+    write("series", "thumbnails/SKILL.md", "---\nname: thumbnails\nkind: graphic\n---\n\nYellow.");
+    expect(savedSkills(own())).toMatchObject([{ name: "thumbnails", kind: "graphic" }]);
+    expect(savedSkills(path.join(dir, "shipped"))[0]).not.toHaveProperty("kind");
+    removeSkill(own(), "thumbnails");
   });
 
   it("are removed by name only", () => {
@@ -157,6 +165,34 @@ describe("skills", () => {
     expect(() => readSkill(roots, "../color")).toThrow('There is no skill "../color". There are: color, sound.');
   });
 
+  it("are listed and read only in projects of the kind their front matter names, and without one in every project", () => {
+    write("shipped", "thumbnails/SKILL.md", "---\nname: thumbnails\nkind: graphic\ndescription: Big words.\n---\n\nThree words at most.");
+    write("shipped", "color/SKILL.md", "---\nkind: 'Video'\ndescription: Grading.\n---\n\nBalance first.");
+    write("workspace", "logo/SKILL.md", "---\nkind: banner\ndescription: Where the logo goes.\n---\n\nTop left.");
+    const names = (kind?: "video" | "graphic" | "setup") => listSkills(roots, kind).map(({ name }) => name);
+    expect(names("graphic")).toEqual(["logo", "sound", "thumbnails"]);
+    expect(names("video")).toEqual(["color", "logo", "sound"]);
+    expect(names("setup")).toEqual(["logo", "sound"]);
+    expect(listSkills(roots).map(({ name, kind }) => [name, kind])).toEqual([
+      ["color", "video"],
+      ["logo", null],
+      ["sound", null],
+      ["thumbnails", "graphic"],
+    ]);
+
+    expect(readSkill(roots, "thumbnails", undefined, "graphic")).toContain("Three words at most.");
+    expect(() => readSkill(roots, "color", undefined, "graphic")).toThrow('There is no skill "color". There are: logo, sound, thumbnails.');
+    expect(() => readSkill(roots, "skin", undefined, "graphic")).toThrow(/no skill "skin"/);
+    expect(readSkill(roots, "skin", undefined, "video")).toBe("Skin on the line.");
+
+    // A brand's part without a kind keeps Linker-Edit's; one with a kind moves the whole skill.
+    write("workspace", "thumbnails/SKILL.md", "Yellow words.");
+    expect(names("video")).not.toContain("thumbnails");
+    write("series", "thumbnails/SKILL.md", "---\nkind: video\n---\n\nFor the video's end card.");
+    expect(names("video")).toContain("thumbnails");
+    expect(names("graphic")).not.toContain("thumbnails");
+  });
+
   it("cuts off a skill that is too long", () => {
     write("shipped", "color/SKILL.md", "x".repeat(30_000));
     expect(readSkill(roots, "color").length).toBeLessThan(20_500);
@@ -166,23 +202,36 @@ describe("skills", () => {
 describe("the skills Linker-Edit ships", () => {
   const shipped = path.join(APP_ROOT, "skills");
   const skills = listSkills([{ label: "Linker-Edit", dir: shipped }]);
-  const files = skills.flatMap(({ name }) => fs.readdirSync(path.join(shipped, name)).map((file) => [name, file] as const));
-  const tools = [...RESOLVE_TOOLS, ...LIBRARY_TOOLS, ...STUDY_TOOLS, ...BRIEF_TOOLS, READ_SKILL_TOOL];
+  const files = skills.flatMap(({ name, kind }) => fs.readdirSync(path.join(shipped, name)).map((file) => [name, file, kind] as const));
+  /** A tool's name, its arguments' names, and the values an argument takes from a list. */
+  const words = (tools: { name: string; inputSchema: { properties?: object } }[]) =>
+    tools.flatMap(({ name, inputSchema }) => [
+      name,
+      ...Object.entries(inputSchema.properties ?? {}).flatMap(([argument, schema]) => [argument, ...((schema as { enum?: string[] }).enum ?? [])]),
+    ]);
   // transcribe is linkerMcp.ts's own; list_luts is on Resolve's MCP server.
-  const words = new Set(["transcribe", "list_luts", ...tools.flatMap((tool) => [tool.name, ...Object.keys(tool.inputSchema.properties ?? {})])]);
+  const video = new Set(["transcribe", "list_luts", ...words([...RESOLVE_TOOLS, ...LIBRARY_TOOLS, ...STUDY_TOOLS, ...BRIEF_TOOLS, READ_SKILL_TOOL])]);
+  const graphic = new Set(words([...GRAPHIC_TOOLS, READ_SKILL_TOOL]));
 
-  it("have video-editing, which the rules for working alone start from, and say when to read them", () => {
+  it("have video-editing, which the rules for working alone start from, and say when to read them and for which kind of project", () => {
     expect(AUTONOMOUS_RULES).toContain("video-editing skill");
     expect(skills.map(({ name }) => name)).toContain("video-editing");
-    for (const skill of skills) expect(skill.description.length, skill.name).toBeGreaterThan(40);
+    for (const skill of skills) {
+      expect(skill.description.length, skill.name).toBeGreaterThan(40);
+      expect(["video", "graphic"], skill.name).toContain(skill.kind);
+    }
   });
 
-  it.each(files)("%s/%s can be read, is short, and names only tools, skills and files that exist", (name, file) => {
+  it.each(files)("%s/%s can be read, is short, and names only tools, skills and files its kind of project has", (name, file, kind) => {
     const text = file === "SKILL.md" ? readSkill([{ label: "Linker-Edit", dir: shipped }], name) : readSkill([{ label: "Linker-Edit", dir: shipped }], name, file);
     expect(text.length).toBeLessThan(6_000);
     const named = [...text.matchAll(/`([a-z]+(?:[_-][a-z]+)*(?:\.md)?)`/g)].map((match) => match[1]!);
     const exists = (word: string) =>
-      word.endsWith(".md") ? fs.existsSync(path.join(shipped, name, word)) : word.includes("-") ? skills.some((skill) => skill.name === word) : !word.includes("_") || words.has(word);
+      word.endsWith(".md")
+        ? fs.existsSync(path.join(shipped, name, word))
+        : word.includes("-")
+          ? skills.some((skill) => skill.name === word && skill.kind === kind)
+          : !word.includes("_") || (kind === "graphic" ? graphic : video).has(word);
     expect(named.filter((word) => !exists(word))).toEqual([]);
   });
 });

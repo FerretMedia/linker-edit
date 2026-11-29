@@ -83,11 +83,11 @@ export interface ThreadSummary extends ThreadSidebarState {
 }
 
 /**
- * What a project is: a video, edited in its Resolve project, or a brand's, sub-brand's or series' setup threads, where
- * the agent studies example videos and finished projects and writes the brief. A setup project has no Resolve project
- * and never gets one. What differs per kind is in shared/project-kind.ts.
+ * What a project is: a video, edited in its Resolve project; a brand's, sub-brand's or series' setup threads, where
+ * the agent studies example videos and finished projects and writes the brief; or a graphic, such as a thumbnail,
+ * made in GIMP. Only a video has a Resolve project. What differs per kind is in shared/project-kind.ts.
  */
-export type ProjectKind = "video" | "setup";
+export type ProjectKind = "video" | "setup" | "graphic";
 
 export interface ProjectSummary extends ProjectSidebarState {
   id: string;
@@ -147,7 +147,68 @@ export type ProjectSource =
   /** A Blackmagic Cloud project by name. Linker-Edit never opens it: you open it in Resolve yourself. */
   | { kind: "cloud"; name: string }
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
-  | { kind: "folder"; dir: string };
+  | { kind: "folder"; dir: string }
+  /**
+   * A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer or of a template
+   * of the brand, sub-brand or series it goes in (or Your own), by name. What it's copied from stays as it is.
+   */
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } };
+
+/** The sizes a new graphic starts at, in pixels. Their names are in src/lib/labels.ts. */
+export const GRAPHIC_PRESETS = {
+  youtube_thumbnail: [1280, 720],
+  square: [1080, 1080],
+  portrait: [1080, 1350],
+  story: [1080, 1920],
+} as const;
+
+export type GraphicPreset = keyof typeof GRAPHIC_PRESETS;
+
+/** GIMP on the server's computer, which graphic projects are made in. */
+export type GimpStatus =
+  | { state: "checking" }
+  | {
+      state: "found";
+      /** gimp-console, which the graphic tools run in. */
+      console: string;
+      /** The GIMP app, for opening a graphic in the user's own GIMP. */
+      app: string;
+      version: string;
+    }
+  | {
+      state: "not_installed";
+      download: string;
+      /** A GIMP older than 3.2 is installed, which can't run the graphic tools. */
+      tooOld?: string;
+    };
+
+/** A GIMP file new graphics start from: one of Your own templates, or a brand's, sub-brand's or series'. */
+export interface TemplateSummary {
+  /** Its file name without .xcf, which Add project and the agent know it by. */
+  name: string;
+  /** Where it is, on the server's computer. */
+  file: string;
+  /** Its preview, which the server serves, and the template's size; null until GIMP has rendered it. */
+  preview: { url: string; width: number; height: number } | null;
+}
+
+/** A graphic project's newest graphic, for its panel. */
+export interface GraphicView {
+  /** graphics/<name>.xcf. */
+  name: string;
+  /** Its latest render, which the server serves; null before the first. */
+  render: { url: string; renderedAt: string } | null;
+  /**
+   * The user opened it in their own GIMP, and the agent or a restore from the history changed it after that. GIMP
+   * doesn't load a file again by itself, so saving there would undo that change.
+   */
+  outdatedInGimp: boolean;
+  /**
+   * Only in a project that changes a template itself (Edit template): the template's file, and its copies from before
+   * each turn and each Open in GIMP, newest first, to put one back.
+   */
+  template?: { file: string; backups: { name: string; savedAt: string }[] };
+}
 
 /** One folder in a FolderListing. */
 export interface FolderEntry {
@@ -218,6 +279,11 @@ export interface HistoryEntry {
   /** The Linker-Edit thread the agent's turn ran in; null for other saves. */
   thread: string | null;
   timelines: TimelineStrip[];
+  /**
+   * In a graphic project: the graphics the save changed, by name. Each one's render in it is at
+   * /graphic/<project id>/<commit>/<name>.png.
+   */
+  graphics: string[];
 }
 
 export type MediaKind = "video" | "image" | "audio" | "unsupported" | "missing";
@@ -584,13 +650,17 @@ export interface AppMeta {
   /** Every brand, sub-brand and series, brands first, each in the order it was made. */
   collections: CollectionSummary[];
   /** Linker-Edit's skills, which every project gets. Older servers listed your own here too. */
-  skills?: { name: string; description: string }[];
+  skills?: { name: string; description: string; kind?: ProjectKind }[];
   /** Your own skills, which every project gets too, in ~/LinkerEdit/skills. Missing from older servers. */
   ownSkills?: SavedSkill[];
   /** How your own skills stand with Linker. Missing from older servers. */
   ownSkillsSync?: SkillSync;
   /** Skills can be imported and updated from Git. Missing from older servers. */
   skillsFromGit?: boolean;
+  /** GIMP on this computer, for graphic projects. Missing from older servers, which make none. */
+  gimp?: GimpStatus;
+  /** Your own templates, under every brand's. Missing from older servers, which have none. */
+  templates?: TemplateSummary[];
 }
 
 export interface AppState extends AppMeta {
@@ -641,6 +711,22 @@ export type ClientMessage =
   | { type: "remove_project"; projectId: string }
   /** Saves the project open in Resolve, then opens this one. */
   | { type: "open_in_resolve"; projectId: string }
+  /** A graphic project for the video's YouTube thumbnail, with stills of its main timeline from Resolve, and its agent at work. */
+  | { type: "make_thumbnail"; projectId: string }
+  /** The open graphic project's newest graphic; while its panel is open, the server sends it again after each change. */
+  | { type: "load_graphic" }
+  /** Opens graphics/<name>.xcf in the user's own GIMP, on the server's computer. */
+  | { type: "open_in_gimp"; projectId: string; name: string }
+  /** Puts back a graphic project's graphics as they were in a save of its edit history, as a new save. */
+  | { type: "restore_version"; projectId: string; commit: string }
+  /** Looks for GIMP again, as after the user installed it. */
+  | { type: "refresh_gimp" }
+  /** Deletes a template: one of Your own for a null collectionId. A template comes in by POST /api/templates. */
+  | { type: "remove_template"; collectionId: string | null; name: string }
+  /** Opens a graphic project that changes the template itself, made on first use, and selects its thread. */
+  | { type: "edit_template"; collectionId: string | null; name: string }
+  /** In such a project, puts one of the template's copies back; the template as it was is copied first. */
+  | { type: "restore_template"; projectId: string; backup: string }
   | { type: "load_library" }
   /** Lists the folders in path on the server's computer; an empty path is the home folder. */
   | { type: "browse_folders"; requestId: number; path: string }
@@ -696,6 +782,8 @@ export type ServerMessage =
   | { type: "history"; projectId: string; entries: HistoryEntry[] }
   /** A project's PROJECT.md: on request, after a save, and after each turn in the project. file is its path. */
   | { type: "project_file"; projectId: string; file: string; text: string }
+  /** A graphic project's newest graphic: on request, and to the clients looking at the project after each change to one. */
+  | { type: "graphic"; projectId: string; graphic: GraphicView | null }
   | { type: "library"; library: ResolveLibrary | { error: string } }
   | { type: "folders"; requestId: number; listing: FolderListing | { error: string } }
   | { type: "skills_imported"; requestId: number; result: SkillImportResult | { error: string } }
@@ -904,6 +992,8 @@ export interface CollectionSummary {
   skills?: SavedSkill[];
   /** How its skills stand with Linker. Missing from older servers. */
   skillsSync?: SkillSync;
+  /** Its own templates; one of the same name as one above it takes that one's place. Missing from older servers. */
+  templates?: TemplateSummary[];
   /** The project that holds its setup threads; null until "Set up with AI" was used. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */
@@ -915,6 +1005,8 @@ export interface SavedSkill {
   name: string;
   /** What work it is for, as the agent's list says it. */
   description: string;
+  /** The kind of project it is for, from its front matter; missing is every kind. */
+  kind?: ProjectKind;
   /** Its SKILL.md. */
   file: string;
   /** The link to its folder in the Git repo it was imported from; missing for one that wasn't. */

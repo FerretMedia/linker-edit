@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Codex, CodexOptions, Thread, ThreadItem, ThreadOptions } from "@openai/codex-sdk";
-import type { ApprovalMode } from "../../shared/protocol.ts";
+import { PROJECT_KINDS } from "../../shared/project-kind.ts";
+import type { ApprovalMode, ProjectKind } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CODEX_DISABLED_RESOLVE_TOOLS } from "../policy.ts";
 import { LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
-import { linkerMcpCommand } from "../agents/commands.ts";
+import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
 
 function mcpResultText(item: Extract<ThreadItem, { type: "mcp_tool_call" }>): string | undefined {
@@ -61,19 +62,23 @@ function handleItem(item: ThreadItem, sink: TurnSink, turn: string) {
   }
 }
 
+const WORK: Record<ProjectKind, string> = { video: "a video edit in Linker-Edit", setup: "a video edit in Linker-Edit", graphic: "a graphic in Linker-Edit, made in GIMP" };
+
 // Codex always loads the user's global AGENTS.md as well, and has no setting to leave it out.
-const VIDEO_ONLY =
-  "This is a video edit in Linker-Edit, not a code repository. The AGENTS.md in the working folder is the only one that applies. Ignore the user's global AGENTS.md: do not follow it, and do not read the modes or skills it names.";
+const onlyThisFolder = (kind: ProjectKind) =>
+  `This is ${WORK[kind]}, not a code repository. The AGENTS.md in the working folder is the only one that applies. Ignore the user's global AGENTS.md: do not follow it, and do not read the modes or skills it names.`;
 
 // Codex's --config parsing hangs on backslash paths; Windows accepts forward slashes.
 const slashes = (value: string) => value.replaceAll("\\", "/");
 
-export function codexOptions(config: AppConfig): CodexOptions {
-  const linker = linkerMcpCommand(config);
-  const resolve = config.resolveMcp.command;
+/** Without a scope, a video project's. */
+export function codexOptions(config: AppConfig, scope?: AgentScope): CodexOptions {
+  const kind = scope?.kind ?? "video";
+  const linker = linkerMcpCommand(config, scope);
+  const resolve = PROJECT_KINDS[kind].worksIn === "resolve" ? config.resolveMcp.command : null;
   return {
     config: {
-      developer_instructions: VIDEO_ONLY,
+      developer_instructions: onlyThisFolder(kind),
       skills: { include_instructions: false },
       features: { apps: false, plugins: false },
       mcp_servers: {
@@ -119,7 +124,7 @@ export function codexThreadOptions(config: AppConfig, mode: ApprovalMode = "auto
 
 // No context meter or compaction: the SDK reports tokens summed over a turn, not the context size,
 // and runs no slash commands.
-export function createCodexSession(config: AppConfig, approvalMode: () => ApprovalMode = () => "auto", resumeId?: string): ProviderSession {
+export function createCodexSession(config: AppConfig, approvalMode: () => ApprovalMode = () => "auto", resumeId?: string, scope?: AgentScope): ProviderSession {
   // The SDK is loaded with the first turn, not when the server starts.
   let codex: Promise<Codex> | null = null;
   // The sandbox is set per thread, so a thread is picked up again with the other one when the mode changes.
@@ -129,7 +134,7 @@ export function createCodexSession(config: AppConfig, approvalMode: () => Approv
   return {
     resumeId: () => thread?.id ?? resumeId ?? null,
     async send(text, sink, signal) {
-      const sdk = await (codex ??= import("@openai/codex-sdk").then(({ Codex }) => new Codex(codexOptions(config))));
+      const sdk = await (codex ??= import("@openai/codex-sdk").then(({ Codex }) => new Codex(codexOptions(config, scope))));
       const mode = approvalMode();
       if (!thread && resumeId) thread = sdk.resumeThread(resumeId, codexThreadOptions(config, mode));
       else if (thread?.id && mode !== threadMode) thread = sdk.resumeThread(thread.id, codexThreadOptions(config, mode));

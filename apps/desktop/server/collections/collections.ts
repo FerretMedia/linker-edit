@@ -7,21 +7,24 @@ import {
   type CollectionSummary,
   type IconColor,
   type LinkerOrg,
+  type TemplateSummary,
   type SkillImportResult,
   type SkillSync,
   type SkippedFile,
 } from "../../shared/protocol.ts";
 import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
+import { graphicNames } from "../gimp/tools.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
-import { agentRules, AUTONOMOUS_RULES, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
+import { agentRules, AUTONOMOUS_RULES, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
 import { formatBytes, SKILL_IMPORT_LIMITS } from "../../shared/skillImport.ts";
 import { parseGitLink } from "../../shared/gitSource.ts";
 import { GitError, skillsFromGit, updatesFromGit } from "../skills/git.ts";
 import { parseSkillImport, type ImportedSkill } from "../skills/import.ts";
 import { listSkills, removeSkill, savedSkills, skillsSection, writeSkills, type SkillRoot } from "../skills/skills.ts";
 import { createSkillSync, type SkillsApi, type SyncFolder } from "../skills/sync.ts";
+import type { TemplateRoot } from "../templates/templates.ts";
 import { exampleName, RULES_FILE, skillBody, type CollectionStore, type SavedCollection } from "./store.ts";
 
 /** What the brands, sub-brands and series need from the app around them. */
@@ -31,6 +34,10 @@ export interface CollectionsHost {
   skills: SkillRoot[];
   /** Where your own skills are, which every project gets too. */
   ownSkills?: string;
+  /** Your own templates' folder, under every brand's; none in tests that leave it out. */
+  templates?: string;
+  /** A folder of templates as clients see it, with each one's preview. */
+  templateSummaries?: (root: TemplateRoot) => TemplateSummary[];
   projects(): SavedProject[];
   /** The Linker orgs of the person signed in, as Linker last listed them; null when nobody is signed in. */
   orgs(): LinkerOrg[] | null;
@@ -67,8 +74,9 @@ const MAX_EDITS = 30;
 
 export const ICON_COLORS: readonly IconColor[] = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"];
 
-/** A collection's own skills, next to its SKILL.md. */
+/** A collection's own skills and templates, next to its SKILL.md. */
 const SKILLS_DIR = "skills";
+const TEMPLATES_DIR = "templates";
 const KINDS = Object.keys(PARENT_KINDS) as CollectionKind[];
 const MAX_NAME = 80;
 // SKILL.md is for a style guide, not a book; this keeps a paste accident out of every prompt.
@@ -165,6 +173,22 @@ export function createCollections(host: CollectionsHost) {
   function skillsDir(id: string): string | null {
     const file = store.rulesFile(id);
     return file && path.join(path.dirname(file), SKILLS_DIR);
+  }
+
+  const OWN_TEMPLATES = "Your own";
+
+  /** One folder of templates: Your own for null, else the collection's; null when there is none. */
+  function templateRoot(collectionId: string | null): TemplateRoot | null {
+    if (collectionId === null) return host.templates ? { collectionId: null, label: OWN_TEMPLATES, dir: host.templates } : null;
+    const collection = collections.get(collectionId);
+    const file = collection && store.rulesFile(collection.id);
+    return file ? { collectionId, label: label(collection), dir: path.join(path.dirname(file), TEMPLATES_DIR) } : null;
+  }
+
+  /** The templates folders a graphic in this collection (null: in none) starts from: Your own, then its brand, sub-brand and series. */
+  function templateRoots(collectionId: string | null): TemplateRoot[] {
+    const chain = collectionId === null ? [] : lineage(collections, collections.get(collectionId));
+    return [null, ...chain.map((part) => part.id)].flatMap((id) => templateRoot(id) ?? []);
   }
 
   const skillRootsOf = (chain: SavedCollection[]): SkillRoot[] =>
@@ -427,13 +451,14 @@ export function createCollections(host: CollectionsHost) {
           examples: store.examples(collection.id),
           skills: savedSkills(skillsDir(collection.id) ?? ""),
           skillsSync: skillSync(collection),
+          templates: host.templateSummaries?.(templateRoot(collection.id)!),
           setupProjectId: projects.find((project) => project.kind === "setup" && project.collection?.id === collection.id)?.id ?? null,
           edits: collection.edits,
         }));
     },
 
-    /** Linker-Edit's skills. */
-    sharedSkills: () => listSkills(host.skills).map(({ name, description }) => ({ name, description })),
+    /** Linker-Edit's skills, each with the kind of project it is for. */
+    sharedSkills: () => listSkills(host.skills).map(({ name, description, kind }) => ({ name, description, ...(kind ? { kind } : {}) })),
 
     ownSkills: () => (host.ownSkills ? savedSkills(host.ownSkills) : []),
 
@@ -520,7 +545,9 @@ export function createCollections(host: CollectionsHost) {
 
     /**
      * The agent's rules for this project: the editing rules, then those of its brand, sub-brand, series and its
-     * own, each with the lessons learned there. A setup thread gets the setup assistant's rules instead.
+     * own, each with the lessons learned there, and the skills for its kind. A setup thread gets the setup assistant's
+     * rules instead, without skills: it writes a brief and changes nothing, and skills say how to do the work. A graphic
+     * gets the graphic rules with only its collections' and its skills.
      */
     rulesFor(project: SavedProject): string {
       const chain = collectionChain(collections, project);
@@ -532,12 +559,22 @@ export function createCollections(host: CollectionsHost) {
       }
       // Like a repository inside folders with instructions of their own: each heading names the file it is from.
       const sources: RuleSource[] = chain.map((part) => ({ heading: `${label(part)} (${store.rulesFile(part.id) ?? RULES_FILE})`, text: briefText(part) }));
+      const skills = skillsSection(listSkills(skillRoots(project), project.kind));
+      if (project.kind === "graphic") {
+        const { template } = project;
+        if (!template) return graphicRules(sources, skills, graphicNames({ projectDir: project.dir }));
+        const from = templateRoots(project.collection?.id ?? null).find((root) => path.resolve(root.dir) === path.resolve(path.dirname(template)));
+        return graphicRules(sources, skills, [], { name: path.basename(template, path.extname(template)), file: template, from: from?.label ?? path.dirname(template) });
+      }
       sources.push({ heading: `This project (${PROJECT_NOTES_FILE} in the working folder)`, text: readProjectNotes(project.dir) });
-      const skills = skillsSection(listSkills(skillRoots(project)));
       return agentRules(sources, [PROJECT_RULES, ...(autonomous(project) ? [AUTONOMOUS_RULES] : []), ...(nearest ? [LEARNING_RULES] : []), ...(skills ? [skills] : [])]);
     },
 
     skillRoots,
+
+    templateRoot,
+
+    templateRoots,
 
     autonomous,
 

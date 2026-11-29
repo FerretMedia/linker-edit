@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ApprovalMode, ApprovalRequest, ChatItem, ContextUsage, Provider, ThreadSidebarState, ThreadSummary } from "../shared/protocol.ts";
 import { handoffSummary, withHandoff } from "./handoff.ts";
-import { resolveWriteAction, withHistoryContext, type AgentTurn, type History } from "./history/history.ts";
+import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
 import { threadTitle, type SavedThread } from "./projects/store.ts";
 import type { ItemPatch, ProviderSession, TurnSink } from "./providers/types.ts";
 
@@ -20,7 +20,8 @@ export interface ThreadHost {
   changeRefusal(): Promise<string | null>;
   /** Back to the thread's own project when the turn visited another; a problem to show, or null. */
   endTurn(): Promise<string | null>;
-  resolveConnected(): boolean;
+  /** The history can read what it saves now: a Resolve project needs Resolve connected. */
+  historyReady(): boolean;
   /** Other people may change the project too, as in a Blackmagic Cloud collaboration. */
   shared(): boolean;
   /** A save landed in the project's history. */
@@ -180,7 +181,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     save();
     let produced = false;
 
-    // Kept outside the chat items, so a turn's Resolve writes are still saved if its thread is deleted.
+    // Kept outside the chat items, so a turn's changes are still saved if its thread is deleted.
     const tools = new Map<string, { name?: string; input?: unknown }>();
     let reply = "";
     // One backup per turn, before its first change; a failed one is tried again before the next change.
@@ -236,7 +237,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
             ? "Saved to edit history"
             : host.shared()
               ? "Saved changes made in Resolve outside Linker-Edit to edit history"
-              : "Saved your own Resolve changes to edit history";
+              : "Saved your own changes to edit history";
           sink.notice(`${who} (${saved.commit})${saved.changes.length ? `: ${saved.changes.join("; ")}` : "."}`);
         }
       } catch (error) {
@@ -251,7 +252,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
         await turnSession.compact!(sink, signal);
       } else {
         saveUserChanges = async () => {
-          if (host.history() && host.resolveConnected()) await saveHistory();
+          if (host.history() && host.historyReady()) await saveHistory();
         };
         await saveUserChanges();
         if (compactFirst && turnSession.compact && turnSession.resumeId() && !signal.aborted) {
@@ -284,7 +285,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       settleAllApprovals(false);
       const stuck = await host.endTurn();
       if (stuck) sink.notice(stuck, "error");
-      const actions = [...tools.values()].flatMap(({ name, input }) => resolveWriteAction(name, input) ?? []);
+      const actions = [...tools.values()].flatMap(({ name, input }) => writeAction(name, input) ?? []);
       if (host.history() && text !== null && actions.length) {
         await saveHistory({ provider: turnProvider, prompt: text, actions, summary: reply, thread: id });
       }

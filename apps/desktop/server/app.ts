@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Readable } from "node:stream";
 import type {
   AppMeta,
   ApprovalMode,
   ComputerSetup,
   ChatItem,
   ClientMessage,
+  GraphicView,
   LibraryClientMessage,
   LibraryFolder,
   LibraryQuery,
@@ -23,6 +26,7 @@ import type {
   ResolveStatus,
   ServerMessage,
   SidebarClientMessage,
+  TemplateSummary,
 } from "../shared/protocol.ts";
 import type { AppUpdates } from "./appUpdate.ts";
 import { createCollections } from "./collections/collections.ts";
@@ -33,7 +37,8 @@ import type { SkillsApi } from "./skills/sync.ts";
 import { ADD_LESSON, isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections/tools.ts";
 import { isStudyTool, type StudyService } from "./study/study.ts";
 import { browseFolders, expandHome } from "./folders.ts";
-import { briefRefusal, parseBrief, writeBrief } from "./projects/brief.ts";
+import { briefRefusal, parseBrief, videoTitle, writeBrief } from "./projects/brief.ts";
+import { renderAt } from "./history/graphics.ts";
 import type { History, ProjectCheck } from "./history/history.ts";
 import { checkFolder, cleanFolder, cleanTags, keepLibrary, newFolder, projectFolders, withProjectFolders } from "./library/folders.ts";
 import type { LibraryLink, LibraryService } from "./library/library.ts";
@@ -45,9 +50,9 @@ import type { GoogleAuth } from "./drive/auth.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, type DriveLink, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
-import { PROJECT_KINDS } from "../shared/project-kind.ts";
+import { PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
@@ -55,7 +60,7 @@ import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenOptions, ResolveProjects } from "./resolveProjects.ts";
 import { isAutoSettleDays, type SettingsStore } from "./settings.ts";
-import { AUTO_SETTLE_DAYS } from "../shared/protocol.ts";
+import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
@@ -63,13 +68,20 @@ import type { StorageService } from "./storage/storage.ts";
 import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";
 import { describeResults, type Transcriber } from "./transcribe/transcriber.ts";
 import type { UsageService } from "./usage/summary.ts";
+import type { AgentScope } from "./agents/commands.ts";
+import type { Gimp } from "./gimp/gimp.ts";
+import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
+import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
+import { createTemplatePreviews } from "./templates/previews.ts";
+import { backupTemplate, restoreTemplate, templateBackups } from "./templates/backups.ts";
+import { addTemplate, findTemplate, listTemplates, removeTemplate, templatesIn, thumbnailTemplate, type TemplateRoot } from "./templates/templates.ts";
 
 export interface AppOptions {
   version: string;
   store: ProjectStore;
   /**
-   * resumeId continues a conversation from before a restart; dir is the project's working folder. rules gives
-   * the agent's rules for the project as they are when a turn starts.
+   * resumeId continues a conversation from before a restart; dir is the project's working folder, and scope the
+   * thread and its project's kind. rules gives the agent's rules for the project as they are when a turn starts.
    */
   createSession: (
     provider: Provider,
@@ -77,12 +89,15 @@ export interface AppOptions {
     dir: string,
     resumeId: string | undefined,
     rules: () => string,
+    scope: AgentScope,
   ) => ProviderSession;
   checkResolve: () => Promise<ResolveCheck>;
-  /** Each project's edit history in its folder; saving is off without it. */
-  createHistory?: (dir: string, checkProject: ProjectCheck) => History;
+  /** Each project's edit history in its folder, by the program the project works in; saving is off without one. */
+  histories?: Partial<Record<WorksIn, (dir: string, checkProject: ProjectCheck) => History>>;
   /** Renders timelines through Resolve for the preview panel. */
   preview?: PreviewRenderer;
+  /** Takes count stills spread over the main timeline of the video project in projectDir, as PNGs in dir. */
+  timelineStills?: (projectDir: string, dir: string, count: number) => Promise<{ timeline: string; files: string[] }>;
   /** Lists and opens Resolve projects; without it projects can only follow what Resolve has open. */
   resolveProjects?: ResolveProjects;
   /** Gets a project folder ready for agents, such as its AGENTS.md with the project's rules. */
@@ -95,6 +110,8 @@ export interface AppOptions {
   ownSkills?: string;
   /** Linker's copy of your own skills and your brands', and where a skill changed on both sides keeps this computer's copy. */
   linkerSkills?: { api: SkillsApi; bin: string };
+  /** Your own templates' folder, under every brand's. */
+  templates?: string;
   /** Runs one of Linker-Edit's own Resolve tools for an agent working in the project folder dir. */
   resolveTools?: (
     tool: string,
@@ -130,6 +147,8 @@ export interface AppOptions {
   study?: StudyService;
   /** Token usage and subscription limits of this computer's Claude Code and Codex, for the usage page. */
   usage?: UsageService;
+  /** GIMP, which graphic projects are made in. */
+  gimp?: Gimp;
   /** Disks and project sizes on this computer and the user's others, for Settings > Computers and storage. */
   storage?: StorageService;
 }
@@ -169,6 +188,12 @@ interface ProjectState {
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** How many stills of the video a thumbnail starts with. */
+const THUMBNAIL_STILLS = 6;
+
+/** Your own templates' place in a preview's address, where a brand's, sub-brand's or series' has its id. */
+const OWN_TEMPLATES = "own";
 
 /** How many matching files the library page gets at once. */
 const LIBRARY_PAGE = 300;
@@ -214,6 +239,8 @@ export function createApp(options: AppOptions) {
   let creating: string | null = null;
   // The project whose AI timeline is becoming its main one.
   let applying: string | null = null;
+  // The video project whose thumbnail's stills Resolve is taking.
+  let stilling: string | null = null;
   // Agents' Resolve tool calls still running. A stopped turn ends before a render it started has wound
   // down, and Resolve stays taken until it has.
   let toolCalls = 0;
@@ -230,10 +257,17 @@ export function createApp(options: AppOptions) {
   const projects = new Map<string, ProjectState>();
   const threads = new Map<string, { thread: Thread; projectId: string }>();
   const clients = new Map<Client, { threadId: string | null }>();
+  const previews = createTemplatePreviews({
+    render: (args) => (options.gimp ? options.gimp.preview(args) : Promise.reject(new Error("This Linker-Edit has no GIMP."))),
+    canRender: () => options.gimp?.status().state === "found",
+    changed: () => sendMeta(),
+  });
   const collections = createCollections({
     store: options.collections ?? memoryCollectionStore(),
     skills: options.skills ?? [],
     ownSkills: options.ownSkills,
+    templates: options.templates,
+    templateSummaries,
     projects: () => [...projects.values()].map((project) => project.saved),
     orgs: () => options.linker?.orgs() ?? null,
     linkerSkills: options.linkerSkills && { ...options.linkerSkills, account: () => options.linker?.userId() ?? null },
@@ -252,12 +286,23 @@ export function createApp(options: AppOptions) {
   });
   collections.syncBrands();
 
+  /** A folder of templates as clients see it; GIMP renders the previews it lacks behind it. */
+  function templateSummaries(root: TemplateRoot): TemplateSummary[] {
+    const owner = encodeURIComponent(root.collectionId ?? OWN_TEMPLATES);
+    return templatesIn(root).map((template) => {
+      const info = previews.peek(template);
+      const url = info && `/template/${owner}/${encodeURIComponent(template.name)}.png?v=${info.version}`;
+      return { name: template.name, file: template.file, preview: url ? { url, width: info.width, height: info.height } : null };
+    });
+  }
+
   function projectName(saved: SavedProject): string {
     // Follows a rename of what it sets up.
     if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
-  const resolveBusy = () => turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || toolCalls > 0;
+  const resolveBusy = () =>
+    turnOwner !== null || previewJob !== null || opening !== null || reopening !== null || creating !== null || applying !== null || stilling !== null || toolCalls > 0;
 
   /** Writes the project's rules where agents read them; again before each turn, so they are never stale. */
   function prepareFolder(saved: SavedProject) {
@@ -271,7 +316,8 @@ export function createApp(options: AppOptions) {
   function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
-    state.history = !PROJECT_KINDS[saved.kind].ownsResolveProject ? undefined : options.createHistory?.(saved.dir, (open) => {
+    const kind = PROJECT_KINDS[saved.kind];
+    state.history = !kind.panels.includes("history") ? undefined : options.histories?.[kind.worksIn]?.(saved.dir, (open) => {
       const link = state.saved.link;
       if (!link) return null;
       const same = link.projectId && open.id ? link.projectId === open.id : link.name === open.name;
@@ -293,12 +339,18 @@ export function createApp(options: AppOptions) {
     const thread = createThread(saved, {
       approvalMode: () => approvalMode,
       createSession: (provider, resumeId) =>
-        options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved)),
+        options.createSession(provider, () => approvalMode, project.saved.dir, resumeId, () => collections.rulesFor(project.saved), {
+          thread: saved.id,
+          kind: project.saved.kind,
+        }),
       history: () => project.history,
       backup: () => (options.backupProject ? options.backupProject(project.saved.dir) : Promise.resolve(null)),
       changeRefusal: async () => (visit ? VISIT_REFUSAL : PROJECT_KINDS[project.saved.kind].ownsResolveProject ? midTurnRefusal(project) : SETUP_REFUSAL),
-      endTurn: endVisit,
+      // Only the turn that has Resolve can be visiting.
+      endTurn: () => (turnOwner === saved.id ? endVisit() : Promise.resolve(null)),
       claim() {
+        // GIMP's one worker queues the calls of every graphic turn.
+        if (PROJECT_KINDS[project.saved.kind].worksIn !== "resolve") return true;
         if (resolveBusy()) return false;
         turnOwner = saved.id;
         return true;
@@ -312,9 +364,18 @@ export function createApp(options: AppOptions) {
       },
       check: (ask) => {
         prepareFolder(project.saved);
+        const { dir, template } = project.saved;
+        if (template) {
+          try {
+            backupTemplate(dir, template);
+          } catch (error) {
+            return Promise.resolve({ refusal: `Linker-Edit copies the template before each turn and couldn't, so nothing was sent: ${errorText(error)}` });
+          }
+          publishGraphic(projectId);
+        }
         return checkBeforeTurn(project, ask);
       },
-      resolveConnected: () => resolve.state === "connected",
+      historyReady: () => PROJECT_KINDS[project.saved.kind].worksIn !== "resolve" || resolve.state === "connected",
       shared: () => project.saved.link?.kind === "cloud",
       saved: async () => {
         if (preview.state === "ready" && previewProject === projectId) preview = { ...preview, outdated: true };
@@ -626,7 +687,8 @@ export function createApp(options: AppOptions) {
   }
 
   function blockedFor(thread: Thread, projectId: string): AppMeta["blocked"] {
-    if (thread.busy) return null;
+    const project = projects.get(projectId)!;
+    if (thread.busy || PROJECT_KINDS[project.saved.kind].worksIn !== "resolve") return null;
     if (opening) {
       const target = projects.get(opening);
       return { message: `Opening "${target ? projectName(target.saved) : "the project"}" in Resolve…`, canOpen: false };
@@ -634,6 +696,7 @@ export function createApp(options: AppOptions) {
     if (creating) return { message: `Making "${creating}" in Resolve…`, canOpen: false };
     if (reopening) return { message: `Opening "${reopening}" in Resolve…`, canOpen: false };
     if (applying) return { message: "Making the AI timeline the main one…", canOpen: false };
+    if (stilling) return { message: "Taking stills for a thumbnail in Resolve…", canOpen: false };
     if (previewJob) return { message: "Resolve is rendering a preview. Send when it's done, or stop it in the preview panel.", canOpen: false };
     const owner = turnOwner ? threads.get(turnOwner) : undefined;
     if (owner) {
@@ -644,7 +707,6 @@ export function createApp(options: AppOptions) {
       };
     }
     if (toolCalls > 0) return { message: "Waiting for Resolve to finish the stopped turn's last step…", canOpen: false };
-    const project = projects.get(projectId)!;
     const refusal = projectRefusal(project);
     if (!refusal) return null;
     const open = openProject(resolve);
@@ -670,6 +732,8 @@ export function createApp(options: AppOptions) {
       skills: collections.sharedSkills(),
       ownSkills: collections.ownSkills(),
       ownSkillsSync: collections.ownSkillsSync(),
+      gimp: options.gimp?.status(),
+      templates: ownTemplates(),
     } satisfies Partial<AppMeta>;
   }
 
@@ -711,7 +775,14 @@ export function createApp(options: AppOptions) {
       skills: shared.skills,
       ownSkills: shared.ownSkills,
       ownSkillsSync: shared.ownSkillsSync,
+      gimp: shared.gimp,
+      templates: shared.templates,
     };
+  }
+
+  function ownTemplates(): TemplateSummary[] | undefined {
+    const root = collections.templateRoot(null);
+    return root ? templateSummaries(root) : undefined;
   }
 
   function send(client: Client, message: ServerMessage) {
@@ -776,6 +847,7 @@ export function createApp(options: AppOptions) {
   });
   options.connect?.onStatus(sendMeta);
   options.appUpdates?.onStatus(sendMeta);
+  options.gimp?.onStatus(sendMeta);
 
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
@@ -846,6 +918,86 @@ export function createApp(options: AppOptions) {
     if (!saved || !PROJECT_KINDS[saved.kind].panels.includes("file")) return;
     const message: ServerMessage = { type: "project_file", projectId, file: path.join(saved.dir, PROJECT_NOTES_FILE), text: readProjectFile(saved.dir) };
     for (const target of client ? [client] : clients.keys()) send(target, message);
+  }
+
+  // The graphics the user opened in their own GIMP from the panel, by project and name, and whether the agent changed
+  // one since: GIMP doesn't load a file again by itself, so saving there would undo the agent's change.
+  const inGimp = new Map<string, { outdated: boolean }>();
+  const gimpKey = (projectId: string, name: string) => `${projectId}/${name}`;
+
+  function graphicView(project: ProjectState): GraphicView | null {
+    const { id, dir, template } = project.saved;
+    const latest = latestGraphic({ projectDir: dir, template });
+    if (!latest) return null;
+    return {
+      name: latest.name,
+      render:
+        latest.renderedMs === null
+          ? null
+          : {
+              url: `/graphic/${encodeURIComponent(id)}/${encodeURIComponent(latest.name)}.png?v=${Math.round(latest.renderedMs)}`,
+              renderedAt: new Date(latest.renderedMs).toISOString(),
+            },
+      outdatedInGimp: inGimp.get(gimpKey(id, latest.name))?.outdated === true,
+      ...(template ? { template: { file: template, backups: templateBackups(dir, template) } } : {}),
+    };
+  }
+
+  /**
+   * A graphic project's newest graphic, for its panel: to the client that asked, or to every client looking at the
+   * project. Graphic turns run side by side, and a page keeps only the graphic of the project it shows.
+   */
+  function publishGraphic(projectId: string, client?: Client) {
+    const project = projects.get(projectId);
+    if (!project || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic")) return;
+    const message: ServerMessage = { type: "graphic", projectId, graphic: graphicView(project) };
+    const viewers = [...clients].filter(([, view]) => threads.get(view.threadId ?? "")?.projectId === projectId).map(([viewer]) => viewer);
+    for (const target of client ? [client] : viewers) send(target, message);
+  }
+
+  /** A graphic project as its tools see it, with the templates of its brand, sub-brand and series. */
+  const graphicProject = (saved: SavedProject): GraphicProject => ({
+    projectDir: saved.dir,
+    template: saved.template,
+    templates: listTemplates(collections.templateRoots(saved.collection?.id ?? null)),
+  });
+
+  function openInGimp(client: Client, projectId: string, name: unknown) {
+    const project = projects.get(projectId);
+    if (!project || !options.gimp || typeof name !== "string") return;
+    const { dir, template } = project.saved;
+    try {
+      const file = existingGraphic({ projectDir: dir, template }, name);
+      // What the user saves there changes the template itself.
+      if (template) backupTemplate(dir, template);
+      options.gimp.open(file);
+      inGimp.set(gimpKey(projectId, name), { outdated: false });
+      publishGraphic(projectId);
+    } catch (error) {
+      toast(client, errorText(error));
+    }
+  }
+
+  /**
+   * Puts a graphic project's graphics back as they were in a version of its history, as a new version. Not during one
+   * of its turns, while the agent's GIMP may be saving the same file. GIMP keeps showing what it had open.
+   */
+  async function restoreVersion(client: Client, projectId: string, commit: unknown) {
+    const project = projects.get(projectId);
+    if (!project?.history?.restore || typeof commit !== "string") return;
+    if (projectThreads(projectId).some((thread) => thread.busy)) return toast(client, "Wait for the agent to finish, then restore.");
+    try {
+      const restored = await project.history.restore(commit);
+      if (!restored) return toast(client, `The graphics are as in ${commit} already.`, "info");
+      for (const name of restored.graphics) {
+        const opened = inGimp.get(gimpKey(projectId, name));
+        if (opened) opened.outdated = true;
+      }
+      publishGraphic(projectId);
+      await publishHistory(projectId);
+    } catch (error) {
+      toast(client, `Couldn't restore ${commit}: ${errorText(error)}`);
+    }
   }
 
   function saveProjectFile(client: Client, projectId: string, text: unknown) {
@@ -988,7 +1140,7 @@ export function createApp(options: AppOptions) {
     return !dbA || !dbB || (dbA.name === dbB.name && (dbA.host ?? "") === (dbB.host ?? ""));
   }
 
-  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" }>): { link: ResolveLink; local: LocalLink } {
+  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" }>): { link: ResolveLink; local: LocalLink } {
     if (source.kind === "cloud") {
       return {
         link: { kind: "cloud", name: source.name.trim(), projectId: null },
@@ -1032,12 +1184,139 @@ export function createApp(options: AppOptions) {
     }
   }
 
+  /**
+   * A graphic project, with its first graphic: a copy of the user's GIMP file, or a blank one at a preset size, made in
+   * GIMP before the project shows.
+   */
+  async function addGraphic(client: Client, source: Extract<ProjectSource, { kind: "graphic" }>, collection: ProjectCollection | null) {
+    const name = typeof source.name === "string" ? source.name.trim() : "";
+    const from: { preset?: unknown; file?: unknown; template?: unknown } = source.from ?? {};
+    const template = typeof from.template === "string" ? findTemplate(listTemplates(collections.templateRoots(collection?.id ?? null)), from.template) : undefined;
+    if (typeof from.template === "string" && !template) return toast(client, `There is no template "${from.template}" for it any more.`);
+    const file = template?.file ?? (typeof from.file === "string" ? expandHome(from.file) : null);
+    const preset = typeof from.preset === "string" && Object.hasOwn(GRAPHIC_PRESETS, from.preset) ? from.preset : null;
+    if (!name) return toast(client, "Give the graphic a name.");
+    if (!file && !preset) return toast(client, "Pick a size, or a GIMP file to start from.");
+    const gimp = options.gimp;
+    if (!gimp) return toast(client, "This Linker-Edit makes no graphics.");
+    const unusable = file && notAGimpFile(file);
+    if (unusable) return toast(client, unusable);
+    // A blank graphic is made in GIMP; a copy needs none until the agent works on it.
+    if (!file && gimp.status().state !== "found" && (await gimp.check()).state !== "found") {
+      return toast(client, `GIMP isn't installed on ${os.hostname()}. Get GIMP 3.2 or newer at ${GIMP_DOWNLOAD_URL}, then add the graphic.`);
+    }
+    const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection });
+    let problem: string | null = null;
+    if (file) {
+      try {
+        copyGraphic(saved.dir, file);
+      } catch (error) {
+        problem = errorText(error);
+      }
+    } else {
+      toast(client, `Making "${name}" in GIMP…`, "info");
+      const made = await gimp.run("graphic_new", { name: folderName(name), preset }, { projectDir: saved.dir, templates: [] });
+      if (made.isError) problem = made.text;
+    }
+    const state = addProject(saved);
+    if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
+    if (clients.has(client)) select(client, defaultThread(state.saved.id));
+    publishGraphic(state.saved.id);
+  }
+
+  /** Why Resolve can't take stills of a video project's timeline now; null when it can. */
+  function stillsRefusal(project: ProjectState): string | null {
+    const { link } = project.saved;
+    if (!link) return "This project isn't linked to a Resolve project yet. Send it a message while its project is open in Resolve, which links it, then make the thumbnail.";
+    if (isOpen(project)) return null;
+    const open = openProject(resolve);
+    const now = resolve.state === "not_running" ? "Resolve isn't running." : open ? `Resolve has "${open.name}" open.` : `Resolve doesn't have "${link.name}" open.`;
+    return `${now} The thumbnail starts from stills of the video: open "${link.name}" in Resolve, then make the thumbnail.`;
+  }
+
+  /**
+   * Thumbnail: a graphic project for a video's YouTube thumbnail, in the video's brand, sub-brand or series and from its
+   * thumbnail template when there is one. Its agent starts at once, with the video's title and stills of its main
+   * timeline. Taking them needs the video open in Resolve; without them nothing is made, since a graphic's agent can't
+   * reach Resolve to take them.
+   */
+  async function makeThumbnail(client: Client, projectId: string) {
+    const video = projects.get(projectId);
+    const { gimp, timelineStills } = options;
+    if (!video || video.saved.kind !== "video" || !gimp || !timelineStills) return;
+    const placed = video.saved.collection ? collections.place(video.saved.collection.id) : null;
+    if (placed && "refusal" in placed) return toast(client, placed.refusal);
+    if (gimp.status().state !== "found" && (await gimp.check()).state !== "found") {
+      return toast(client, `GIMP isn't installed on ${os.hostname()}. Get GIMP 3.2 or newer at ${GIMP_DOWNLOAD_URL}, then make the thumbnail.`);
+    }
+    if (resolveBusy()) return toast(client, "Resolve is busy with a turn, a render or an open. Make the thumbnail when it's done.");
+    stilling = projectId;
+    sendMeta();
+    const temp = path.join(os.tmpdir(), `linker-edit-stills-${randomUUID()}`);
+    try {
+      let taken: { timeline: string; files: string[] };
+      try {
+        fs.mkdirSync(temp);
+        await refreshResolve();
+        const refusal = stillsRefusal(video);
+        if (refusal) return toast(client, refusal);
+        taken = await timelineStills(video.saved.dir, temp, THUMBNAIL_STILLS);
+        if (!taken.files.length) return toast(client, `Resolve exported no stills of "${taken.timeline}", so no thumbnail was made.`);
+      } catch (error) {
+        return toast(client, `Couldn't take stills in Resolve, so no thumbnail was made: ${errorText(error)}`);
+      } finally {
+        stilling = null;
+        sendMeta();
+      }
+      const template = thumbnailTemplate(collections.templateRoots(placed?.collection.id ?? null));
+      const name = `${projectName(video.saved)} thumbnail`;
+      const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection: placed && { id: placed.collection.id, name: placed.collection.name } });
+      const stills = taken.files.map((file, index) => {
+        const still = path.join(saved.dir, "stills", `still-${index + 1}${path.extname(file)}`);
+        fs.mkdirSync(path.dirname(still), { recursive: true });
+        fs.copyFileSync(file, still);
+        return path.basename(still);
+      });
+      let problem: string | null = null;
+      if (template) {
+        try {
+          copyGraphic(saved.dir, template.file);
+        } catch (error) {
+          problem = errorText(error);
+        }
+      } else {
+        toast(client, `Making "${name}" in GIMP…`, "info");
+        const made = await gimp.run("graphic_new", { name: folderName(name), preset: "youtube_thumbnail" }, { projectDir: saved.dir, templates: [] });
+        if (made.isError) problem = made.text;
+      }
+      const state = addProject(saved);
+      if (problem) toast(client, `Couldn't make the graphic: ${problem}`);
+      const thread = newThread(state.saved.id);
+      if (clients.has(client)) select(client, thread.id);
+      publishGraphic(state.saved.id);
+      const graphic = template ? `graphics/${path.basename(template.file)}, a copy of the template "${template.name}"` : `graphics/${folderName(name)}.xcf, a blank YouTube thumbnail`;
+      thread.send(
+        [
+          `Make the YouTube thumbnail for the video "${videoTitle(video.saved.dir) ?? projectName(video.saved)}".`,
+          `${stills.length} stills from its timeline "${taken.timeline}" are in stills/, in the order they come in the video: ${stills.join(", ")}. Look at them, and build the thumbnail around the one that sells the video best.`,
+          `Work on ${graphic}.`,
+        ].join("\n\n"),
+        false,
+      );
+    } catch (error) {
+      toast(client, `Couldn't make the thumbnail: ${errorText(error)}`);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  }
+
   /** collectionId is the brand, sub-brand or series it goes in, checked before anything is added. */
   function addProjectFrom(client: Client, source: ProjectSource, collectionId: string | null) {
     const placed = collectionId ? collections.place(collectionId) : null;
     if (placed && "refusal" in placed) return toast(client, placed.refusal);
     const collection = placed && { id: placed.collection.id, name: placed.collection.name };
     if (source.kind === "new") return void createInResolve(client, source.name, collection);
+    if (source.kind === "graphic") return void addGraphic(client, source, collection);
     let state: ProjectState;
     if (source.kind === "folder") {
       try {
@@ -1186,11 +1465,15 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** The thread whose turn may use Resolve now, or why none may. */
-  function runningTurn(): { thread: Thread; projectId: string; dir: string; signal: AbortSignal | undefined } | { refusal: string } {
+  /**
+   * The thread whose turn may use Resolve now, or why none may. caller is the thread the agent's MCP server names:
+   * a graphic turn runs beside the one in Resolve, and never gets to use it.
+   */
+  function runningTurn(caller?: unknown): { thread: Thread; projectId: string; dir: string; signal: AbortSignal | undefined } | { refusal: string } {
     const entry = turnOwner ? threads.get(turnOwner) : undefined;
     const dir = entry ? projects.get(entry.projectId)?.saved.dir : undefined;
     if (!entry?.thread.busy || !dir) return { refusal: "No Linker-Edit turn is running, so Resolve calls are refused." };
+    if (caller !== undefined && caller !== turnOwner) return { refusal: "This thread's turn doesn't work in Resolve, so Resolve calls are refused." };
     const signal = entry.thread.signal ?? undefined;
     if (signal?.aborted) return { refusal: "The user stopped this turn." };
     return { thread: entry.thread, projectId: entry.projectId, dir, signal };
@@ -1375,10 +1658,10 @@ export function createApp(options: AppOptions) {
     sendLibraryViews();
   }
 
-  async function libraryTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  async function libraryTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     const library = options.library;
     if (!library) return { text: "The library is off in this Linker-Edit.", isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     // A search only reads, so it works between turns too, in the universal library.
     const chain = libraryChain("refusal" in turn ? null : turn.projectId);
     if (tool === LIBRARY_SEARCH) {
@@ -1418,9 +1701,9 @@ export function createApp(options: AppOptions) {
   }
 
   /** The agents' study tools: they only read media files, so they need no turn and no Resolve. */
-  async function studyTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean; images?: string[] }> {
+  async function studyTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
     if (!options.study || !isStudyTool(tool)) return { text: `There is no study tool called ${tool}.`, isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     try {
       return { ...(await options.study.run(tool, input, "refusal" in turn ? undefined : turn.signal)), isError: false };
     } catch (error) {
@@ -1432,9 +1715,9 @@ export function createApp(options: AppOptions) {
    * The agents' brief tools. New rules and lessons steer every later edit, so they wait for the user in full
    * access too; the agent's own notes on an example don't.
    */
-  async function briefTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  async function briefTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     if (!isBriefTool(tool)) return { text: `There is no brief tool called ${tool}.`, isError: true };
-    const turn = runningTurn();
+    const turn = runningTurn(caller);
     if ("refusal" in turn) return { text: "No Linker-Edit turn is running, so the brief can't be changed.", isError: true };
     const project = projects.get(turn.projectId)!.saved;
     try {
@@ -1450,17 +1733,85 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** The agents' skills, for the project of the running turn. */
-  async function skillTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  /** The agents' skills, for the project of the calling thread's turn: a graphic turn runs beside the one in Resolve. */
+  async function skillTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean }> {
     if (tool !== READ_SKILL) return { text: `There is no skill tool called ${tool}.`, isError: true };
-    const turn = runningTurn();
-    if ("refusal" in turn) return { text: "No Linker-Edit turn is running, so there is no project to read skills for.", isError: true };
+    const entry = typeof caller === "string" ? threads.get(caller) : turnOwner ? threads.get(turnOwner) : undefined;
+    const project = entry?.thread.busy ? projects.get(entry.projectId)?.saved : undefined;
+    if (!project) return { text: "No Linker-Edit turn is running, so there is no project to read skills for.", isError: true };
     try {
-      const roots = collections.skillRoots(projects.get(turn.projectId)!.saved);
-      return { text: readSkill(roots, String(input.name ?? ""), typeof input.file === "string" ? input.file : undefined), isError: false };
+      const file = typeof input.file === "string" ? input.file : undefined;
+      return { text: readSkill(collections.skillRoots(project), String(input.name ?? ""), file, project.kind), isError: false };
     } catch (error) {
       return { text: errorText(error), isError: true };
     }
+  }
+
+  /**
+   * The agents' graphic tools, in the graphic project of the calling thread's turn. GIMP's one worker takes every
+   * graphic turn's calls in order, beside the turn in Resolve. In supervised mode changes wait for the user.
+   */
+  async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
+    const definition = GRAPHIC_TOOLS.find((candidate) => candidate.name === tool);
+    if (!definition || !options.gimp) return { text: `There is no graphic tool called ${tool}.`, isError: true };
+    const entry = typeof caller === "string" ? threads.get(caller) : undefined;
+    const project = entry && projects.get(entry.projectId);
+    if (!entry?.thread.busy || !project || PROJECT_KINDS[project.saved.kind].worksIn !== "gimp") {
+      return { text: "No turn is running in a graphic project for this thread, so graphic tools are refused.", isError: true };
+    }
+    if (entry.thread.signal?.aborted) return { text: "The user stopped this turn.", isError: true };
+    if (approvalMode === "ask" && !definition.annotations.readOnlyHint && !(await entry.thread.requestApproval(`mcp__${LINKER_MCP_NAME}__${tool}`, input))) {
+      return { text: "The user declined this action.", isError: true };
+    }
+    const result = await options.gimp.run(tool, input, graphicProject(project.saved));
+    if (!result.isError && !definition.annotations.readOnlyHint) {
+      const name = typeof input.name === "string" ? input.name.replace(/\.xcf$/i, "").trim() : null;
+      const opened = name === null ? undefined : inGimp.get(gimpKey(project.saved.id, name));
+      if (opened && tool !== "render" && tool !== "export") opened.outdated = true;
+      if (name !== null) project.history?.hashAhead?.(name).catch((error: unknown) => console.error(`Couldn't hash ${name} into the edit history`, error));
+      publishGraphic(project.saved.id);
+    }
+    return result;
+  }
+
+  /**
+   * Edit template: a graphic project whose one graphic is the template itself, in the library, made on first use and
+   * in the template's brand, sub-brand or series.
+   */
+  function editTemplate(client: Client, collectionId: string | null, name: string) {
+    const root = collections.templateRoot(collectionId);
+    const template = root && templatesIn(root).find((candidate) => candidate.name === name);
+    if (!template) return toast(client, `There is no template "${name}" any more.`);
+    const same = (file: string | undefined) => !!file && path.resolve(file).toLowerCase() === path.resolve(template.file).toLowerCase();
+    let project = [...projects.values()].find((candidate) => same(candidate.saved.template));
+    if (!project) {
+      const placed = collectionId === null ? null : collections.place(collectionId);
+      if (placed && "refusal" in placed) return toast(client, placed.refusal);
+      const collection = placed && { id: placed.collection.id, name: placed.collection.name };
+      project = addProject(store.create({ name: `${name} template`, kind: "graphic", link: null, local: {}, collection, template: template.file }));
+    }
+    select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
+    publishGraphic(project.saved.id);
+  }
+
+  /** Puts a copy of a template project's template back, renders it for the panel, and shows the template's new look. */
+  async function restoreBackup(client: Client, projectId: string, backup: unknown) {
+    const project = projects.get(projectId);
+    const { template } = project?.saved ?? {};
+    if (!project || !template || typeof backup !== "string") return;
+    if ([...threads.values()].some((entry) => entry.projectId === projectId && entry.thread.busy)) return toast(client, "Wait until the agent's turn here is done.");
+    try {
+      restoreTemplate(project.saved.dir, template, backup);
+    } catch (error) {
+      return toast(client, errorText(error));
+    }
+    const name = path.basename(template, path.extname(template));
+    const rendered = options.gimp ? await options.gimp.run("render", { name }, graphicProject(project.saved)) : null;
+    const stale = renderFile(project.saved.dir, name);
+    // A render of the version it replaced would show what isn't there any more.
+    if (stale && (!rendered || rendered.isError)) fs.rmSync(stale, { force: true });
+    publishGraphic(projectId);
+    sendMeta();
   }
 
   /** A brand's, sub-brand's or series' setup thread: its newest one, in a project made for it on first use. */
@@ -1583,6 +1934,33 @@ export function createApp(options: AppOptions) {
       case "open_in_resolve":
         void openInResolve(client, message.projectId);
         break;
+      case "make_thumbnail":
+        void makeThumbnail(client, message.projectId);
+        break;
+      case "load_graphic":
+        if (current) publishGraphic(current.projectId, client);
+        break;
+      case "open_in_gimp":
+        openInGimp(client, message.projectId, message.name);
+        break;
+      case "restore_version":
+        void restoreVersion(client, message.projectId, message.commit);
+        break;
+      case "refresh_gimp":
+        void options.gimp?.check();
+        break;
+      case "edit_template":
+        if (typeof message.name === "string") editTemplate(client, message.collectionId ?? null, message.name);
+        break;
+      case "restore_template":
+        void restoreBackup(client, message.projectId, message.backup);
+        break;
+      case "remove_template": {
+        const root = collections.templateRoot(message.collectionId ?? null);
+        if (root && typeof message.name === "string") removeTemplate(root.dir, message.name);
+        sendMeta();
+        break;
+      }
       case "reopen_previous":
         void reopenPrevious(client);
         break;
@@ -1772,6 +2150,38 @@ export function createApp(options: AppOptions) {
       return null;
     },
     previewFile: (name: string) => options.preview?.file(name) ?? null,
+    /**
+     * Copies a GIMP file dropped or picked on a Templates list into Your own templates (null) or a brand's, sub-brand's
+     * or series'. A brand the person isn't in takes nothing new.
+     */
+    async addTemplate(collectionId: string | null, fileName: string, body: Readable): Promise<{ name: string; replaced: boolean }> {
+      const placed = collectionId === null ? null : collections.place(collectionId);
+      if (placed && "refusal" in placed) throw new Error(placed.refusal);
+      const root = collections.templateRoot(collectionId);
+      if (!root) throw new Error("There is no templates folder here.");
+      const added = await addTemplate(root.dir, fileName, body);
+      sendMeta();
+      return added;
+    },
+    /** A template's preview for a Templates list: owner is its collection's id, or "own". Null when there is none. */
+    templatePreview(owner: string, name: string): string | null {
+      const root = collections.templateRoot(owner === OWN_TEMPLATES ? null : owner);
+      const template = root && templatesIn(root).find((candidate) => candidate.name === name);
+      return (template && previews.peek(template)?.preview) ?? null;
+    },
+    /** A graphic project's latest render of one graphic, for its panel; null when there is none. */
+    graphicRender(projectId: string, name: string): string | null {
+      const project = projects.get(projectId);
+      if (!project || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic")) return null;
+      const file = renderFile(project.saved.dir, name);
+      return file && fs.existsSync(file) ? file : null;
+    },
+    /** A graphic's render as it was in a version of its project's history, for the history panel; null when there is none. */
+    graphicVersion: async (projectId: string, commit: string, name: string): Promise<Buffer | null> => {
+      const project = projects.get(projectId);
+      if (!project?.history || !PROJECT_KINDS[project.saved.kind].panels.includes("graphic") || !renderFile(project.saved.dir, name)) return null;
+      return renderAt(project.saved.dir, commit, name);
+    },
     usage: options.usage ?? null,
     storage: options.storage ?? null,
     /** This computer's report. Brands' setup threads hold no footage, so their folders aren't measured. */
@@ -1802,17 +2212,18 @@ export function createApp(options: AppOptions) {
       if (refusal) throw new Error(refusal);
       return options.preview.still(id, seconds);
     },
-    busy: resolveBusy,
+    /** Resolve or an agent is at work: a graphic turn runs without Resolve. */
+    busy: () => resolveBusy() || [...threads.values()].some(({ thread }) => thread.busy),
     syncSkills: collections.syncSkills,
     /**
      * One of Linker-Edit's Resolve tools, called by an agent's "linker" MCP server. Only the thread with a
      * turn running may use Resolve, and in "ask" mode changes wait for the user, for every agent alike.
      */
-    async resolveTool(tool: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean; images?: string[] }> {
+    async resolveTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
       const definition = findResolveTool(tool);
       const run = options.resolveTools;
       if (!definition || !run) return { text: `There is no Resolve tool called ${tool}.`, isError: true };
-      const turn = runningTurn();
+      const turn = runningTurn(caller);
       if ("refusal" in turn) return { text: turn.refusal, isError: true };
       const project = projects.get(turn.projectId)!;
       try {
@@ -1835,6 +2246,7 @@ export function createApp(options: AppOptions) {
     studyTool,
     briefTool,
     skillTool,
+    graphicTool,
     /** A library file for the library page to play, or null when it isn't one; see library/serve.ts. */
     libraryFile: (folderId: string, rel: string) => libraryFile(allLibraryFolders(), folderId, rel),
     /** Rescans every library folder, so files added or changed while the app was closed show up. */

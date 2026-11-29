@@ -1,5 +1,6 @@
 ---
 name: sound
+kind: video
 description: Music, sound effects and levels, such as choosing a song, setting it under speech and measuring loudness. Read it before you add or change any sound.
 ---
 

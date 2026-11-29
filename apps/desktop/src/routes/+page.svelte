@@ -4,6 +4,8 @@
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
+  import Image from "@lucide/svelte/icons/image";
+  import ImagePlus from "@lucide/svelte/icons/image-plus";
   import Library from "@lucide/svelte/icons/library";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorPlay from "@lucide/svelte/icons/monitor-play";
@@ -12,13 +14,14 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
-  import { PROJECT_KINDS } from "#shared/project-kind.ts";
-  import type { ChatItem, ClientMessage, HistoryEntry, Provider } from "#shared/protocol.ts";
+  import { PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
+  import type { ChatItem, ClientMessage, HistoryEntry, ProjectKind, Provider } from "#shared/protocol.ts";
   import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
   import ApprovalCard from "#lib/components/ApprovalCard.svelte";
   import Composer from "#lib/components/Composer.svelte";
+  import GraphicPreview from "#lib/components/GraphicPreview.svelte";
   import HistoryPanel from "#lib/components/HistoryPanel.svelte";
   import ProjectFilePanel from "#lib/components/ProjectFilePanel.svelte";
   import LibraryPage from "#lib/components/LibraryPage.svelte";
@@ -46,11 +49,16 @@
   import { machineProjects } from "#lib/sidebar.ts";
   import { web } from "#lib/web.svelte.ts";
 
-  const SUGGESTIONS = [
+  const VIDEO_SUGGESTIONS = [
     "Describe the open project and its timelines",
     "What's in the media pool?",
     "Duplicate the current timeline and remove the silences",
   ];
+  const SUGGESTIONS: Record<ProjectKind, readonly string[]> = {
+    video: VIDEO_SUGGESTIONS,
+    setup: VIDEO_SUGGESTIONS,
+    graphic: ["Make a YouTube thumbnail with a big three-word title", "List this graphic's layers and fonts", "Render it at thumbnail size and check it still reads"],
+  };
 
   // The open thread's machine: the main pane, its panels and the library talk to its server, as they did to the one
   // server before. Until one is connected, a connection that never connects stands in.
@@ -168,7 +176,7 @@
   let scroller: HTMLElement | undefined = $state();
   let stickToBottom = true;
   // One side panel at a time, opened from the header like T3 Code's diff panel.
-  let panel = $state<"preview" | "history" | "file" | null>(null);
+  let panel = $state<ProjectPanel | null>(null);
   const historyOpen = $derived(panel === "history");
 
   const app = $derived(server.state);
@@ -232,6 +240,7 @@
     { name: "preview", label: "Preview", Icon: MonitorPlay },
     { name: "history", label: "History", Icon: History },
     { name: "file", label: "Project file", Icon: FileText },
+    { name: "graphic", label: "Graphic", Icon: Image },
   ] as const;
   /** The open project's panels; a video project's while none is open. */
   const panels = $derived(PROJECT_KINDS[project?.kind ?? "video"].panels);
@@ -335,16 +344,38 @@
   const projectFile = $derived(server.projectFile && server.projectFile.projectId === app?.projectId ? server.projectFile : null);
   const canStartVideo = $derived(project?.kind === "video" && projectFile?.text.trim() === "");
 
+  const graphic = $derived(server.graphic && server.graphic.projectId === app?.projectId ? server.graphic.graphic : undefined);
+
+  $effect(() => {
+    // While open, the server sends it again after each change the agent makes. The history says when GIMP shows an older one.
+    if ((panel === "graphic" || (panel === "history" && panels.includes("graphic"))) && server.connected && app?.projectId) server.send({ type: "load_graphic" });
+  });
+
+  // A graphic project opens with its graphic beside the chat, so each render shows as the agent works; on a wide
+  // enough window only, so the chat keeps its room.
+  let panelsOf: string | null = null;
+  $effect(() => {
+    const id = project?.id ?? null;
+    if (id === panelsOf) return;
+    panelsOf = id;
+    if (panels.includes("graphic") && untrack(() => !panel) && innerWidth >= 1024) panel = "graphic";
+  });
+
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
 
+  /** A graphic's version comes back at once, as a new version; a video's timelines are rebuilt by the agent. */
   function restore(entry: HistoryEntry) {
+    if (entry.graphics.length) {
+      if (app?.projectId) server.send({ type: "restore_version", projectId: app.projectId, commit: entry.commit });
+      return;
+    }
     const names = entry.timelines.map((timeline) => `"${timeline.name}"`);
     const which = names.length ? `${names.join(", ")} as ${names.length === 1 ? "it was" : "they were"}` : "the timelines as they were";
     setDraft(`Restore ${which} in save ${entry.commit} ("${entry.subject}") with restore_timeline.`);
     composer?.focus();
   }
 
-  function togglePanel(name: "preview" | "history" | "file") {
+  function togglePanel(name: ProjectPanel) {
     panel = panel === name ? null : name;
   }
 
@@ -440,8 +471,8 @@
     machineId={shown.id}
     onMachine={(id) => (settingsMachineId = id)}
     send={(message) => {
-      // Its setup thread opens in place of the Brands page.
-      if (message.type === "setup_collection") {
+      // Its setup thread, or the project that edits a template, opens in place of the Brands page.
+      if (message.type === "setup_collection" || message.type === "edit_template") {
         sendAndOpen(shown.id, message);
         closeSettings();
       } else shown.server.send(message);
@@ -543,6 +574,18 @@
             </span>
           {/if}
           <div class="ml-auto flex shrink-0 items-center gap-1.5">
+            {#if project?.kind === "video"}
+              {@const videoId = project.id}
+              <button
+                type="button"
+                class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                title="A YouTube thumbnail made in GIMP, from 6 stills of this video in Resolve"
+                onclick={() => server.send({ type: "make_thumbnail", projectId: videoId })}
+              >
+                <ImagePlus class="size-3.5" />
+                Thumbnail
+              </button>
+            {/if}
             <button
               type="button"
               class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -584,8 +627,8 @@
               <FolderPlus class="size-7 text-muted-foreground/70" />
               <h2 class="text-xl font-semibold tracking-tight">Add a project</h2>
               <p class="text-sm text-muted-foreground">
-                A project is one Resolve project with its own threads and edit history: on this computer, on a network database or in
-                Blackmagic Cloud.
+                A project is a video, one Resolve project with its own threads and edit history: on this computer, on a network database
+                or in Blackmagic Cloud. Or it is a graphic, such as a thumbnail, made in GIMP.
               </p>
               <button
                 type="button"
@@ -648,7 +691,7 @@
                     </button>
                   {/if}
                   <div class="flex max-w-xl flex-wrap justify-center gap-2">
-                    {#each SUGGESTIONS as suggestion (suggestion)}
+                    {#each SUGGESTIONS[project?.kind ?? "video"] as suggestion (suggestion)}
                       <button
                         type="button"
                         class="rounded-full border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -775,10 +818,14 @@
 
     {#if !app || !panel || !panels.includes(panel)}
       <!-- Nothing to show beside the chat. -->
-    {:else if panel === "history"}
+    {:else if panel === "history" && app.projectId}
       <HistoryPanel
         entries={historyEntries}
+        projectId={app.projectId}
+        worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
         threadId={app.threadId}
+        outdatedInGimp={graphic?.outdatedInGimp ?? false}
+        restoreBlocked={project?.threads.some((entry) => entry.busy) ? "Wait for the agent to finish, then restore." : null}
         onClose={() => (panel = null)}
         onRestore={restore}
         onPreview={(id, commit) => openPreview({ id, commit })}
@@ -791,6 +838,15 @@
           onClose={() => (panel = null)}
         />
       {/key}
+    {:else if panel === "graphic"}
+      <GraphicPreview
+        {graphic}
+        gimp={app.gimp}
+        computer={app.computer}
+        onOpen={(name) => app?.projectId && server.send({ type: "open_in_gimp", projectId: app.projectId, name })}
+        onRestore={(backup) => app?.projectId && server.send({ type: "restore_template", projectId: app.projectId, backup })}
+        onClose={() => (panel = null)}
+      />
     {:else if panel === "preview"}
       <PreviewPanel
         projectId={app.projectId}

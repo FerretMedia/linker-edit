@@ -1,5 +1,6 @@
 ---
 name: video-editing
+kind: video
 description: From a brief, a script or footage to a first cut, and changing a cut after feedback. Read it before you plan or build any edit, also a short one. It says which other skills to read and when.
 ---
 

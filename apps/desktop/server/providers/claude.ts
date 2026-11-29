@@ -5,7 +5,8 @@ import type { ApprovalMode } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
 import { EDITING_RULES, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
-import { linkerMcpCommand } from "../agents/commands.ts";
+import { PROJECT_KINDS } from "../../shared/project-kind.ts";
+import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import { shortenToolOutput } from "./shorten.ts";
 import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
 
@@ -37,6 +38,8 @@ export interface ClaudeSessionOptions {
   now?: () => number;
   /** The agent's rules for the project, read when each turn starts; Linker-Edit's editing rules without it. */
   rules?: () => string;
+  /** The thread and its project's kind; a video project's tools without it. */
+  scope?: AgentScope;
 }
 
 export const CONTEXT_OVERFLOW_NOTICE =
@@ -73,8 +76,9 @@ const userClaudeFiles = () => `${(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.
 export function createClaudeSession(
   config: AppConfig,
   approvalMode: () => ApprovalMode,
-  { runQuery = query, resumeId, now = Date.now, rules = () => EDITING_RULES }: ClaudeSessionOptions = {},
+  { runQuery = query, resumeId, now = Date.now, rules = () => EDITING_RULES, scope }: ClaudeSessionOptions = {},
 ): ProviderSession {
+  const inResolve = PROJECT_KINDS[scope?.kind ?? "video"].worksIn === "resolve";
   let sessionId = resumeId;
   let maxTokens: number | null = null;
   let usedTokens: number | null = null;
@@ -172,9 +176,9 @@ export function createClaudeSession(
         systemPrompt: { type: "preset", preset: "claude_code", append: rules() },
         mcpServers: {
           // Resolve's own server, for its scripting docs and, after the user's OK, run_script.
-          ...(config.resolveMcp.command ? { [RESOLVE_MCP_NAME]: { type: "stdio" as const, command: config.resolveMcp.command, args: [] } } : {}),
+          ...(config.resolveMcp.command && inResolve ? { [RESOLVE_MCP_NAME]: { type: "stdio" as const, command: config.resolveMcp.command, args: [] } } : {}),
           // Loaded up front, so a chat doesn't start with a tool search before it can touch Resolve.
-          [LINKER_MCP_NAME]: { type: "stdio", ...linkerMcpCommand(config), alwaysLoad: true },
+          [LINKER_MCP_NAME]: { type: "stdio", ...linkerMcpCommand(config, scope), alwaysLoad: true },
         },
         strictMcpConfig: true,
         // Not settingSources: [], which would also drop settings that can hold the user's sign-in.

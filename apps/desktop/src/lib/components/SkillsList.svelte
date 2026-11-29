@@ -10,7 +10,7 @@
   import Upload from "@lucide/svelte/icons/upload";
   import X from "@lucide/svelte/icons/x";
   import { parseGitLink, repoLabel, webUrl } from "#shared/gitSource.ts";
-  import type { SavedSkill, SkillImportResult, SkillSync, SkippedFile } from "#shared/protocol.ts";
+  import type { ProjectKind, SavedSkill, SkillImportResult, SkillSync, SkippedFile } from "#shared/protocol.ts";
   import { droppedFiles, importSummary, listed, pickedFiles, readForImport, type PickedFile, type SkillImport } from "#lib/skillFiles.ts";
 
   // Skills of a brand, sub-brand or series, or your own: the list, and skill files dropped on it or picked to import.
@@ -24,7 +24,7 @@
   }: {
     skills: SavedSkill[];
     /** The skills every project gets: one of the same name here adds to it. */
-    shared: { name: string }[];
+    shared: { name: string; kind?: ProjectKind }[];
     /** What these skills are for, under the heading. */
     about: string;
     /** How the list stands with Linker; missing from older servers. */
@@ -45,6 +45,9 @@
   let root: HTMLDivElement;
   let fileInput: HTMLInputElement;
   let folderInput: HTMLInputElement;
+
+  /** The kind of project a skill here is listed in, as the agent's list has it: its own, else the one it adds to. */
+  const kindOf = (skill: SavedSkill) => skill.kind ?? shared.find((other) => other.name === skill.name)?.kind;
 
   const SYNC_ICON = { synced: CloudCheck, local: Monitor, problem: CloudAlert };
   const notSynced = (name: string) => sync?.skipped.find((skip) => skip.name === name)?.reason;
@@ -280,11 +283,16 @@
             {#if notSynced(skill.name)}
               <p class="text-xs break-words text-destructive">Not on Linker: {notSynced(skill.name)}</p>
             {:else if shared.some((other) => other.name === skill.name)}
-              <p class="truncate text-xs text-muted-foreground"><span class="text-foreground">Adds to the one every project gets</span>{skill.description ? ` · ${skill.description}` : ""}</p>
+              <p class="truncate text-xs text-muted-foreground"><span class="text-foreground">Adds to the one every {kindOf(skill) ? `${kindOf(skill)} ` : ""}project gets</span>{skill.description ? ` · ${skill.description}` : ""}</p>
             {:else if skill.description}
               <p class="truncate text-xs text-muted-foreground">{skill.description}</p>
             {/if}
           </div>
+          {#if kindOf(skill)}
+            <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground" title="Listed only in {kindOf(skill)} projects">
+              {kindOf(skill)} projects
+            </span>
+          {/if}
           <button
             type="button"
             class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"

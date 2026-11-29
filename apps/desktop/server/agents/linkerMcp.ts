@@ -1,10 +1,13 @@
-// The "linker" MCP server agents get: Linker-Edit's own Resolve tools, transcription and the library. It runs as the
-// agent's child process and hands each call to the Linker-Edit server, which owns the one connection to
-// Resolve, asks the user before changes, and owns the GPU queue and the transcript cache.
+// The "linker" MCP server agents get: Linker-Edit's own Resolve tools, transcription and the library, or in a graphic
+// project its GIMP tools; both get skills. It runs as the agent's child process and hands each call to the Linker-Edit server, which
+// owns the one connection to Resolve and the one GIMP, asks the user before changes, and owns the GPU queue and the
+// transcript cache.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
+import { parseProjectKind, PROJECT_KINDS, type WorksIn } from "../../shared/project-kind.ts";
 import { BRIEF_TOOLS, isBriefTool } from "../collections/tools.ts";
+import { GRAPHIC_TOOLS, isGraphicTool } from "../gimp/tools.ts";
 import { isLibraryTool, LIBRARY_TOOLS } from "../library/tools.ts";
 import { isStudyTool, STUDY_TOOLS } from "../study/study.ts";
 import { READ_SKILL, READ_SKILL_TOOL } from "../skills/skills.ts";
@@ -29,21 +32,29 @@ const TRANSCRIBE = {
   annotations: { readOnlyHint: true },
 };
 
-const TOOLS = [
-  ...RESOLVE_TOOLS.map(({ name, description, inputSchema, kind }) => ({
-    name,
-    description,
-    inputSchema,
-    annotations: { readOnlyHint: kind === "read", destructiveHint: false },
-    // Claude loads this server's tools up front; these wait behind its tool search.
-    ...(CORE_TOOLS.has(name) ? {} : { _meta: { "anthropic/alwaysLoad": false } }),
-  })),
-  TRANSCRIBE,
-  ...LIBRARY_TOOLS,
-  ...STUDY_TOOLS,
-  ...BRIEF_TOOLS,
-  READ_SKILL_TOOL,
-];
+/** The tools an agent gets, by the program its project works in. */
+const TOOLS_IN: Record<WorksIn, { name: string }[]> = {
+  resolve: [
+    ...RESOLVE_TOOLS.map(({ name, description, inputSchema, kind }) => ({
+      name,
+      description,
+      inputSchema,
+      annotations: { readOnlyHint: kind === "read", destructiveHint: false },
+      // Claude loads this server's tools up front; these wait behind its tool search.
+      ...(CORE_TOOLS.has(name) ? {} : { _meta: { "anthropic/alwaysLoad": false } }),
+    })),
+    TRANSCRIBE,
+    ...LIBRARY_TOOLS,
+    ...STUDY_TOOLS,
+    ...BRIEF_TOOLS,
+    READ_SKILL_TOOL,
+  ],
+  gimp: [...GRAPHIC_TOOLS.map(({ run, ...tool }) => tool), READ_SKILL_TOOL],
+};
+
+const TOOLS = TOOLS_IN[PROJECT_KINDS[parseProjectKind({ kind: process.env.LINKER_EDIT_PROJECT_KIND })].worksIn];
+/** Named in every call, so the Linker-Edit server knows whose turn it is: a graphic turn runs beside one in Resolve. */
+const THREAD = process.env.LINKER_EDIT_THREAD || undefined;
 
 const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png" };
 
@@ -62,9 +73,9 @@ function send(message: object) {
 
 type Reply = { text: string; isError: boolean; images?: string[] };
 
-async function post(route: string, body: unknown): Promise<Reply> {
+async function post(route: string, body: object): Promise<Reply> {
   try {
-    const response = await postApi(route, body);
+    const response = await postApi(route, THREAD ? { ...body, thread: THREAD } : body);
     const parsed = JSON.parse(response.text) as { text?: string; isError?: boolean; error?: string; images?: string[] };
     if (response.status !== 200) return { text: parsed.error ?? response.text, isError: true };
     return { text: parsed.text ?? "", isError: parsed.isError === true, ...(parsed.images ? { images: parsed.images } : {}) };
@@ -74,6 +85,8 @@ async function post(route: string, body: unknown): Promise<Reply> {
 }
 
 async function callTool(name: unknown, args: Record<string, unknown>): Promise<Reply> {
+  if (!TOOLS.some((tool) => tool.name === name)) return { text: `Unknown tool ${String(name)}.`, isError: true };
+  if (typeof name === "string" && isGraphicTool(name)) return post("/api/graphic-tool", { tool: name, input: args });
   if (name === TRANSCRIBE.name) {
     const files = Array.isArray(args.files) ? args.files.filter((file): file is string => typeof file === "string") : [];
     if (files.length === 0) return { text: "Pass at least one file path in files.", isError: true };

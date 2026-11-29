@@ -5,15 +5,19 @@
   import FilePlus from "@lucide/svelte/icons/file-plus-2";
   import FolderInput from "@lucide/svelte/icons/folder-input";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
+  import ImageIcon from "@lucide/svelte/icons/image";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
-  import type { ProjectSource } from "#shared/protocol.ts";
+  import { GRAPHIC_PRESETS, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
+  import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
-  import { COLLECTION_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { MachineConnection } from "#lib/machines.svelte.ts";
   import Dialog from "./Dialog.svelte";
   import FolderPicker from "./FolderPicker.svelte";
+  import PathField from "./PathField.svelte";
+  import Segmented from "./Segmented.svelte";
 
   let {
     machines,
@@ -114,6 +118,51 @@
     onClose();
   }
 
+  // A video in Resolve, or a graphic in GIMP. An older server makes no graphics.
+  const KINDS = [
+    { value: "video", label: "Video in Resolve" },
+    { value: "graphic", label: "Graphic in GIMP" },
+  ] as const;
+  let kind = $state<(typeof KINDS)[number]["value"]>("video");
+  const makesGraphics = $derived(server?.state?.gimp !== undefined);
+  const gimp = $derived(server?.state?.gimp ?? { state: "checking" as const });
+  let graphicName = $state("");
+  let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
+  let graphicFile = $state("");
+  // The templates of where it goes, stacked on Your own: a more specific one of the same name wins. An older server has none.
+  const place = $derived(collections.find((entry) => entry.id === (placeId || rootId)));
+  const templates = $derived(
+    server?.state?.templates ? stackTemplates([server.state.templates, ...(place ? lineage(collections, place).map((entry) => entry.templates ?? []) : [])]) : null,
+  );
+  let templateName = $state("");
+  const template = $derived(start === "template" ? templates?.find((entry) => entry.name === templateName) : undefined);
+  const canAddGraphic = $derived(
+    !!graphicName.trim() && (start === "file" ? !!graphicFile : start === "template" ? !!template : gimp.state === "found"),
+  );
+
+  $effect(() => {
+    // Another brand or series may not have the template picked.
+    if (start === "template" && !template) untrack(() => (start = "youtube_thumbnail"));
+  });
+
+  function pickTemplate(name: string) {
+    start = "template";
+    templateName = name;
+    if (!graphicName.trim()) graphicName = name;
+  }
+
+  $effect(() => {
+    // A graphic started from a file is named after it, until the user names it.
+    const picked = graphicFile.split(/[\\/]/).at(-1)?.replace(/\.xcf$/i, "");
+    if (picked && untrack(() => !graphicName.trim())) graphicName = picked;
+  });
+
+  function addGraphic() {
+    if (!canAddGraphic) return;
+    const name = graphicName.trim();
+    add({ kind: "graphic", name, from: start === "file" ? { file: graphicFile } : start === "template" ? { template: templateName } : { preset: start } });
+  }
+
   const field = "h-8 w-full rounded-md border bg-transparent px-2.5 text-sm text-foreground outline-none focus:border-primary";
 </script>
 
@@ -186,145 +235,253 @@
         {/if}
       </div>
     {/if}
-    <div class="flex gap-1 rounded-lg bg-accent p-1" role="tablist">
-      {#each tabs as item (item.value)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === item.value}
-          class="flex h-7 flex-auto items-center justify-center gap-1.5 rounded-md text-xs transition-colors {tab === item.value
-            ? 'bg-card text-foreground shadow-sm'
-            : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => (tab = item.value)}
-        >
-          <item.Icon class="size-3.5 max-sm:hidden" />
-          {item.label}
-        </button>
-      {/each}
-    </div>
-
-    {#if tab === "new"}
+    {#if makesGraphics}
+      <Segmented label="Kind of project" options={KINDS} value={kind} onChange={(value) => (kind = value)} />
+    {/if}
+    {#if kind === "graphic" && makesGraphics}
       <form
         class="flex flex-col gap-3"
         onsubmit={(event) => {
           event.preventDefault();
-          if (newName.trim() && !cloudOpen) add({ kind: "new", name: newName.trim() });
+          addGraphic();
         }}
       >
         <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-          Project name
-          <input class={field} maxlength="120" bind:value={newName} />
+          Name
+          <input class={field} maxlength="120" placeholder="Episode 12 thumbnail" bind:value={graphicName} />
         </label>
+        {#if templates?.length}
+          <div class="flex flex-col gap-1 text-xs text-muted-foreground">
+            <span id="graphic-templates">Start from a template</span>
+            <div class="grid max-h-56 grid-cols-3 gap-1.5 overflow-y-auto" role="radiogroup" aria-labelledby="graphic-templates">
+              {#each templates as entry (entry.name)}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={start === "template" && templateName === entry.name}
+                  class="flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors {start === 'template' &&
+                  templateName === entry.name
+                    ? 'border-primary bg-primary/10'
+                    : 'hover:bg-accent'}"
+                  title={entry.file}
+                  onclick={() => pickTemplate(entry.name)}
+                >
+                  <span class="relative flex aspect-video items-center justify-center bg-muted">
+                    {#if entry.preview}
+                      <img src={machine.host.url(entry.preview.url)} alt="" class="absolute inset-0 size-full object-contain" loading="lazy" />
+                    {:else}
+                      <ImageIcon class="size-4" />
+                    {/if}
+                  </span>
+                  <span class="truncate px-1.5 py-1 text-xs text-foreground">{entry.name}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        <div class="flex flex-col gap-1 text-xs text-muted-foreground">
+          <span id="graphic-start">{templates?.length ? "Or start from" : "Start from"}</span>
+          <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-labelledby="graphic-start">
+            {#each [...(Object.keys(GRAPHIC_PRESETS) as GraphicPreset[]), "file" as const] as option (option)}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={start === option}
+                class="flex flex-col items-start rounded-md border px-2.5 py-1.5 text-left transition-colors {start === option
+                  ? 'border-primary bg-primary/10 text-foreground'
+                  : 'hover:bg-accent'}"
+                onclick={() => (start = option)}
+              >
+                <span class="text-sm text-foreground">{option === "file" ? "A GIMP file" : GRAPHIC_PRESET_LABEL[option]}</span>
+                <span class="text-2xs text-muted-foreground">
+                  {option === "file" ? "Any .xcf, copied in" : GRAPHIC_PRESETS[option].join("×")}
+                </span>
+              </button>
+            {/each}
+          </div>
+          {#if templates && !templates.length}
+            <p class="text-2xs">
+              No templates for {place?.name ?? "graphics outside a brand"} yet. Add your GIMP files to it, or to Your own, on the Brands page,
+              and new graphics can start from them.
+            </p>
+          {/if}
+        </div>
+        {#if start === "file"}
+          <PathField
+            bind:value={graphicFile}
+            label="GIMP file"
+            title="Start from a GIMP file"
+            placeholder="Choose a .xcf file…"
+            accept=".xcf"
+            browse={browseFolders}
+          />
+        {/if}
         <div class="flex items-center gap-3">
           <p class="flex-1 text-xs text-muted-foreground">
-            {#if cloudOpen}
-              Resolve has a library open that Linker-Edit makes no projects in. Open a local or network one in Resolve's Project Manager first.
+            {#if start === "template"}
+              A copy of {templateName} goes in the project's graphics/ folder, and the template stays as it is.
+            {:else if start === "file"}
+              A copy goes in the project's graphics/ folder, and your file stays as it is.
+            {:else if gimp.state === "not_installed"}
+              GIMP isn't installed on {machine.name}. <a class="text-primary hover:underline" href={gimp.download} target="_blank" rel="noreferrer"
+                >Get GIMP 3.2 or newer</a
+              >, or start from a GIMP file.
+            {:else if gimp.state === "checking"}
+              Looking for GIMP on {machine.name}…
             {:else}
-            Makes an empty project in {resolve.state === "connected" && resolve.database ? `"${resolve.database.name}"` : "the database Resolve has open"}
-            and opens it.{#if openProject}&nbsp;Resolve saves and closes "{openProject}" first.{/if}
+              A blank {GRAPHIC_PRESETS[start].join("×")} graphic, made in GIMP {gimp.version}.
             {/if}
           </p>
           <button
             type="submit"
             class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-            disabled={!newName.trim() || cloudOpen}
-          >
-            Make
-          </button>
-        </div>
-      </form>
-    {:else if tab === "open"}
-      {#if openProject && resolve.state === "connected"}
-        <div class="flex items-center gap-3 rounded-lg border p-3">
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium">{openProject}</p>
-            <p class="text-xs text-muted-foreground">
-              {resolve.database ? `${resolve.database.name} · ${resolve.database.type}` : "Open in Resolve now"}
-            </p>
-          </div>
-          <button
-            type="button"
-            class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
-            onclick={() => add({ kind: "open" })}
+            disabled={!canAddGraphic}
           >
             Add
           </button>
         </div>
-      {:else}
-        <p class="text-sm text-muted-foreground">Open a project in Resolve to add it here, or pick one from Resolve's database.</p>
-      {/if}
-    {:else if tab === "library"}
-      {#if library === null}
-        <p class="py-6 text-center text-xs text-muted-foreground">Asking Resolve for its projects…</p>
-      {:else if "error" in library}
-        <p class="text-sm text-destructive">{library.error}</p>
-      {:else}
-        <input class={field} placeholder="Filter projects" bind:value={filter} />
-        <div class="-mx-1 max-h-72 overflow-y-auto">
-          {#each projects as project (`${project.folder.join("/")}/${project.name}`)}
+      </form>
+    {:else}
+      <div class="flex gap-1 rounded-lg bg-accent p-1" role="tablist">
+        {#each tabs as item (item.value)}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === item.value}
+            class="flex h-7 flex-auto items-center justify-center gap-1.5 rounded-md text-xs transition-colors {tab === item.value
+              ? 'bg-card text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (tab = item.value)}
+          >
+            <item.Icon class="size-3.5 max-sm:hidden" />
+            {item.label}
+          </button>
+        {/each}
+      </div>
+
+      {#if tab === "new"}
+        <form
+          class="flex flex-col gap-3"
+          onsubmit={(event) => {
+            event.preventDefault();
+            if (newName.trim() && !cloudOpen) add({ kind: "new", name: newName.trim() });
+          }}
+        >
+          <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+            Project name
+            <input class={field} maxlength="120" bind:value={newName} />
+          </label>
+          <div class="flex items-center gap-3">
+            <p class="flex-1 text-xs text-muted-foreground">
+              {#if cloudOpen}
+                Resolve has a library open that Linker-Edit makes no projects in. Open a local or network one in Resolve's Project Manager first.
+              {:else}
+              Makes an empty project in {resolve.state === "connected" && resolve.database ? `"${resolve.database.name}"` : "the database Resolve has open"}
+              and opens it.{#if openProject}&nbsp;Resolve saves and closes "{openProject}" first.{/if}
+              {/if}
+            </p>
+            <button
+              type="submit"
+              class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+              disabled={!newName.trim() || cloudOpen}
+            >
+              Make
+            </button>
+          </div>
+        </form>
+      {:else if tab === "open"}
+        {#if openProject && resolve.state === "connected"}
+          <div class="flex items-center gap-3 rounded-lg border p-3">
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium">{openProject}</p>
+              <p class="text-xs text-muted-foreground">
+                {resolve.database ? `${resolve.database.name} · ${resolve.database.type}` : "Open in Resolve now"}
+              </p>
+            </div>
             <button
               type="button"
-              class="flex w-full flex-col rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-              onclick={() => add({ kind: "library", name: project.name, folder: project.folder, database: library.database })}
+              class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
+              onclick={() => add({ kind: "open" })}
             >
-              <span class="truncate text-sm">{project.name}</span>
-              {#if project.folder.length}
-                <span class="truncate text-2xs text-muted-foreground">{project.folder.join(" / ")}</span>
-              {/if}
+              Add
             </button>
-          {:else}
-            <p class="py-4 text-center text-xs text-muted-foreground">No projects match.</p>
-          {/each}
-        </div>
+          </div>
+        {:else}
+          <p class="text-sm text-muted-foreground">Open a project in Resolve to add it here, or pick one from Resolve's database.</p>
+        {/if}
+      {:else if tab === "library"}
+        {#if library === null}
+          <p class="py-6 text-center text-xs text-muted-foreground">Asking Resolve for its projects…</p>
+        {:else if "error" in library}
+          <p class="text-sm text-destructive">{library.error}</p>
+        {:else}
+          <input class={field} placeholder="Filter projects" bind:value={filter} />
+          <div class="-mx-1 max-h-72 overflow-y-auto">
+            {#each projects as project (`${project.folder.join("/")}/${project.name}`)}
+              <button
+                type="button"
+                class="flex w-full flex-col rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                onclick={() => add({ kind: "library", name: project.name, folder: project.folder, database: library.database })}
+              >
+                <span class="truncate text-sm">{project.name}</span>
+                {#if project.folder.length}
+                  <span class="truncate text-2xs text-muted-foreground">{project.folder.join(" / ")}</span>
+                {/if}
+              </button>
+            {:else}
+              <p class="py-4 text-center text-xs text-muted-foreground">No projects match.</p>
+            {/each}
+          </div>
+          <p class="text-xs text-muted-foreground">
+            From {library.database ? `"${library.database.name}"` : "the database Resolve has open"}.
+            {#if otherDatabases.length}
+              Resolve also has {otherDatabases.map((db) => `"${db.name}"`).join(", ")}: switch to it in Resolve's Project Manager to see its
+              projects here.
+            {/if}
+          </p>
+        {/if}
+      {:else if tab === "cloud"}
+        <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+          Project name, exactly as in Resolve
+          <input class={field} bind:value={cloudName} />
+        </label>
         <p class="text-xs text-muted-foreground">
-          From {library.database ? `"${library.database.name}"` : "the database Resolve has open"}.
-          {#if otherDatabases.length}
-            Resolve also has {otherDatabases.map((db) => `"${db.name}"`).join(", ")}: switch to it in Resolve's Project Manager to see its
-            projects here.
-          {/if}
-        </p>
-      {/if}
-    {:else if tab === "cloud"}
-      <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-        Project name, exactly as in Resolve
-        <input class={field} bind:value={cloudName} />
-      </label>
-      <p class="text-xs text-muted-foreground">
-        You open {LIBRARY_LABEL.cloud} projects in Resolve's Project Manager yourself: {LIBRARY_LABEL.cloud}'s terms don't allow scripts
-        to use it, so Linker-Edit never opens, creates or uploads cloud projects. If the project is open in Resolve now, add it from
-        Open in Resolve instead.
-      </p>
-      <button
-        type="button"
-        class="h-8 self-end rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-        disabled={!cloudName.trim()}
-        onclick={() => add({ kind: "cloud", name: cloudName.trim() })}
-      >
-        Add
-      </button>
-    {:else}
-      <FolderPicker
-        bind:value={folder}
-        bind:status={folderStatus}
-        browse={browseFolders}
-        native={machine.host.local}
-        autofocus
-        label="Project folder"
-        onSubmit={addFolder}
-      />
-      <div class="flex items-center gap-3">
-        <p class="flex-1 text-xs text-muted-foreground">
-          {folderHint ?? "A Linker-Edit project folder, such as a teammate's edit history you cloned. It stays where it is."}
+          You open {LIBRARY_LABEL.cloud} projects in Resolve's Project Manager yourself: {LIBRARY_LABEL.cloud}'s terms don't allow scripts
+          to use it, so Linker-Edit never opens, creates or uploads cloud projects. If the project is open in Resolve now, add it from
+          Open in Resolve instead.
         </p>
         <button
           type="button"
-          class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          disabled={!folderStatus?.isProject}
-          onclick={addFolder}
+          class="h-8 self-end rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          disabled={!cloudName.trim()}
+          onclick={() => add({ kind: "cloud", name: cloudName.trim() })}
         >
           Add
         </button>
-      </div>
+      {:else}
+        <FolderPicker
+          bind:value={folder}
+          bind:status={folderStatus}
+          browse={browseFolders}
+          native={machine.host.local}
+          autofocus
+          label="Project folder"
+          onSubmit={addFolder}
+        />
+        <div class="flex items-center gap-3">
+          <p class="flex-1 text-xs text-muted-foreground">
+            {folderHint ?? "A Linker-Edit project folder, such as a teammate's edit history you cloned. It stays where it is."}
+          </p>
+          <button
+            type="button"
+            class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+            disabled={!folderStatus?.isProject}
+            onclick={addFolder}
+          >
+            Add
+          </button>
+        </div>
+      {/if}
     {/if}
   {/if}
 </Dialog>

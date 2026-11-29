@@ -84,7 +84,7 @@ test("a folder of skills and a zip dropped on a brand's Skills card are listed, 
   // The fake Linker has the person as an admin of Ferret Media, so they went to Linker too.
   await expect(card.getByText("Synced with Linker")).toBeVisible();
   const names = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Remove the skill/ }) });
-  await expect(names).toHaveText([/^\s*color-grading\s*Adds to the one every project gets/, /^\s*hooks\s*The first three seconds\./, /^\s*podcast\s*Cutting a podcast/]);
+  await expect(names).toHaveText([/^\s*color-grading\s*Adds to the one every video project gets.*video projects/, /^\s*hooks\s*The first three seconds\./, /^\s*podcast\s*Cutting a podcast/]);
   await card.getByText("What was skipped").click();
   await expect(card.getByRole("status").getByRole("listitem")).toHaveText([
     /brand-skills\/podcast\/\.git · It's hidden\./,

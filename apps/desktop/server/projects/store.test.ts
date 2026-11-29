@@ -124,6 +124,18 @@ describe("fileProjectStore", () => {
     expect(open().load().find((entry) => entry.project.dir === brand.dir)?.project.kind).toBe("setup");
   });
 
+  it("writes a graphic project as version 2, and ignores a project file of a version it doesn't know", () => {
+    const { open } = setup();
+    const graphic = open().create({ name: "Thumbnail", kind: "graphic", link: null, local: {} });
+    const file = path.join(graphic.dir, "linker-edit.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ version: 2, name: "Thumbnail", kind: "graphic", resolve: null });
+    expect(open().load()[1]!.project).toEqual(graphic);
+
+    // What a Linker-Edit from before graphics does with version 2, which it doesn't know: the file reads as nothing.
+    fs.writeFileSync(file, JSON.stringify({ version: 3, name: "Thumbnail", kind: "graphic", resolve: null }));
+    expect(open().load()[1]!.project).toMatchObject({ name: null, kind: "video", link: null });
+  });
+
   it("keeps a project's Drive folder in linker-edit.json and whether this computer mirrors it in local.json", () => {
     const { open } = setup();
     const store = open();

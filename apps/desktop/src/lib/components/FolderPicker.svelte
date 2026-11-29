@@ -32,6 +32,8 @@
   let {
     value = $bindable(""),
     status = $bindable(null),
+    file = $bindable(null),
+    accept,
     browse,
     placeholder = "",
     autofocus = false,
@@ -43,6 +45,10 @@
     value?: string;
     /** What's typed: an existing folder, and whether it holds a linker-edit.json. Null while it's being checked. */
     status?: { exists: boolean; isProject: boolean } | null;
+    /** With accept: the file typed, when it is one that can be chosen. */
+    file?: string | null;
+    /** An extension, such as ".xcf": files with it can be chosen too, not only folders. */
+    accept?: string;
     browse: (path: string) => Promise<Reply>;
     placeholder?: string;
     autofocus?: boolean;
@@ -65,8 +71,10 @@
   let highlight = $state(-1);
   const host = useHost();
   let desktopPicks = $state(false);
-  // The system's dialog shows this computer's folders, so only for a machine that's this computer.
-  const canPick = $derived(desktopPicks && (native ?? host().local));
+  // The system's dialog shows this computer's folders, and only folders: only for a machine that's this computer, and
+  // not for a file.
+  const canPick = $derived(desktopPicks && (native ?? host().local) && !accept);
+  const choosable = (name: string) => !!accept && name.toLowerCase().endsWith(accept.toLowerCase());
 
   const directory = $derived(browseDirectory(value.trim()));
   const filter = $derived(browseFilter(value.trim()));
@@ -74,10 +82,15 @@
   const listing = $derived(reply && !("error" in reply) ? reply : null);
   const visible = $derived(listing ? filterEntries(listing.entries, filter) : []);
   const parent = $derived(listing && !filter ? parentDirectory(listing.dir) : null);
-  type Row = { kind: "up"; path: string } | { kind: "entry"; entry: FolderEntry };
-  const rows = $derived<Row[]>([...(parent ? [{ kind: "up" as const, path: parent }] : []), ...visible.map((entry) => ({ kind: "entry" as const, entry }))]);
+  type Row = { kind: "up"; path: string } | { kind: "entry"; entry: FolderEntry } | { kind: "file"; name: string };
+  const matching = $derived(listing ? filterFiles(listing.files ?? [], filter) : []);
+  const rows = $derived<Row[]>([
+    ...(parent ? [{ kind: "up" as const, path: parent }] : []),
+    ...visible.map((entry) => ({ kind: "entry" as const, entry })),
+    ...matching.filter(choosable).map((name) => ({ kind: "file" as const, name })),
+  ]);
   /** Shown greyed out after the folders, so you can see what a folder holds; they can't be chosen. */
-  const files = $derived(listing ? filterFiles(listing.files ?? [], filter) : []);
+  const files = $derived(matching.filter((name) => !choosable(name)));
   const FILES_SHOWN = 200;
   const FILE_ICON = { video: FileVideo, audio: FileMusic, image: FileImage, other: FileIcon };
 
@@ -109,13 +122,18 @@
     return () => clearTimeout(timer);
   });
 
+  /** The file the path names, when it can be chosen. */
+  const exactFile = $derived(filter && choosable(filter) ? (listing?.files ?? []).find((name) => name.toLowerCase() === filter.toLowerCase()) : undefined);
+
   $effect(() => {
-    // A typed filter chooses its first match, so Enter goes into it; a bare folder path chooses nothing.
+    // A typed filter chooses its first match, so Enter goes into it or picks it; a bare folder path, or a file path
+    // typed out, chooses nothing.
     void value;
-    highlight = filter && visible.length ? rows.findIndex((row) => row.kind === "entry") : -1;
+    highlight = filter && !exactFile ? rows.findIndex((row) => row.kind !== "up") : -1;
   });
 
   $effect(() => {
+    file = exactFile ? `${directory}${exactFile}` : null;
     if (!directory || !reply) status = directory ? null : { exists: false, isProject: false };
     else if (!listing) status = { exists: false, isProject: false };
     else if (!filter) status = { exists: true, isProject: listing.isProject };
@@ -133,7 +151,9 @@
   }
 
   function activate(row: Row) {
-    void setValue(row.kind === "up" ? row.path : appendSegment(value.trim(), row.entry.name));
+    if (row.kind === "up") void setValue(row.path);
+    else if (row.kind === "file") void setValue(`${directory}${row.name}`);
+    else void setValue(appendSegment(value.trim(), row.entry.name));
   }
 
   function scrollToHighlight() {
@@ -229,7 +249,7 @@
     {:else if !listing}
       <p class="px-2 py-4 text-center text-xs text-muted-foreground">Looking in {directory}…</p>
     {:else}
-      {#each rows as row, index (row.kind === "up" ? ".." : row.entry.name)}
+      {#each rows as row, index (row.kind === "up" ? ".." : row.kind === "file" ? `file:${row.name}` : row.entry.name)}
         <button
           type="button"
           role="option"
@@ -245,6 +265,10 @@
           {#if row.kind === "up"}
             <CornerLeftUp class="size-3.5 shrink-0 text-muted-foreground" />
             <span class="text-muted-foreground">..</span>
+          {:else if row.kind === "file"}
+            {@const Icon = FILE_ICON[fileKind(row.name)]}
+            <Icon class="size-3.5 shrink-0 text-primary" />
+            <span class="truncate">{row.name}</span>
           {:else}
             {#if row.entry.isProject}
               <FolderCheck class="size-3.5 shrink-0 text-primary" />
@@ -258,22 +282,29 @@
           {/if}
         </button>
       {/each}
-      {#each files.slice(0, FILES_SHOWN) as file (file)}
-        {@const Icon = FILE_ICON[fileKind(file)]}
-        <div class="flex items-center gap-2 px-2 py-1 text-sm text-muted-foreground/60" title="Files can't be chosen here, only folders">
+      {#each files.slice(0, FILES_SHOWN) as name (name)}
+        {@const Icon = FILE_ICON[fileKind(name)]}
+        <div
+          class="flex items-center gap-2 px-2 py-1 text-sm text-muted-foreground/60"
+          title={accept ? `Only ${accept} files can be chosen here` : "Files can't be chosen here, only folders"}
+        >
           <Icon class="size-3.5 shrink-0" />
-          <span class="truncate">{file}</span>
+          <span class="truncate">{name}</span>
         </div>
       {/each}
       {#if files.length > FILES_SHOWN}
         <p class="px-2 py-1 text-xs text-muted-foreground/60">and {files.length - FILES_SHOWN} more files</p>
       {/if}
-      {#if !visible.length && !files.length}
+      {#if !visible.length && !matching.length}
         <p class="px-2 py-4 text-center text-xs text-muted-foreground">
           {filter ? `Nothing here starts with "${filter}".` : "This folder is empty."}
         </p>
       {/if}
     {/if}
   </div>
-  <p class="text-2xs text-muted-foreground">↑↓ choose a folder · Enter or Tab opens it · Enter with none chosen picks this path</p>
+  <p class="text-2xs text-muted-foreground">
+    {accept
+      ? `↑↓ choose · Enter opens a folder or takes a ${accept} file · Enter again picks it`
+      : "↑↓ choose a folder · Enter or Tab opens it · Enter with none chosen picks this path"}
+  </p>
 </div>

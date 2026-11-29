@@ -9,6 +9,8 @@ import { APP_ROOT, loadConfigOrExit } from "./config.ts";
 import { createGoogleAuth } from "./drive/auth.ts";
 import { createDriveClient } from "./drive/client.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
+import { createGimp } from "./gimp/gimp.ts";
+import { createGraphicHistory } from "./history/graphics.ts";
 import { createHistory, readResolveSnapshot } from "./history/history.ts";
 import { createServer } from "./http.ts";
 import { fileLibraryStore } from "./library/folders.ts";
@@ -29,6 +31,7 @@ import { replayQuery } from "./providers/replay.ts";
 import { createRemoteAccess } from "./remote.ts";
 import { createResolveConnection } from "./resolve/connection.ts";
 import { runResolveTool } from "./resolve/run.ts";
+import { mainTimelineStills } from "./resolve/stills.ts";
 import { createResolveProjects } from "./resolveProjects.ts";
 import { checkResolve } from "./resolveStatus.ts";
 import { prepareWorkspace } from "./rules.ts";
@@ -42,12 +45,31 @@ import { createUsage } from "./usage/summary.ts";
 
 const config = loadConfigOrExit();
 
-// Set to a recorded Claude turn (JSONL) to replay it instead of calling Claude: free turns for UI work.
+// Set to a recorded Claude turn (JSONL) to replay it instead of calling Claude: free turns for UI work. Graphic
+// projects replay LINKER_EDIT_REPLAY_GRAPHIC when it's set.
 const replay = process.env.LINKER_EDIT_REPLAY;
 if (replay) console.log(`Replaying ${replay} instead of calling Claude`);
 
-// The one connection to Resolve, through the MCP server Resolve Studio comes with.
-const resolve = createResolveConnection({ command: config.resolveMcp.command });
+// GIMP for graphic projects. LINKER_EDIT_FAKE_GIMP, for tests, puts the stand-in bridge in its place, which logs every
+// call to the file it names.
+const fakeGimp = process.env.LINKER_EDIT_FAKE_GIMP;
+const gimp = createGimp(
+  fakeGimp
+    ? {
+        find: async () => ({ state: "found", console: process.execPath, app: process.execPath, version: "stand-in" }),
+        command: () => ({ file: process.execPath, args: [path.join(APP_ROOT, "server", "gimp", "fakeBridge.ts")], env: { LINKER_EDIT_FAKE_GIMP_LOG: fakeGimp } }),
+      }
+    : {},
+);
+void gimp.check();
+
+// The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
+// puts a stand-in in its place, with the project in the state file it names.
+const resolve = createResolveConnection(
+  process.env.LINKER_EDIT_FAKE_RESOLVE
+    ? { command: process.execPath, args: [path.join(APP_ROOT, "server", "resolve", "fixtures", "fakeResolveMcp.mjs")] }
+    : { command: config.resolveMcp.command },
+);
 process.on("exit", () => resolve.close());
 
 const remote = createRemoteAccess({ port: config.port, servePort: config.tailscalePort });
@@ -102,19 +124,24 @@ const app = createApp({
     api: createLinkerSkills({ appUrl: config.linker.appUrl, accessToken: linker.accessToken }),
     bin: path.join(path.dirname(config.configFile), "skills-bin"),
   },
+  templates: path.join(path.dirname(config.configFile), "templates"),
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
-  createSession: (provider, approvalMode, dir, resumeId, rules) => {
+  createSession: (provider, approvalMode, dir, resumeId, rules, scope) => {
     const projectConfig = { ...config, workspaceDir: dir };
+    const replayed = scope.kind === "graphic" ? (process.env.LINKER_EDIT_REPLAY_GRAPHIC ?? replay) : replay;
     return provider === "codex"
-      ? createCodexSession(projectConfig, approvalMode, resumeId)
-      : createClaudeSession(projectConfig, approvalMode, { runQuery: replay ? replayQuery(replay) : undefined, resumeId, rules });
+      ? createCodexSession(projectConfig, approvalMode, resumeId, scope)
+      : createClaudeSession(projectConfig, approvalMode, { runQuery: replayed ? replayQuery(replayed) : undefined, resumeId, rules, scope });
   },
   checkResolve: () => checkResolve(resolve),
-  // A replayed turn never touched Resolve, so there is nothing to save.
-  createHistory: replay
-    ? undefined
-    : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
+  histories: {
+    // A replayed turn never touched Resolve, so there is nothing to save.
+    resolve: replay ? undefined : (dir, checkProject) => createHistory({ dir, readSnapshot: (scope) => readResolveSnapshot(resolve, scope), checkProject }),
+    // A replayed graphic turn changes the stand-in GIMP's files like a real one.
+    gimp: createGraphicHistory,
+  },
   preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve, ffmpeg: findFfmpeg }),
+  timelineStills: (projectDir, dir, count) => mainTimelineStills(resolve, projectDir, dir, count),
   resolveProjects: createResolveProjects(resolve),
   resolveTools: (tool, input, dir, signal) =>
     runResolveTool(resolve, tool, input, { dir, signal, transcribe: (files, language) => transcriber.transcribe(files, language) }),
@@ -142,6 +169,7 @@ const app = createApp({
   },
   appUpdates,
   library: createLibrary({ store: fileLibraryStore(config.libraryFile), cacheDir: config.libraryCacheDir, probe: ffmpegProbe(findFfmpeg) }),
+  gimp,
   usage: createUsage({ ratesFile: path.join(path.dirname(config.libraryCacheDir), "usage-model-rates.json"), version: VERSION }),
   storage: createStorage({ dataDir: path.dirname(config.configFile), file: path.join(path.dirname(config.configFile), "storage.json") }),
 });

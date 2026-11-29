@@ -1,5 +1,6 @@
 ---
 name: titles-and-captions
+kind: video
 description: Titles, lower thirds, names and captions on screen. Read it before you add or change any text in the picture.
 ---
 

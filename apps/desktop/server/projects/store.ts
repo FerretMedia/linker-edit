@@ -42,6 +42,8 @@ export interface SavedProject {
   drive?: DriveLink;
   /** This computer keeps a copy of the project on Drive and syncs it both ways. */
   mirrored?: boolean;
+  /** A graphic project that changes a template in the library, the template's file: its one graphic. */
+  template?: string;
 }
 
 /** In linker-edit.json, so every computer syncs the same Drive folder. */
@@ -103,6 +105,12 @@ export const STATE_DIR = ".linker-edit";
 // Bump when a file changes shape; a file with another version is ignored rather than misread.
 const VERSION = 1;
 
+/**
+ * linker-edit.json's version per kind. A graphic project's is 2, which a Linker-Edit from before graphics ignores, so it
+ * never takes the folder for a Resolve project's.
+ */
+const PROJECT_FILE_VERSION: Record<ProjectKind, number> = { video: VERSION, setup: VERSION, graphic: 2 };
+
 interface ProjectFile {
   version: number;
   name: string | null;
@@ -116,6 +124,8 @@ interface ProjectFile {
   setup?: boolean;
   autonomous?: boolean;
   drive?: DriveLink;
+  /** A graphic project that changes a template in place. */
+  template?: string;
 }
 
 /** This computer's side of a project: its link's local half, and the plan's Mirror for a project on Drive. */
@@ -148,8 +158,8 @@ export function threadTitle(items: ChatItem[]): string {
   return line ? (line.length > 80 ? `${line.slice(0, 79)}…` : line) : "New thread";
 }
 
-// Windows can't name a folder with these, or with a trailing dot or space.
-function folderName(name: string): string {
+// Windows can't name a folder or a file with these, or with a trailing dot or space.
+export function folderName(name: string): string {
   const cleaned = name
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
     .replace(/\s+/g, " ")
@@ -249,7 +259,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     let saved: LocalJson = {};
     try {
       file = readJson<ProjectFile>(path.join(dir, PROJECT_FILE));
-      if (file && file.version !== VERSION) file = null;
+      if (file && file.version !== PROJECT_FILE_VERSION[parseProjectKind(file)]) file = null;
       saved = readJson<LocalJson>(path.join(stateDir(dir), "local.json")) ?? {};
     } catch (error) {
       onError(error);
@@ -272,6 +282,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       ...(typeof file?.autonomous === "boolean" ? { autonomous: file.autonomous } : {}),
       ...(typeof drive?.folderId === "string" && typeof drive.accountId === "string" ? { drive: { folderId: drive.folderId, accountId: drive.accountId } } : {}),
       ...(mirror?.state === "mirrored" ? { mirrored: true } : {}),
+      ...(typeof file?.template === "string" ? { template: file.template } : {}),
     };
   }
 
@@ -328,7 +339,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     try {
       prepare(project.dir);
       const file: ProjectFile = {
-        version: VERSION,
+        version: PROJECT_FILE_VERSION[project.kind],
         name: project.name,
         kind: project.kind,
         resolve: project.link,
@@ -337,6 +348,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         ...(project.kind === "setup" ? { setup: true } : {}),
         ...(project.autonomous === undefined ? {} : { autonomous: project.autonomous }),
         ...(project.drive ? { drive: project.drive } : {}),
+        ...(project.template ? { template: project.template } : {}),
       };
       writeJson(path.join(project.dir, PROJECT_FILE), file);
       const local: LocalJson = { ...project.local, ...(project.mirrored ? { mirror: { state: "mirrored" } } : {}) };

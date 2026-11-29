@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { ProjectKind } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { VERSION } from "../updates.ts";
 import { apiEnv } from "./api.ts";
@@ -16,11 +17,22 @@ function script(bundled: string, source: string): string {
 // passes MCP servers just the environment it's given, so every command carries it.
 const runAsNode: Record<string, string> = process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {};
 
-/** How agents start the "linker" MCP server. */
-export function linkerMcpCommand(config: AppConfig) {
+/** The thread an agent works in, which its "linker" MCP server names in every call, and its project's kind, whose tools it lists. */
+export interface AgentScope {
+  thread: string;
+  kind: ProjectKind;
+}
+
+/** How agents start the "linker" MCP server. Without a scope it lists a video project's tools. */
+export function linkerMcpCommand(config: AppConfig, scope?: AgentScope) {
   return {
     command: process.execPath,
     args: [script("linker-mcp.js", path.join("agents", "linkerMcp.ts"))],
-    env: { ...runAsNode, ...apiEnv(config.port, config.apiToken), LINKER_EDIT_VERSION: VERSION },
+    env: {
+      ...runAsNode,
+      ...apiEnv(config.port, config.apiToken),
+      LINKER_EDIT_VERSION: VERSION,
+      ...(scope ? { LINKER_EDIT_THREAD: scope.thread, LINKER_EDIT_PROJECT_KIND: scope.kind } : {}),
+    },
   };
 }

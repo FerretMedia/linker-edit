@@ -215,6 +215,14 @@ describe("Claude session", () => {
     expect(Object.keys(calls[0]!.options.mcpServers!)).toEqual(["linker"]);
   });
 
+  it("gives a graphic project only the linker server, with its thread and kind", async () => {
+    const { calls, runQuery } = scripted([]);
+    const scope = { thread: "thread-7", kind: "graphic" } as const;
+    await createClaudeSession(testConfig, () => "ask", { runQuery, scope }).send("go", collectingSink().sink, signal());
+    expect(calls[0]!.options.mcpServers).toEqual({ linker: { type: "stdio", ...linkerMcpCommand(testConfig, scope), alwaysLoad: true } });
+    expect(linkerMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
+  });
+
   it("reports a Resolve MCP that failed to start and a turn that ended badly", async () => {
     const messages = [
       { type: "system", subtype: "init", session_id: "s", mcp_servers: [{ name: "resolve", status: "failed" }, { name: "other", status: "failed" }] },

@@ -3,6 +3,9 @@
 // Every tool that changes a graphic saves it before it answers, so the user's own GIMP always opens the latest.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { GRAPHIC_PRESETS, type GraphicPreset } from "../../shared/protocol.ts";
+import { cachedInfo, renderInfo } from "../templates/previews.ts";
+import { findTemplate, type Template } from "../templates/templates.ts";
 import type { BridgeArgs, BridgeOp, GimpWorker } from "./worker.ts";
 
 interface Property {
@@ -25,9 +28,21 @@ interface InputSchema {
 /** A tool's input once it matches the tool's schema. */
 type Input = Record<string, unknown>;
 
-export interface GraphicContext {
-  /** The graphic project's folder. */
+/** Where a graphic project's graphics are. */
+export interface GraphicPlace {
+  /** The project's folder. */
   projectDir: string;
+  /** The template it changes in place, which is its one graphic; its graphics are in graphics/ otherwise. */
+  template?: string;
+}
+
+/** A graphic project, as its tools see it. */
+export interface GraphicProject extends GraphicPlace {
+  /** The templates a graphic here starts from: Your own and its brand's, sub-brand's and series', stacked. */
+  templates: readonly Template[];
+}
+
+export interface GraphicContext extends GraphicProject {
   gimp: GimpWorker;
 }
 
@@ -44,13 +59,6 @@ export interface GraphicTool {
   annotations: { readOnlyHint: boolean; destructiveHint: boolean };
   run: (input: Input, context: GraphicContext) => Promise<Answer>;
 }
-
-export const PRESETS = {
-  youtube_thumbnail: [1280, 720],
-  square: [1080, 1080],
-  portrait: [1080, 1350],
-  story: [1080, 1920],
-} as const;
 
 const COLOR = "^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8})$";
 
@@ -74,9 +82,19 @@ function graphicFile(projectDir: string, graphic: string): string {
   return path.join(projectDir, "graphics", `${plainName(graphic.replace(/\.xcf$/i, ""), "The graphic name")}.xcf`);
 }
 
-function existingGraphic(projectDir: string, graphic: string): string {
-  const xcf = graphicFile(projectDir, graphic);
-  if (!fs.existsSync(xcf)) throw new Error(`There is no graphic named "${graphic}". graphic_new makes one.`);
+const templateName = (template: string) => path.basename(template, path.extname(template));
+
+/** A graphic's file: graphics/<name>.xcf, or in a project that changes a template, that template and nothing else. */
+function graphicPath({ projectDir, template }: GraphicPlace, graphic: string): string {
+  if (!template) return graphicFile(projectDir, graphic);
+  const name = templateName(template);
+  if (graphic.replace(/\.xcf$/i, "").trim().toLowerCase() !== name.toLowerCase()) throw new Error(`This project changes the template "${name}" and no other graphic.`);
+  return template;
+}
+
+export function existingGraphic(place: GraphicPlace, graphic: string): string {
+  const xcf = graphicPath(place, graphic);
+  if (!fs.existsSync(xcf)) throw new Error(place.template ? `The template ${xcf} isn't there any more.` : `There is no graphic named "${graphic}". graphic_new makes one.`);
   return xcf;
 }
 
@@ -91,6 +109,19 @@ function inputFile(projectDir: string, file: string): string {
   return resolved;
 }
 
+/** A template by its name in list_templates, or a GIMP file the agent names. */
+function templateFile(value: string, { projectDir, templates }: GraphicProject): string {
+  const named = findTemplate(templates, value);
+  if (named) return named.file;
+  if (!/[\\/]/.test(value) && !/\.xcf$/i.test(value)) throw new Error(`There is no template named "${value}". list_templates lists them.`);
+  const file = inputFile(projectDir, value);
+  if (!/\.xcf$/i.test(file)) throw new Error("A template is a GIMP file (.xcf).");
+  return file;
+}
+
+/** The templates list_templates shows the agent as images; past these it says where each preview is. */
+const SHOWN_TEMPLATES = 8;
+
 /** Where a tool writes: in the project's folder of that kind, made when missing. */
 function outputFile(projectDir: string, folder: "renders" | "exports", file: string): string {
   fs.mkdirSync(path.join(projectDir, folder), { recursive: true });
@@ -101,9 +132,9 @@ const shown = (projectDir: string, file: string) => path.relative(projectDir, fi
 
 /** Runs the tool's own op on its graphic, with the graphic's path in place of its name. */
 function onGraphic(op: BridgeOp, extra: (input: Input, projectDir: string) => BridgeArgs = () => ({})) {
-  return async ({ name: graphic, ...input }: Input, { projectDir, gimp }: GraphicContext): Promise<Answer> => {
-    const xcf = existingGraphic(projectDir, graphic as string);
-    return { result: await gimp.call(op, { ...input, ...extra(input, projectDir), xcf }) };
+  return async ({ name: graphic, ...input }: Input, context: GraphicContext): Promise<Answer> => {
+    const xcf = existingGraphic(context, graphic as string);
+    return { result: await context.gimp.call(op, { ...input, ...extra(input, context.projectDir), xcf }) };
   };
 }
 
@@ -111,33 +142,36 @@ const tools: GraphicTool[] = [
   {
     name: "graphic_new",
     description:
-      "Makes a new graphic (a GIMP file in graphics/) at a preset size, at a width and height, or as a copy of a template .xcf, which stays as it is. Returns its layers, like graphic_layers.",
+      "Makes a new graphic (a GIMP file in graphics/) at a preset size, at a width and height, or as a copy of a template, which stays as it is. Returns its layers, like graphic_layers.",
     inputSchema: {
       type: "object",
       properties: {
         name: { type: "string", description: 'A short file name without extension, like "thumbnail".' },
-        preset: { type: "string", enum: Object.keys(PRESETS), description: "youtube_thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920." },
+        preset: { type: "string", enum: Object.keys(GRAPHIC_PRESETS), description: "youtube_thumbnail 1280×720, square 1080×1080, portrait 1080×1350, story 1080×1920." },
         width: size("Instead of a preset, in pixels."),
         height: size("Instead of a preset, in pixels."),
-        template: { type: "string", description: "Instead of a size: an .xcf to copy, absolute or relative to the project folder." },
+        template: {
+          type: "string",
+          description: "Instead of a size: a template's name from list_templates, or a GIMP file (.xcf), absolute or relative to the project folder.",
+        },
         background: { type: "string", pattern: `${COLOR}|^transparent$`, description: 'With a preset or size: the background color, like "#ffffff" (the default), or "transparent".' },
       },
       required: ["name"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: async (input, { projectDir, gimp }) => {
+    run: async (input, context) => {
+      const { projectDir, gimp } = context;
+      if (context.template) throw new Error(`This project changes the template "${templateName(context.template)}". New graphics are made in a graphic project of their own.`);
       const xcf = graphicFile(projectDir, input.name as string);
       if (fs.existsSync(xcf)) throw new Error(`${shown(projectDir, xcf)} already exists. Change it with the other tools, or pick another name.`);
       const ways = [input.template !== undefined, input.preset !== undefined, input.width !== undefined || input.height !== undefined];
       if (ways.filter(Boolean).length !== 1) throw new Error("Give one of: a template, a preset, or a width and height.");
       fs.mkdirSync(path.dirname(xcf), { recursive: true });
       if (input.template !== undefined) {
-        const template = inputFile(projectDir, input.template as string);
-        if (!/\.xcf$/i.test(template)) throw new Error("A template is a GIMP file (.xcf).");
-        fs.copyFileSync(template, xcf, fs.constants.COPYFILE_EXCL);
+        fs.copyFileSync(templateFile(input.template as string, context), xcf, fs.constants.COPYFILE_EXCL);
         return { result: { file: shown(projectDir, xcf), ...(await gimp.call<object>("graphic_layers", { xcf })) } };
       }
-      const [width, height] = input.preset ? PRESETS[input.preset as keyof typeof PRESETS] : [input.width, input.height];
+      const [width, height] = input.preset ? GRAPHIC_PRESETS[input.preset as GraphicPreset] : [input.width, input.height];
       if (width === undefined || height === undefined) throw new Error("Give both width and height.");
       const layers = await gimp.call<object>("graphic_new", { xcf, width, height, background: input.background ?? "#ffffff" });
       return { result: { file: shown(projectDir, xcf), ...layers } };
@@ -293,9 +327,10 @@ const tools: GraphicTool[] = [
       "Shows you the graphic as an image: saves renders/<name>.png and returns it. With small, also at 168×94, the size of a thumbnail in YouTube's sidebar, to check it still reads. Render before you export.",
     inputSchema: { type: "object", properties: { name, small: { type: "boolean" } }, required: ["name"] },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: async (input, { projectDir, gimp }) => {
-      const xcf = existingGraphic(projectDir, input.name as string);
-      const stem = path.basename(xcf, ".xcf");
+    run: async (input, context) => {
+      const { projectDir, gimp } = context;
+      const xcf = existingGraphic(context, input.name as string);
+      const stem = templateName(xcf);
       const out = outputFile(projectDir, "renders", `${stem}.png`);
       const small = input.small ? outputFile(projectDir, "renders", `${stem}-small.png`) : undefined;
       const result = await gimp.call<{ width: number; height: number; small?: { width: number; height: number } }>("render", { xcf, out, ...(small ? { small } : {}) });
@@ -325,13 +360,37 @@ const tools: GraphicTool[] = [
       required: ["name"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: async (input, { projectDir, gimp }) => {
-      const xcf = existingGraphic(projectDir, input.name as string);
+    run: async (input, context) => {
+      const { projectDir, gimp } = context;
+      const xcf = existingGraphic(context, input.name as string);
       const format = (input.format as string | undefined) ?? "png";
-      const stem = input.file === undefined ? path.basename(xcf, ".xcf") : plainName(input.file as string, "The file name");
+      const stem = input.file === undefined ? templateName(xcf) : plainName(input.file as string, "The file name");
       const out = outputFile(projectDir, "exports", `${stem}.${format}`);
       const result = await gimp.call<Record<string, unknown>>("export", { xcf, out, format, ...(input.max_bytes === undefined ? {} : { max_bytes: input.max_bytes }) });
       return { result: { ...result, file: shown(projectDir, out) } };
+    },
+  },
+  {
+    name: "list_templates",
+    description:
+      "The templates a graphic here can start from: the user's own and those of this project's brand, sub-brand and series; of two with the same name, the more specific one is listed. Each with its size, its layers (text layers with their words and font; image layers named like {photo} are slots for place_image) and a preview PNG, shown to you for the first 8. Start a graphic from one with graphic_new and template set to its name.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: async (_input, { templates, gimp }) => {
+      const listed: Record<string, unknown>[] = [];
+      const images: string[] = [];
+      for (const template of templates) {
+        const about = { name: template.name, from: template.root.label };
+        try {
+          const info = cachedInfo(template) ?? (await renderInfo(template, (args) => gimp.call("preview", args)));
+          listed.push({ ...about, width: info.width, height: info.height, layers: info.layers, preview: info.preview });
+          if (images.length < SHOWN_TEMPLATES) images.push(info.preview);
+        } catch (error) {
+          listed.push({ ...about, error: `GIMP couldn't open it: ${error instanceof Error ? error.message : String(error)}` });
+        }
+      }
+      if (!listed.length) return { result: { templates: [], note: "There are no templates yet. The user adds GIMP files to theirs on Linker-Edit's Brands page." } };
+      return { result: { templates: listed }, images };
     },
   },
   {
@@ -346,6 +405,59 @@ const tools: GraphicTool[] = [
 export const GRAPHIC_TOOLS: readonly GraphicTool[] = tools;
 
 export const isGraphicTool = (toolName: string) => tools.some((tool) => tool.name === toolName);
+
+/** Why a file can't be a project's graphic, or null when it can. */
+export function notAGimpFile(file: string): string | null {
+  if (!/\.xcf$/i.test(file)) return "Pick a GIMP file (.xcf).";
+  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return `There is no file at ${file}.`;
+  return null;
+}
+
+/** Copies a GIMP file into the project's graphics/ and leaves it as it is; the graphic's name. */
+export function copyGraphic(projectDir: string, file: string): string {
+  const problem = notAGimpFile(file);
+  if (problem) throw new Error(problem);
+  const xcf = graphicFile(projectDir, path.basename(file));
+  fs.mkdirSync(path.dirname(xcf), { recursive: true });
+  fs.copyFileSync(file, xcf, fs.constants.COPYFILE_EXCL);
+  return path.basename(xcf, ".xcf");
+}
+
+/** Where render saves a graphic's latest look; null for a name that isn't a graphic's. */
+export function renderFile(projectDir: string, graphic: string): string | null {
+  try {
+    return path.join(projectDir, "renders", `${path.basename(graphicFile(projectDir, graphic), ".xcf")}.png`);
+  } catch {
+    return null;
+  }
+}
+
+const modified = (file: string | null) => (file ? (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null) : null);
+
+/** The project's graphics, by name: graphics/<name>.xcf, or the template it changes. */
+export function graphicNames({ projectDir, template }: GraphicPlace): string[] {
+  if (template) return fs.existsSync(template) ? [templateName(template)] : [];
+  try {
+    return fs
+      .readdirSync(path.join(projectDir, "graphics"))
+      .filter((file) => /\.xcf$/i.test(file))
+      .map((file) => file.slice(0, -".xcf".length));
+  } catch {
+    return [];
+  }
+}
+
+/** The graphic rendered last, else the one saved last, with when its render was saved; null before the first. */
+export function latestGraphic(place: GraphicPlace): { name: string; renderedMs: number | null } | null {
+  const graphics = graphicNames(place).map((name) => ({
+    name,
+    renderedMs: modified(renderFile(place.projectDir, name)),
+    savedMs: modified(graphicPath(place, name)) ?? 0,
+  }));
+  graphics.sort((a, b) => (b.renderedMs ?? -1) - (a.renderedMs ?? -1) || b.savedMs - a.savedMs);
+  const latest = graphics[0];
+  return latest ? { name: latest.name, renderedMs: latest.renderedMs } : null;
+}
 
 /** Why a value doesn't match its schema, or null when it does. */
 function mismatch(schema: Property | InputSchema, value: unknown, where: string): string | null {

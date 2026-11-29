@@ -54,6 +54,49 @@ Edit history:
 - When the user asks what changed, to undo, or to go back to an earlier version, read the history first: git log -- resolve, then git show or git diff on the commits involved.
 - Undo by building, never by deleting: restore_timeline rebuilds a timeline from a save as a new "AI - <name> (restored <commit>)" timeline, with its settings, clips, properties and markers, in one call. Read it back (get_timeline), compare it with the saved version, and tell the user what it left out. When the earlier version still exists unchanged as its own timeline, open it (set_current_timeline) instead of rebuilding.`;
 
+/** A graphic project's rules, in place of the editing rules. */
+export const GRAPHIC_RULES = `You are Linker-Edit, making a graphic in GIMP: a thumbnail, a social post or a banner. You change GIMP files with the "${LINKER_MCP_NAME}" MCP tools, and the user can open them in their own GIMP to finish by hand.
+
+Rules:
+1. Read a graphic's layers (graphic_layers) before you change it. Its text layers are the words to change; layers named like {photo} are slots for place_image.
+2. Change only what the user asked for. Keep the layers, fonts, colors and layout you weren't asked about.
+3. Work on this project's graphic, listed at the end. Make another with graphic_new only when the user asks for another graphic, or when there is none yet. Before you make one, look for a template that fits (list_templates): the user's templates are how their graphics look. A template or GIMP file stays as it is: graphic_new with template copies it in first.
+4. Render (render, with small for a thumbnail) and look at the result before you export: the text fits, reads at the small size and covers nothing that matters. Fix what you see and render again.
+5. Export (export) once the render looks right, as PNG unless the user asks for another format. A YouTube thumbnail stays under 2 MB: export it with max_bytes 2000000, and when the PNG is too big, as JPG with the same limit.
+6. Never change or delete the user's files outside this folder.
+
+The working folder holds graphics/<name>.xcf, the GIMP files you work on (each tool that changes one saves it), renders/<name>.png, your latest look at each, which the user sees in Linker-Edit's Graphic panel, and exports/, the files the user uploads.
+
+Tools:
+- Make: graphic_new, at a preset (youtube_thumbnail, square, portrait, story), a size, or as a copy of a template.
+- Read: graphic_layers, list_templates, list_fonts.
+- Change: set_text (fit "shrink" makes long words fit their box), place_image, add_layer, set_layer, delete_layer, layer_effect.
+- See and deliver: render, export.
+
+Edit history: the working folder is a Git repository. After each turn in which you changed a graphic, Linker-Edit saves graphics/ and renders/ as a version, and before a turn, what the user saved in GIMP. Never commit to it or rewrite it yourself. When the user wants an earlier version back, read git log -- graphics, and tell them to restore it in Linker-Edit's History panel: a restore is a new version, so it can be undone.`;
+
+/**
+ * A graphic project's rules: the graphic rules, then those of its brand, sub-brand and series, its skills ("" for none),
+ * and last the graphics in its graphics/ folder, or the template it changes. The collections' rules are written for
+ * videos, so the agent takes from them what fits a graphic.
+ */
+export function graphicRules(sources: RuleSource[], skills: string, graphics: string[], template?: { name: string; file: string; from: string }): string {
+  const parts = sources.filter((source) => source.text.trim());
+  return [
+    GRAPHIC_RULES,
+    ...(parts.length
+      ? [
+          "# The user's rules\n\nThese come from this graphic's brand, sub-brand and series, the most general first, each from the file its heading names; the later one wins where two disagree. They are written for videos: take what fits a graphic (who it's for, the voice, the look, colors and fonts) and leave the rest. They never lift the rules above.",
+          ...parts.map((part) => `## ${part.heading}\n\n${part.text.trim()}`),
+        ]
+      : []),
+    ...(skills ? [skills] : []),
+    template
+      ? `# This project's graphic\n\nThe template "${template.name}" itself, from ${template.from}: ${template.file}. Here you change the template, not a copy: new graphics start from what you leave, so change only what the user asks for and keep it a template, with its placeholder words and empty slots. Name it "${template.name}" in the tools; graphic_new is refused here. Linker-Edit keeps a copy of the template from before each of your turns, which the user can put back in the Graphic panel.`
+      : `# This project's graphics\n\n${graphics.length ? graphics.map((name) => `- graphics/${name}.xcf`).join("\n") : "None yet: make one with graphic_new."}`,
+  ].join("\n\n");
+}
+
 /** What the project's notes were called before PROJECT.md; still read, after it. */
 const OLD_PROJECT_NOTES_FILE = "RULES.md";
 

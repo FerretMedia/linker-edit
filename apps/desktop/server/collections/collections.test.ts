@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PARENT_KINDS, type AppState, type ClientMessage, type CollectionKind, type LinkerOrg, type ServerMessage } from "../../shared/protocol.ts";
 import { applyServerMessage } from "../../src/lib/appState.ts";
 import { createApp } from "../app.ts";
+import { APP_ROOT } from "../config.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { memoryProjectStore } from "../projects/testing.ts";
-import { EDITING_RULES, PROJECT_RULES } from "../rules.ts";
+import { EDITING_RULES, GRAPHIC_RULES, PROJECT_RULES } from "../rules.ts";
 import { createLinkerSkills } from "../skills/linkerSkills.ts";
 import type { SkillRoot } from "../skills/skills.ts";
 import { gitRepo, serveFakeLinkerSkills } from "../skills/testing.ts";
@@ -273,6 +274,35 @@ describe("brands, sub-brands and series", () => {
     expect(collections.rulesFor(project("loose"))).toBe(`${EDITING_RULES}\n\n${PROJECT_RULES}`);
   });
 
+  it("gives a graphic the graphic rules, its brand's and its graphics, without the editing rules, PROJECT.md or video skills", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-graphic-rules-"));
+    fs.mkdirSync(path.join(dir, "sound"));
+    fs.writeFileSync(path.join(dir, "sound", "SKILL.md"), "---\nkind: video\ndescription: Music and levels.\n---\n\nUnder speech.");
+    fs.writeFileSync(path.join(dir, "PROJECT.md"), "A video's notes.\n");
+    const { send, byName, collections, saved } = setup([{ ...project("thumb", dir), kind: "graphic" }], [{ label: "Linker-Edit", dir }]);
+    expect(collections.rulesFor(saved.get("thumb")!)).toBe(`${GRAPHIC_RULES}\n\n# This project's graphics\n\nNone yet: make one with graphic_new.`);
+
+    fs.mkdirSync(path.join(dir, "graphics"));
+    fs.writeFileSync(path.join(dir, "graphics", "Ep 12 thumbnail.xcf"), "");
+    const brand = byName("Ferret Media").id;
+    send({ type: "update_collection", id: brand, rules: "Yellow on black, Inter Black." });
+    send({ type: "move_project", projectId: "thumb", collectionId: brand });
+    const rules = collections.rulesFor(saved.get("thumb")!);
+    expect(rules.startsWith(GRAPHIC_RULES)).toBe(true);
+    expect(rules).toContain(`## Brand "Ferret Media" (/collections/${brand}/SKILL.md)\n\nYellow on black, Inter Black.`);
+    expect(rules.endsWith("# This project's graphics\n\n- graphics/Ep 12 thumbnail.xcf")).toBe(true);
+    for (const left of [EDITING_RULES, PROJECT_RULES, "A video's notes.", "# Skills"]) expect(rules).not.toContain(left);
+  });
+
+  it("tells the agent of a template project that it changes the template itself", () => {
+    const template = path.join("/LinkerEdit", "templates", "Thumbnail.xcf");
+    const { collections } = setup();
+    const rules = collections.rulesFor({ ...project("thumb"), kind: "graphic", template });
+    expect(rules.startsWith(GRAPHIC_RULES)).toBe(true);
+    expect(rules).toContain(`# This project's graphic\n\nThe template "Thumbnail" itself, from ${path.dirname(template)}: ${template}. Here you change the template, not a copy`);
+    expect(rules).not.toContain("# This project's graphics");
+  });
+
   it("lists the skills last, and looks for them from Linker-Edit's to the series'", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-skills-"));
     fs.mkdirSync(path.join(dir, "sound"));
@@ -290,6 +320,30 @@ describe("brands, sub-brands and series", () => {
       { label: 'Series "Weekly"', dir: path.join(`/collections/${byName("Weekly").id}`, "skills") },
     ]);
     expect(collections.rulesFor(saved.get("loose")!)).toMatch(/\n\n# Skills\n\n.+\n\n- sound: Music and levels\. \(Linker-Edit\)$/);
+  });
+
+  it("lists Linker-Edit's skills for the project's kind and your own for every kind, and a setup thread none", () => {
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-own-skills-"));
+    fs.mkdirSync(path.join(own, "brand-voice"));
+    fs.writeFileSync(path.join(own, "brand-voice", "SKILL.md"), "---\ndescription: How we talk to viewers.\n---\n\nShort words.");
+    const roots = [
+      { label: "Linker-Edit", dir: path.join(APP_ROOT, "skills") },
+      { label: "Your own", dir: own },
+    ];
+    const { collections, byName } = setup([], roots);
+    const listed = (kind: SavedProject["kind"]) => {
+      const rules = collections.rulesFor({ ...project(kind), kind, collection: { id: byName("Ferret Media").id, name: "Ferret Media" } });
+      return [...(rules.split("\n# Skills\n")[1] ?? "").matchAll(/^- ([a-z0-9-]+): /gm)].map((match) => match[1]);
+    };
+
+    const graphic = listed("graphic");
+    expect(graphic).toContain("thumbnails");
+    expect(graphic).not.toContain("color-grading");
+    const video = listed("video");
+    expect(video).toContain("color-grading");
+    expect(video).not.toContain("thumbnails");
+    for (const both of [graphic, video]) expect(both).toContain("brand-voice");
+    expect(listed("setup")).toEqual([]);
   });
 });
 

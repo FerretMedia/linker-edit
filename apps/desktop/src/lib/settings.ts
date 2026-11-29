@@ -1,4 +1,4 @@
-import type { ResolveStatus } from "#shared/protocol.ts";
+import type { GimpStatus, ResolveStatus } from "#shared/protocol.ts";
 
 export const SETTINGS_SECTIONS = [
   { id: "general", label: "General" },
@@ -41,5 +41,21 @@ export function resolveStatusLine(resolve: ResolveStatus): { tone: string; title
       return { tone: "bg-destructive", title: "Resolve not reachable", detail: resolve.hint };
     case "setup_needed":
       return { tone: "bg-destructive", title: "Setup needed", detail: resolve.hint };
+  }
+}
+
+/** GIMP's state in one line, as the sidebar shows it in a graphic project. */
+export function gimpStatusLine(gimp: GimpStatus): { tone: string; title: string; detail: string } {
+  switch (gimp.state) {
+    case "checking":
+      return { tone: "bg-warning", title: "Looking for GIMP…", detail: "" };
+    case "found":
+      return { tone: "bg-success", title: `GIMP ${gimp.version}`, detail: "Graphic tools ready" };
+    case "not_installed":
+      return {
+        tone: "bg-destructive",
+        title: gimp.tooOld ? "GIMP too old" : "GIMP missing",
+        detail: `Graphic projects need GIMP 3.2 or newer${gimp.tooOld ? `, not ${gimp.tooOld}` : ""}.`,
+      };
   }
 }
