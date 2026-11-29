@@ -1,147 +1,161 @@
 name: iPad
 
-# The native iPad app (apps/ipad) builds only on macOS, so this is where its Swift is compiled and tested, on the
-# Kotlin core (packages/mobile-core) built into LinkerEditCore.xcframework.
+# Throwaway, not for merging: main's iPad app against this branch's, in one job on one simulator. The screenshots
+# pixel for pixel, cold start to first frame with XCTApplicationLaunchMetric, and the size of the Release app.
 on:
-  pull_request:
-    paths:
-      - "apps/ipad/**"
-      # The app's logic is the Kotlin core.
-      - "packages/mobile-core/build.gradle.kts"
-      - "packages/mobile-core/src/commonMain/**"
-      - "packages/mobile-core/src/iosMain/**"
-      - "gradle/**"
-      - ".github/workflows/ipad.yml"
-  push:
-    branches: [main]
-    paths:
-      - "apps/ipad/**"
-      # The app's logic is the Kotlin core.
-      - "packages/mobile-core/build.gradle.kts"
-      - "packages/mobile-core/src/commonMain/**"
-      - "packages/mobile-core/src/iosMain/**"
-      - "gradle/**"
-      - ".github/workflows/ipad.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  ipad:
-    name: Build and test (iPad simulator)
+  compare:
+    name: Compare with main
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
-      # A Linker-Edit server on this runner, for the tests that connect to a real one.
       LINKER_EDIT_PORT: "4390"
     steps:
       - uses: actions/checkout@v5
+        with:
+          path: new
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: base
 
-      # The app needs the iOS 26 SDK (Liquid Glass); the runner's default Xcode may be older, so take its newest 26.
       - name: Xcode
         run: |
           xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           test -n "$xcode"
           sudo xcode-select -s "$xcode"
           xcodebuild -version
-          swift --version
 
-      # The same JDK as mobile-core.yml. SKIE compiles Swift into the framework with the Xcode above.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
       - name: Build LinkerEditCore.xcframework
+        working-directory: new
         run: ./gradlew :mobile-core:assembleLinkerEditCoreReleaseXCFramework
 
-      - name: Generate the Xcode project
-        working-directory: apps/ipad
+      - name: Generate both Xcode projects, each with the launch test
         run: |
           brew install xcodegen
-          xcodegen generate
+          for side in base new; do
+            cp new/.github/compare/LaunchTests.swift "$side/apps/ipad/LinkerEditUITests/"
+            (cd "$side/apps/ipad" && xcodegen generate)
+          done
 
-      - name: Pick an iPad simulator
-        id: simulator
+      - name: Pick an iPad simulator and fix its status bar
         run: |
           udid=$(xcrun simctl list devices available --json \
             | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | startswith("iPad"))] | last | .udid')
           test -n "$udid" && test "$udid" != null
           xcrun simctl list devices available | grep "$udid"
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active \
+            --wifiBars 3 --batteryState charged --batteryLevel 100
 
-      - name: Build the app
-        working-directory: apps/ipad
+      - name: Build both for testing (Release)
         run: |
-          xcodebuild build -quiet \
-            -project LinkerEdit.xcodeproj -scheme LinkerEdit \
-            -destination "id=${{ steps.simulator.outputs.udid }}" \
-            CODE_SIGNING_ALLOWED=NO
+          for side in base new; do
+            (cd "$side/apps/ipad" && xcodebuild build-for-testing -quiet \
+              -project LinkerEdit.xcodeproj -scheme LinkerEdit -configuration Release \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-$side" CODE_SIGNING_ALLOWED=NO)
+          done
 
-      # The real server, from this checkout, with a config of its own: no Resolve, agents or Tailscale here.
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-      - name: Start a Linker-Edit server
+          cache-dependency-path: new/package-lock.json
+      - name: Install the server
+        working-directory: new
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-        run: |
-          npm ci --no-audit --no-fund
-          cat > "$RUNNER_TEMP/config.json" <<EOF
-          { "port": $LINKER_EDIT_PORT, "workspaceDir": "$RUNNER_TEMP/workspace", "projectsDir": "$RUNNER_TEMP/projects" }
-          EOF
-          LINKER_EDIT_CONFIG="$RUNNER_TEMP/config.json" nohup node apps/desktop/server/index.ts > "$RUNNER_TEMP/server.log" 2>&1 &
-          curl --silent --fail --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$LINKER_EDIT_PORT/api/hello" \
-            || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+        run: npm ci --no-audit --no-fund
 
-      - name: Test the app (UI tests)
-        working-directory: apps/ipad
-        env:
-          TEST_RUNNER_LINKER_EDIT_URL: http://127.0.0.1:${{ env.LINKER_EDIT_PORT }}
+      - name: Screenshots, main first
         run: |
-          xcodebuild test -quiet \
-            -project LinkerEdit.xcodeproj -scheme LinkerEdit \
-            -destination "id=${{ steps.simulator.outputs.udid }}" \
-            -parallel-testing-enabled NO \
-            -resultBundlePath "$RUNNER_TEMP/LinkerEdit.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
+          for side in base new; do
+            dir="$RUNNER_TEMP/server-$side"
+            mkdir -p "$dir"
+            printf '{ "port": %s, "workspaceDir": "%s/workspace", "projectsDir": "%s/projects" }\n' "$LINKER_EDIT_PORT" "$dir" "$dir" > "$dir/config.json"
+            pushd new > /dev/null
+            LINKER_EDIT_CONFIG="$dir/config.json" nohup node apps/desktop/server/index.ts > "$dir/server.log" 2>&1 &
+            server=$!
+            popd > /dev/null
+            curl --silent --fail --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$LINKER_EDIT_PORT/api/hello" > /dev/null \
+              || { cat "$dir/server.log"; exit 1; }
+            xcrun simctl uninstall "$UDID" cool.linker.edit.ipad || true
+            (cd "$side/apps/ipad" && TEST_RUNNER_LINKER_EDIT_URL="http://127.0.0.1:$LINKER_EDIT_PORT" xcodebuild test-without-building -quiet \
+              -project LinkerEdit.xcodeproj -scheme LinkerEdit -configuration Release \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-$side" \
+              -only-testing:LinkerEditUITests/ScreenshotTests -parallel-testing-enabled NO \
+              -resultBundlePath "$RUNNER_TEMP/shots-$side.xcresult" CODE_SIGNING_ALLOWED=NO)
+            kill "$server"
+            wait "$server" || true
+            mkdir -p "$RUNNER_TEMP/export-$side" "$RUNNER_TEMP/out/shots/$side"
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/shots-$side.xcresult" --output-path "$RUNNER_TEMP/export-$side"
+            jq -r '.[].attachments[] | [.exportedFileName, (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; ".png"))] | @tsv' \
+              "$RUNNER_TEMP/export-$side/manifest.json" \
+              | while IFS=$'\t' read -r file name; do cp "$RUNNER_TEMP/export-$side/$file" "$RUNNER_TEMP/out/shots/$side/$name"; done
+            ls -la "$RUNNER_TEMP/out/shots/$side"
+          done
 
-      # Every test must have run: the ones against the real server skip themselves without it.
-      - name: Test summary
+      - name: Compare the screenshots
         run: |
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/LinkerEdit.xcresult" --compact > "$RUNNER_TEMP/summary.json"
-          jq -c '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
-          jq -e '.failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/summary.json" > /dev/null
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow
+          "$RUNNER_TEMP/venv/bin/python" new/.github/compare/compare.py \
+            "$RUNNER_TEMP/out/shots/base" "$RUNNER_TEMP/out/shots/new" "$RUNNER_TEMP/out/shots/diff" \
+            | tee "$RUNNER_TEMP/out/screenshots.txt"
 
-      - name: Collect screenshots
+      - name: Launch time, main and this branch in turn
+        run: |
+          uptime | tee -a "$RUNNER_TEMP/out/launch.txt"
+          for round in 1 2 3 4 5; do
+            for side in base new; do
+              xcrun simctl uninstall "$UDID" cool.linker.edit.ipad || true
+              log="$RUNNER_TEMP/out/launch-$side-$round.log"
+              (cd "$side/apps/ipad" && xcodebuild test-without-building \
+                -project LinkerEdit.xcodeproj -scheme LinkerEdit -configuration Release \
+                -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-$side" \
+                -only-testing:LinkerEditUITests/LaunchTests -parallel-testing-enabled NO \
+                -resultBundlePath "$RUNNER_TEMP/launch-$side-$round.xcresult" CODE_SIGNING_ALLOWED=NO) > "$log" 2>&1 \
+                || { tail -80 "$log"; exit 1; }
+              echo "$side round $round: $(grep -o 'measured \[Duration (AppLaunch), s\].*values: \[[^]]*\]' "$log" | head -1)" \
+                | tee -a "$RUNNER_TEMP/out/launch.txt"
+            done
+          done
+
+      - name: Size of the Release app for iPad
+        run: |
+          for side in base new; do
+            (cd "$side/apps/ipad" && xcodebuild build -quiet \
+              -project LinkerEdit.xcodeproj -scheme LinkerEdit -configuration Release \
+              -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/device-$side" CODE_SIGNING_ALLOWED=NO)
+            app="$RUNNER_TEMP/device-$side/Build/Products/Release-iphoneos/LinkerEdit.app"
+            ditto -c -k --keepParent "$app" "$RUNNER_TEMP/$side.zip"
+            bytes=$(find "$app" -type f -exec stat -f%z {} + | awk '{ s += $1 } END { print s }')
+            echo "$side: app $bytes bytes, zipped $(stat -f%z "$RUNNER_TEMP/$side.zip") bytes" | tee -a "$RUNNER_TEMP/out/size.txt"
+            (cd "$app" && find . -type f -size +100k -exec stat -f'%z %N' {} + | sort -n | tail -8) | tee -a "$RUNNER_TEMP/out/size.txt"
+          done
+
+      - name: Summary
         if: always()
         run: |
-          mkdir -p "$RUNNER_TEMP/screenshots"
-          if [ -d "$RUNNER_TEMP/LinkerEdit.xcresult" ]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/LinkerEdit.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
-          fi
-          ls -la "$RUNNER_TEMP/screenshots"
-          cat "$RUNNER_TEMP/server.log" 2>/dev/null | tail -50 || true
+          for file in screenshots launch size; do
+            echo "### $file"; echo '```'; cat "$RUNNER_TEMP/out/$file.txt" 2>/dev/null || true; echo '```'
+          done >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ipad-screenshots
-          path: ${{ runner.temp }}/screenshots
+          name: compare
+          path: ${{ runner.temp }}/out
           retention-days: 30
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: ipad-test-results
-          path: |
-            ${{ runner.temp }}/*.xcresult
-            ${{ runner.temp }}/server.log
-          retention-days: 7
