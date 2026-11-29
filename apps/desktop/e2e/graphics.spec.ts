@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { hasPython } from "../server/resolve/testing.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server a stand-in GIMP that logs each call here, and a recorded graphic turn.
@@ -66,4 +68,96 @@ test("a graphic project shows each render as the agent makes it, and GIMP's stat
   // A video project's footer isn't GIMP's.
   await sidebar.getByText("workspace").first().click();
   await expect(footer).toHaveCount(0);
+});
+
+test.describe("a video's Thumbnail button", () => {
+  // A server of its own: the shared one has no Resolve, and a Resolve it found would link its videos. This one has a
+  // stand-in Resolve with the video's project open, whose scripts run in Python, and the stand-in GIMP.
+  const port = 4396;
+  const home = path.join(os.tmpdir(), "linker-edit-e2e-thumbnail");
+  const projects = path.join(home, "projects");
+  let server: ChildProcess | undefined;
+
+  test.skip(!hasPython, "The stand-in Resolve runs its scripts in Python.");
+
+  test.beforeAll(async () => {
+    fs.rmSync(home, { recursive: true, force: true });
+    const video = path.join(home, "Launch");
+    fs.mkdirSync(video, { recursive: true });
+    fs.writeFileSync(path.join(video, "linker-edit.json"), JSON.stringify({ version: 1, name: "Launch", resolve: { kind: "local", name: "Launch", projectId: "launch-id" } }));
+    fs.writeFileSync(path.join(video, "PROJECT.md"), `# How we cut the launch\n\n## Footage\n- ${home}\n`);
+    // Your own thumbnail template, a GIMP file of the stand-in's.
+    fs.mkdirSync(path.join(home, "templates"));
+    const title = { name: "{title}", kind: "text", x: 60, y: 260, width: 600, height: 120, text: "TITLE" };
+    fs.writeFileSync(path.join(home, "templates", "Thumbnail.xcf"), JSON.stringify({ width: 1280, height: 720, layers: [title] }));
+    const resolveState = path.join(home, "resolve.json");
+    const edit = { id: "t1", name: "Edit", video: [[{ id: "i1", start: 90000, end: 90300, media: "m1" }]], audio: [] };
+    const media = { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: path.join(home, "m1.mov") }], folders: [] };
+    fs.writeFileSync(resolveState, JSON.stringify({ project: { name: "Launch", id: "launch-id", current: "Edit", timelines: [edit] }, media }));
+    // Resolve being found makes this an edit computer, whose speech engine is set up at once: these stand for it.
+    const tools = path.join(home, "tools");
+    fs.mkdirSync(path.join(tools, "models"), { recursive: true });
+    for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(tools, file), "");
+    const configFile = path.join(home, "linker-edit.config.json");
+    fs.writeFileSync(
+      configFile,
+      JSON.stringify({
+        port,
+        workspaceDir: video,
+        projectsDir: projects,
+        previewDir: path.join(home, "previews"),
+        transcriptsDir: path.join(home, "transcripts"),
+        toolsDir: tools,
+        whisperCli: path.join(tools, "whisper-cli"),
+      }),
+    );
+    server = spawn(process.execPath, ["server/index.ts"], {
+      env: {
+        ...process.env,
+        LINKER_EDIT_CONFIG: configFile,
+        LINKER_EDIT_FAKE_RESOLVE: resolveState,
+        LINKER_EDIT_FAKE_GIMP: path.join(home, "fake-gimp.jsonl"),
+        LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
+        LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await new Promise<void>((resolve, reject) => {
+      server!.stdout!.on("data", (chunk: Buffer) => {
+        if (chunk.toString().includes(`on http://127.0.0.1:${port}`)) resolve();
+      });
+      server!.on("exit", (code) => reject(new Error(`The thumbnail test's server stopped (exit ${code}).`)));
+    });
+  });
+
+  test.afterAll(() => {
+    server?.kill();
+  });
+
+  test("makes a graphic project from 6 stills of the video in Resolve, and its agent starts on the thumbnail", async ({ page }) => {
+    await page.goto(`http://127.0.0.1:${port}/`);
+    // The video is open in the stand-in Resolve, and the page lands on it.
+    await expect(page.getByRole("button", { name: /Launch · Edit/ })).toBeVisible();
+    await expect(page.getByRole("main").getByText("Launch", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Thumbnail", exact: true }).click();
+
+    const sidebar = page.getByRole("navigation", { name: "Threads" });
+    await expect(sidebar.getByText("Launch thumbnail")).toBeVisible();
+    // Its first message, which names the thread.
+    await expect(page.getByRole("heading", { name: 'Make the YouTube thumbnail for the video "How we cut the launch".', level: 1 })).toBeVisible();
+    await expect(page.getByText(/6 stills from its timeline "Edit" are in stills\//)).toBeVisible();
+    // The agent works on the copy of the template, and its render shows beside the chat.
+    await expect(page.getByRole("img", { name: "Latest render of Thumbnail" })).toBeVisible();
+    await expect(page.getByText("The title reads at thumbnail size.")).toBeVisible();
+
+    const stills = path.join(projects, "Launch thumbnail", "stills");
+    expect(fs.readdirSync(stills)).toEqual(["still-1.png", "still-2.png", "still-3.png", "still-4.png", "still-5.png", "still-6.png"]);
+    const exported = fs
+      .readFileSync(path.join(home, "resolve.json.log"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes("ExportCurrentFrameAsStill"));
+    expect(exported).toHaveLength(6);
+    // A video project has the button; a graphic project doesn't.
+    await expect(page.getByRole("button", { name: "Thumbnail", exact: true })).toHaveCount(0);
+  });
 });

@@ -61,8 +61,13 @@ const gimp = createGimp(
 );
 void gimp.check();
 
-// The one connection to Resolve, through the MCP server Resolve Studio comes with.
-const resolve = createResolveConnection({ command: config.resolveMcp.command });
+// The one connection to Resolve, through the MCP server Resolve Studio comes with. LINKER_EDIT_FAKE_RESOLVE, for tests,
+// puts a stand-in in its place, with the project in the state file it names.
+const resolve = createResolveConnection(
+  process.env.LINKER_EDIT_FAKE_RESOLVE
+    ? { command: process.execPath, args: [path.join(APP_ROOT, "server", "resolve", "fixtures", "fakeResolveMcp.mjs")] }
+    : { command: config.resolveMcp.command },
+);
 process.on("exit", () => resolve.close());
 
 const remote = createRemoteAccess({ port: config.port, servePort: config.tailscalePort });
