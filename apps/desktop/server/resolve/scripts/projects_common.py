@@ -1,4 +1,4 @@
-# Shared by list_projects.py, open_project.py, create_project.py and export_project.py; Node puts it after common.py.
+# Shared by list_projects.py, open_project.py, create_project.py, export_project.py and backup_project.py; Node puts it after common.py.
 if not resolve:
     raise Refused("Resolve isn't reachable.")
 pm = resolve.GetProjectManager()
