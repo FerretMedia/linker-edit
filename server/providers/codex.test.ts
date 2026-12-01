@@ -5,7 +5,13 @@ import { describe, expect, it, vi } from "vitest";
 import { createCodexSession } from "./codex.ts";
 import { collectingSink, FIXTURES, testConfig } from "./testing.ts";
 
-const fake = vi.hoisted(() => ({ options: [] as unknown[], turns: [] as ThreadEvent[][], resumed: [] as string[], sandboxes: [] as string[] }));
+const fake = vi.hoisted(() => ({
+  options: [] as unknown[],
+  turns: [] as ThreadEvent[][],
+  resumed: [] as string[],
+  sandboxes: [] as string[],
+  threads: [] as Record<string, unknown>[],
+}));
 
 vi.mock("@openai/codex-sdk", () => ({
   Codex: class {
@@ -18,6 +24,7 @@ vi.mock("@openai/codex-sdk", () => ({
     }
     startThread(options?: { sandboxMode: string }) {
       if (options) fake.sandboxes.push(options.sandboxMode);
+      if (options) fake.threads.push(options);
       return {
         id: "thread-new",
         runStreamed: async () => ({
@@ -90,6 +97,23 @@ describe("Codex session", () => {
     await codex.send("two", collectingSink().sink, new AbortController().signal);
     await codex.send("three", collectingSink().sink, new AbortController().signal);
     expect(fake.sandboxes).toEqual(["danger-full-access", "workspace-write"]);
+    expect(fake.resumed).toEqual(["thread-new"]);
+  });
+
+  it("runs the picked model and effort, and picks the thread up again when they change", async () => {
+    fake.turns = [[], [], []];
+    fake.threads = [];
+    fake.resumed = [];
+    let pick: { model: string | null; effort: string | null } = { model: "gpt-5.6-terra", effort: "ultra" };
+    const codex = createCodexSession(testConfig, () => "auto", undefined, () => pick);
+    await codex.send("one", collectingSink().sink, new AbortController().signal);
+    await codex.send("two", collectingSink().sink, new AbortController().signal);
+    pick = { model: "gpt-6-luna", effort: null };
+    await codex.send("three", collectingSink().sink, new AbortController().signal);
+    expect(fake.threads.map((options) => [options.model, options.modelReasoningEffort])).toEqual([
+      ["gpt-5.6-terra", "ultra"],
+      ["gpt-6-luna", undefined],
+    ]);
     expect(fake.resumed).toEqual(["thread-new"]);
   });
 

@@ -221,8 +221,8 @@
                   { value: "claude", label: PROVIDER_LABEL.claude },
                   { value: "codex", label: PROVIDER_LABEL.codex },
                 ]}
-                value={app.defaultProvider}
-                onChange={(provider) => send({ type: "set_default_provider", provider })}
+                value={app.defaultAgent.provider}
+                onChange={(provider) => send({ type: "set_default_agent", agent: { provider, model: null, effort: null } })}
               />
             </SettingsRow>
           </SettingsGroup>

@@ -17,6 +17,8 @@ const thread = (fields: Partial<SavedThread> = {}): SavedThread => ({
   id: "t1",
   title: "Cut the silences",
   provider: "codex",
+  model: "gpt-5.6-terra",
+  effort: "high",
   resumeId: "thread-1",
   items: [{ id: "1", kind: "user", text: "Cut the silences" }],
   context: null,
@@ -36,7 +38,7 @@ describe("fileProjectStore", () => {
     const [first, ...rest] = open().load();
     expect(rest).toEqual([]);
     expect(first!.project).toMatchObject({ dir: legacyDir, name: null, link: null, local: {} });
-    expect(first!.threads).toMatchObject([{ title: "Rough cut", provider: "claude", resumeId: "abc", archivedAt: null }]);
+    expect(first!.threads).toMatchObject([{ title: "Rough cut", provider: "claude", model: null, effort: null, resumeId: "abc", archivedAt: null }]);
     expect(fs.existsSync(path.join(legacyDir, ".linker-edit", "chat.json"))).toBe(false);
     expect(fs.readFileSync(path.join(legacyDir, ".linker-edit", ".gitignore"), "utf8")).toBe("*\n");
 
@@ -92,6 +94,15 @@ describe("fileProjectStore", () => {
     expect(String(errors[0])).toMatch(/rebuilt from the folders/);
     // The rebuilt list is a good one: the next start reads it as it is.
     expect(open().load().map(({ project }) => project.id)).toEqual(loaded.map(({ project }) => project.id));
+  });
+
+  it("loads a thread saved before models could be picked with the provider's defaults", () => {
+    const { open } = setup();
+    const project = open().create({ name: "Doc", link: null, local: {} });
+    const { model: _model, effort: _effort, ...older } = thread();
+    fs.mkdirSync(path.join(project.dir, ".linker-edit", "threads"), { recursive: true });
+    fs.writeFileSync(path.join(project.dir, ".linker-edit", "threads", "t1.json"), JSON.stringify({ version: 1, thread: older }));
+    expect(open().load()[1]!.threads).toEqual([thread({ model: null, effort: null })]);
   });
 
   it("skips a damaged thread file and says so", () => {

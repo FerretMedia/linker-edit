@@ -99,7 +99,7 @@
   // The cache expiry the user switched to sending the full chat for.
   let fullFor = $state<string | null>(null);
   const compactChip = $derived.by(() => {
-    if (!app || !compactSuggested(app.provider, app.context, now)) return null;
+    if (!app || !compactSuggested(app.agent.provider, app.context, now)) return null;
     return fullFor === app.context?.cacheExpiresAt ? "full" : "compact";
   });
 
@@ -200,7 +200,7 @@
   }
 
   function selectProvider(provider: Provider) {
-    server.send({ type: "set_provider", provider });
+    server.send({ type: "set_agent", agent: { provider, model: null, effort: null } });
   }
 
   function useSuggestion(text: string) {
@@ -409,7 +409,7 @@
           <Composer
             bind:this={composer}
             bind:draft={() => draft, (value) => setDraft(value)}
-            provider={app.provider}
+            provider={app.agent.provider}
             approvalMode={app.approvalMode}
             busy={app.busy}
             {canSend}

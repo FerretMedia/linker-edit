@@ -117,6 +117,7 @@ describe("the app and its desktop updates", () => {
       store: memoryProjectStore([{ project: workspaceProject }]),
       // No turns here.
       createSession: () => ({ send: async () => {}, resumeId: () => null }),
+      listModels: { claude: async () => [], codex: async () => [] },
       checkResolve: async () => ({ state: "not_running" }),
       appUpdates,
     });

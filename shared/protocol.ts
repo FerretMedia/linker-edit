@@ -12,6 +12,13 @@ export interface ModelOption {
   defaultEffort: string | null;
 }
 
+/** The agent a thread runs, and its model and reasoning effort; null is the provider's or the model's default. */
+export interface AgentChoice {
+  provider: Provider;
+  model: string | null;
+  effort: string | null;
+}
+
 /**
  * Like T3 Code's runtime modes. "auto" (the default) is full access: everything allowed runs without asking.
  * "ask" is supervised: Resolve changes, scripts and file edits wait for the user. What the policy refuses,
@@ -370,9 +377,13 @@ export interface AppMeta {
   /** The thread this client is looking at; null when there are no projects. */
   threadId: string | null;
   projectId: string | null;
-  provider: Provider;
-  /** The agent new threads start with. */
-  defaultProvider: Provider;
+  agent: AgentChoice;
+  /** What new threads start with. */
+  defaultAgent: AgentChoice;
+  /** Each provider's models: null while they load, or why they couldn't be listed. */
+  models: Record<Provider, ModelOption[] | { error: string } | null>;
+  /** "<provider>:<model id>" of the models the user starred. */
+  favoriteModels: string[];
   approvalMode: ApprovalMode;
   /** This thread's turn is running. */
   busy: boolean;
@@ -417,9 +428,11 @@ export type ClientMessage =
   /** Summarizes the chat so far to free context. Claude only. */
   | { type: "compact" }
   | { type: "stop" }
-  | { type: "set_provider"; provider: Provider }
-  /** The agent new threads start with, without changing the open thread's. */
-  | { type: "set_default_provider"; provider: Provider }
+  | { type: "set_agent"; agent: AgentChoice }
+  /** What new threads start with, without changing the open thread's. */
+  | { type: "set_default_agent"; agent: AgentChoice }
+  /** Stars a model, or takes its star off; key as in AppMeta.favoriteModels. */
+  | { type: "toggle_favorite_model"; key: string }
   | { type: "set_approval_mode"; mode: ApprovalMode }
   | { type: "approve"; id: string; allow: boolean }
   | { type: "refresh_resolve" }

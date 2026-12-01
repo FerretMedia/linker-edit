@@ -202,6 +202,19 @@ describe("Claude session", () => {
     expect(output.hookSpecificOutput.updatedToolOutput[0]!.text).toContain("1950 more items left out");
   });
 
+  it("asks for the picked model and effort with each query, and Claude's defaults without them", async () => {
+    const { calls, runQuery } = scripted([], []);
+    let pick: { model: string | null; effort: string | null } = { model: "sonnet", effort: "xhigh" };
+    const claude = createClaudeSession(testConfig, () => "ask", { runQuery, pick: () => pick });
+    await claude.send("one", collectingSink().sink, signal());
+    pick = { model: null, effort: null };
+    await claude.send("two", collectingSink().sink, signal());
+    expect(calls.map(({ options }) => [options.model, options.effort])).toEqual([
+      ["sonnet", "xhigh"],
+      [undefined, undefined],
+    ]);
+  });
+
   it("leaves Resolve's own MCP server out when this computer has none", async () => {
     const { calls, runQuery } = scripted([]);
     await createClaudeSession({ ...testConfig, resolveMcp: { command: null } }, () => "ask", { runQuery }).send("go", collectingSink().sink, signal());
