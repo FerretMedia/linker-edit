@@ -3,14 +3,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { shortenText } from "../providers/shorten.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
+import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
 import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
 import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES } from "./designs.ts";
-import { compileTitle, librarySetting, type Compiled } from "./fusion.ts";
-import { correctText } from "./captions.ts";
+import { captionLimits, compileCaption, compileTitle, librarySetting, type Compiled } from "./fusion.ts";
+import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
 
@@ -27,6 +28,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** Resolve's folder for Edit page titles, where saved designs go; this computer's when left out. */
   titlesDir?: string;
+  /** The app's transcriber, for captions in a design; they can't follow the words without it. */
+  transcribe?: (files: string[], language?: string) => Promise<TranscriptResult[]>;
 }
 
 export interface ToolResult {
@@ -39,6 +42,8 @@ type Input = Record<string, unknown>;
 type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
+// Captions placed per script, so a long video's stay inside the time Resolve gives a script.
+const CAPTIONS_PER_SCRIPT = 20;
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
 
@@ -49,6 +54,18 @@ const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item):
 const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "timeline";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? findFfmpeg)();
+
+/** What get_timeline returns, as far as captions read it. */
+interface TimelineRead {
+  id: string;
+  name: string;
+  frame_rate: unknown;
+  width: unknown;
+  height: unknown;
+  start_frame: number;
+  audio: { items: (TimelineClip & { media: string | null; enabled?: boolean })[] }[];
+  media: Record<string, { path: string; fps: unknown }>;
+}
 
 /** A subtitle on a timeline's subtitle track, as subtitles.py reads it: timeline frames, and the text in Resolve. */
 interface SubtitleItem {
@@ -133,7 +150,11 @@ interface PlacedTitle {
  * Places compiled titles on a timeline with place_titles.py. Each macro goes to a .setting file of its own for Fusion
  * to read, deleted once Resolve has it.
  */
-async function placeTitles(connection: ResolveConnection, target: { timeline: string; track_name: string }, titles: { start: number; compiled: Compiled }[]): Promise<PlacedTitle[]> {
+async function placeTitles(
+  connection: ResolveConnection,
+  target: { timeline: string; track_name: string; track?: number },
+  titles: { start: number; compiled: Compiled }[],
+): Promise<{ track: number; titles: PlacedTitle[] }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-titles-"));
   try {
     const files = titles.map(({ start, compiled }, i) => {
@@ -141,8 +162,7 @@ async function placeTitles(connection: ResolveConnection, target: { timeline: st
       fs.writeFileSync(file, compiled.setting);
       return { start, frames: compiled.frames, setting: file, macro: compiled.macro };
     });
-    const placed = await connection.runScript<{ titles: PlacedTitle[] }>("place_titles", { ...target, titles: files }, 60);
-    return placed.titles;
+    return await connection.runScript<{ track: number; titles: PlacedTitle[] }>("place_titles", { ...target, titles: files }, 60);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -335,7 +355,7 @@ const HANDLERS: Record<string, Handler> = {
     const words = text(input.text);
     if (!words) throw new Error("Pass the title's text.");
     const titlesDir = context.titlesDir ?? fusionTitlesDir();
-    const found = findDesign(titlesDir, text(input.design) ?? "lower_third");
+    const found = findDesign(titlesDir, text(input.design) ?? "lower_third", "title");
     const position = input.position === undefined ? {} : { position: input.position };
     const design = changeDesign(found, found.name, position);
     const start = num(input.frame);
@@ -353,7 +373,7 @@ const HANDLERS: Record<string, Handler> = {
     if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
     const compiled = compileTitle(design, { text: words, subtitle: text(input.subtitle) }, frame, duration);
 
-    const title = (await placeTitles(connection, { timeline: read.id, track_name: "Titles" }, [{ start, compiled }]))[0]!;
+    const title = (await placeTitles(connection, { timeline: read.id, track_name: "Titles" }, [{ start, compiled }])).titles[0]!;
     if (!title.pasted) {
       throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it. Take it off with remove_clips.`);
     }
@@ -401,15 +421,115 @@ const HANDLERS: Record<string, Handler> = {
     const fixes = corrections(input.corrections);
     const from = num(input.from_frame) ?? Number.NEGATIVE_INFINITY;
     const to = num(input.to_frame) ?? Number.POSITIVE_INFINITY;
-    const record = await textOfRecord(connection, { timeline: input.timeline, settings: languageSetting(text(input.language)), enabled: true }, fixes, context);
-    if ("missing" in record) throw new Error(`${record.missing} Making subtitles from speech needs DaVinci Resolve Studio's AI features.`);
+    const inRange = (at: number) => at >= from && at <= to;
+
+    // No design asked for: Resolve's own subtitles are the captions.
+    const name = text(input.design);
+    if (!name) {
+      const record = await textOfRecord(connection, { timeline: input.timeline, settings: languageSetting(text(input.language)), enabled: true }, fixes, context);
+      if ("missing" in record) throw new Error(`${record.missing} Making subtitles from speech needs DaVinci Resolve Studio's AI features.`);
+      return {
+        timeline: record.timeline,
+        subtitle_track: record.track,
+        subtitles: record.kept ? "kept: they were on the timeline already, with any edits the user made" : "made from the audio by Resolve",
+        ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections.` } : {}),
+        tell_user: `The captions are Resolve's own subtitles on subtitle track ${record.track}: they can edit the text there. For animated captions they can drag one of Resolve's animated subtitle styles, such as Word Highlight, from the Effects library onto the subtitle track's header. No script can do that for them.`,
+        captions: record.subtitles.filter((item) => inRange(item.start)).map((item) => `${item.start}-${item.end}: ${item.text.replace(/\s*\n\s*/g, " / ")}`),
+      };
+    }
+
+    const design = findDesign(context.titlesDir ?? fusionTitlesDir(), name, "caption");
+    if (!context.transcribe) throw new Error("Transcription is off here, so captions in a design can't follow the words. Leave out design for Resolve's own subtitles.");
+    const track = num(input.track) ?? 1;
+    const read = await connection.runScript<TimelineRead>(
+      "tool_get_timeline",
+      { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
+      30,
+    );
+    // place_titles refuses it too; this saves transcribing first.
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
+    if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
+    const clips = (read.audio[0]?.items ?? []).filter((clip) => clip.media && read.media[clip.media]?.path && clip.enabled !== false);
+    if (clips.length === 0) throw new Error(`Audio track ${track} of "${read.name}" has no clips with media there. Pass track: the audio track with the speech.`);
+
+    const files = [...new Set(clips.map((clip) => read.media[clip.media!]!.path))];
+    const results = await context.transcribe(files, text(input.language));
+    const failed = results.flatMap((result) => ("error" in result ? [`${result.file}: ${result.error}`] : []));
+    const timeline = { start_frame: read.start_frame, fps: frame.fps };
+    const speech = clips.flatMap((clip) => {
+      const media = read.media[clip.media!]!;
+      const result = results[files.indexOf(media.path)];
+      if (!result || "error" in result) return [];
+      const part = clipSpeech(clip, result.transcript.segments.flatMap((segment) => segment.words), Number.parseFloat(String(media.fps)) || frame.fps, timeline);
+      return [{ ...part, words: part.words.map((word) => ({ ...word, text: correctText(word.text, fixes) })) }];
+    });
+    const limits = captionLimits(design, frame);
+    const heardLanguage = results.flatMap((result) => ("error" in result ? [] : [result.transcript.language]))[0];
+    const record = await textOfRecord(
+      connection,
+      {
+        timeline: read.id,
+        settings: {
+          ...languageSetting(text(input.language) ?? heardLanguage),
+          SUBTITLE_CHARS_PER_LINE: Math.min(60, limits.chars),
+          SUBTITLE_LINE_BREAK: design.lines > 1 ? "AUTO_CAPTION_LINE_DOUBLE" : "AUTO_CAPTION_LINE_SINGLE",
+        },
+      },
+      fixes,
+      context,
+    );
+    const seconds = (at: number) => (at - read.start_frame) / frame.fps;
+    // Without Resolve's subtitles, the captions come from the transcript alone.
+    const captions =
+      "missing" in record
+        ? groupCaptions(
+            speech.map((part) => ({ ...part, words: part.words.filter((word) => inRange(read.start_frame + word.start * frame.fps)) })),
+            limits,
+          )
+        : subtitleCaptions(
+            record.subtitles.filter((item) => inRange(item.start)).map((item) => ({ start: seconds(item.start), end: seconds(item.end), text: correctText(item.text, fixes) })),
+            speech,
+            limits,
+          );
+    if (captions.length === 0) {
+      throw new Error(`There is no speech on audio track ${track} of "${read.name}" there.${failed.length ? ` Not transcribed: ${failed.join("; ")}` : ""}`);
+    }
+
+    // One Fusion title per caption, on a "Captions" track the first script picks and the others keep to.
+    const compiled = captions.map((caption) => compileCaption(design, caption, frame));
+    const placed: PlacedTitle[] = [];
+    let captionTrack: number | undefined;
+    for (let i = 0; i < compiled.length; i += CAPTIONS_PER_SCRIPT) {
+      if (context.signal?.aborted) throw new Error(`Stopped by the user after ${placed.length} of ${compiled.length} captions: ${placed.map((title) => title.id).join(", ")}.`);
+      const batch = compiled.slice(i, i + CAPTIONS_PER_SCRIPT).map((caption) => ({ start: read.start_frame + caption.start, compiled: caption }));
+      const result = await placeTitles(connection, { timeline: read.id, track_name: "Captions", ...(captionTrack ? { track: captionTrack } : {}) }, batch);
+      captionTrack = result.track;
+      placed.push(...result.titles);
+    }
+    if (!("missing" in record)) await connection.runScript("subtitles", { timeline: read.id, enabled: false }, 30);
+    const plain = placed.filter((title) => !title.pasted).map((title) => title.id);
+    const notes = placed.flatMap((title) => title.notes);
+    const frameOf = (at: number) => read.start_frame + Math.round(at * frame.fps);
     return {
-      timeline: record.timeline,
-      subtitle_track: record.track,
-      subtitles: record.kept ? "kept: they were on the timeline already, with any edits the user made" : "made from the audio by Resolve",
-      ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections.` } : {}),
-      tell_user: `The captions are Resolve's own subtitles on subtitle track ${record.track}: they can edit the text there. For animated captions they can drag one of Resolve's animated subtitle styles, such as Word Highlight, from the Effects library onto the subtitle track's header. No script can do that for them.`,
-      captions: record.subtitles.filter((item) => item.start >= from && item.start <= to).map((item) => `${item.start}-${item.end}: ${item.text.replace(/\s*\n\s*/g, " / ")}`),
+      timeline: read.name,
+      design: design.name,
+      track: captionTrack,
+      ids: placed.map((title) => title.id),
+      ...("missing" in record
+        ? { subtitles: `none: ${record.missing} These captions come from Linker-Edit's transcript, so there is no text to edit in Resolve.` }
+        : {
+            subtitle_track: record.track,
+            subtitles: `${record.kept ? "kept, with any edits the user made" : "made from the audio by Resolve"}. They hold the captions' text and are turned off so the captions don't show twice. When the user edits them, take the caption clips off with remove_clips and call add_captions again with the same design.`,
+            ...(record.uncorrected ? { not_corrected: `${record.uncorrected} of the subtitles kept their old spelling: Resolve didn't take the corrections. The captions have them.` } : {}),
+          }),
+      ...(plain.length ? { not_designed: `Resolve didn't take the design into ${plain.length} of the clips, which are plain Text+ titles: ${plain.join(", ")}. Take them off with remove_clips.` } : {}),
+      ...(notes.length ? { notes: notes.length > 5 ? [...notes.slice(0, 5), `And ${notes.length - 5} more like these.`] : notes } : {}),
+      ...(failed.length ? { not_transcribed: failed } : {}),
+      check: "Look with view_frames at a few word times. Check names and numbers below: fix them with corrections.",
+      captions: captions.map((caption) => `${frameOf(caption.start)}-${frameOf(caption.end)}: ${caption.lines.map((line) => line.map((word) => word.text).join(" ")).join(" / ")}`),
     };
   },
 

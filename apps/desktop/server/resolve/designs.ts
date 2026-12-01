@@ -1,6 +1,7 @@
-// Text designs: the look and motion of Linker-Edit's Fusion titles, lower thirds and title cards. The stock designs
-// are built in; an agent saves its own with save_design, as JSON next to the .setting Resolve lists under "Linker AI"
-// in its Effects library. The fields are both the save_design schema and the check on what an agent passes.
+// Text designs: the look and motion of Linker-Edit's Fusion titles, for titles (lower thirds, title cards) and for
+// captions. The stock designs are built in; an agent saves its own with save_design, as JSON next to the .setting
+// Resolve lists under "Linker AI" in its Effects library. The fields are both the save_design schema and the check on
+// what an agent passes.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -15,22 +16,25 @@ export type Direction = "below" | "above" | "left" | "right";
 export type Slide = { from: Direction; distance: number } | { from: Direction; edge: true };
 
 /** How a design comes in or goes out: effects Fusion animates natively, together. No effects: it cuts in or out. */
-export interface Motion {
+export interface CaptionMotion {
   fade: boolean;
   slide: Slide | null;
   /** Grows from this size on the way in, or shrinks to it on the way out; 1, its own size, doesn't scale. */
   scale: number;
-  /** Text+ Write On: types in letter by letter on the way in, and back out on the way out; draws the accent. */
-  write_on: boolean;
   /** How long each part takes, in seconds. */
   seconds: number;
   easing: Easing;
+}
+
+/** A title's motion has parts to stagger, and may type in: a caption's words already appear as they are said. */
+export interface TitleMotion extends CaptionMotion {
+  /** Text+ Write On: types in letter by letter on the way in, and back out on the way out; draws the accent. */
+  write_on: boolean;
   /** Seconds between one part and the next: the accent, the text and the subtitle. */
   stagger: number;
 }
 
-export interface TitleDesign {
-  kind: "title";
+interface Look {
   name: string;
   /** A font family installed on this computer. Resolve brings Open Sans. */
   font: string;
@@ -47,6 +51,10 @@ export interface TitleDesign {
   box: Color | null;
   /** Where it sits in the part of the frame that is safe for text: 0 at its top, 1 at its bottom. */
   position: number;
+}
+
+export interface TitleDesign extends Look {
+  kind: "title";
   /** left: a lower third, with the accent as a bar beside it. center: a title card, with the accent as a line under it. */
   align: "left" | "center";
   accent: Color | null;
@@ -54,13 +62,27 @@ export interface TitleDesign {
   subtitle_font: string;
   subtitle_size: number;
   subtitle_color: Color;
-  enter: Motion;
-  exit: Motion;
+  enter: TitleMotion;
+  exit: TitleMotion;
 }
 
-export type TextDesign = TitleDesign;
+export interface CaptionDesign extends Look {
+  kind: "caption";
+  /** The most words on screen at once. */
+  words: number;
+  /** The most lines on screen at once. */
+  lines: number;
+  /** The word being said, in this color; null leaves it as it is. */
+  highlight: Color | null;
+  /** Words appear as they are said. */
+  reveal: boolean;
+  enter: CaptionMotion;
+  exit: CaptionMotion;
+}
 
-const NONE: Motion = { fade: false, slide: null, scale: 1, write_on: false, seconds: 0, easing: "linear", stagger: 0 };
+export type TextDesign = TitleDesign | CaptionDesign;
+
+const NONE: TitleMotion = { fade: false, slide: null, scale: 1, write_on: false, seconds: 0, easing: "linear", stagger: 0 };
 
 /** Named motions to start from, for the way in and the way out. */
 export const MOTIONS = {
@@ -84,10 +106,14 @@ export const MOTIONS = {
     exit: NONE,
   },
   none: { enter: NONE, exit: NONE },
-} satisfies Record<string, { enter: Motion; exit: Motion }>;
+} satisfies Record<string, { enter: TitleMotion; exit: TitleMotion }>;
 
 type MotionName = keyof typeof MOTIONS;
 const MOTION_NAMES = Object.keys(MOTIONS) as MotionName[];
+/** The motions captions take: not typewriter. */
+const CAPTION_MOTION_NAMES = MOTION_NAMES.filter((name) => !MOTIONS[name].enter.write_on && !MOTIONS[name].exit.write_on);
+
+const captionMotion = ({ write_on: _, stagger: __, ...motion }: TitleMotion): CaptionMotion => motion;
 
 const color = (hex: string) => hex as Color;
 
@@ -132,6 +158,90 @@ export const STOCK = {
     subtitle_color: color("#FFFFFF"),
     ...MOTIONS.slide,
   },
+  // Two calm lines in sentence case.
+  clean: {
+    kind: "caption",
+    name: "clean",
+    font: "Open Sans",
+    bold: true,
+    size: 0.065,
+    uppercase: false,
+    color: color("#FFFFFF"),
+    outline: 0.06,
+    outline_color: color("#000000"),
+    shadow: true,
+    box: null,
+    position: 1,
+    words: 10,
+    lines: 2,
+    highlight: null,
+    reveal: false,
+    enter: captionMotion(MOTIONS.none.enter),
+    exit: captionMotion(MOTIONS.none.exit),
+  },
+  // A few words in capitals, the word being said in yellow.
+  highlight: {
+    kind: "caption",
+    name: "highlight",
+    font: "Open Sans",
+    bold: true,
+    size: 0.09,
+    uppercase: true,
+    color: color("#FFFFFF"),
+    outline: 0.09,
+    outline_color: color("#000000"),
+    shadow: true,
+    box: null,
+    position: 0.85,
+    words: 4,
+    lines: 1,
+    highlight: color("#FFD400"),
+    reveal: false,
+    enter: captionMotion(MOTIONS.none.enter),
+    exit: captionMotion(MOTIONS.none.exit),
+  },
+  // Three big words in capitals, the word being said in green, each caption popping in.
+  pop: {
+    kind: "caption",
+    name: "pop",
+    font: "Open Sans",
+    bold: true,
+    size: 0.11,
+    uppercase: true,
+    color: color("#FFFFFF"),
+    outline: 0.1,
+    outline_color: color("#000000"),
+    shadow: true,
+    box: null,
+    position: 0.65,
+    words: 3,
+    lines: 1,
+    highlight: color("#39FF6A"),
+    reveal: false,
+    enter: captionMotion(MOTIONS.pop.enter),
+    exit: captionMotion(MOTIONS.pop.exit),
+  },
+  // Sentence case on a dark box.
+  boxed: {
+    kind: "caption",
+    name: "boxed",
+    font: "Open Sans",
+    bold: true,
+    size: 0.065,
+    uppercase: false,
+    color: color("#FFFFFF"),
+    outline: 0.25,
+    outline_color: color("#000000"),
+    shadow: false,
+    box: color("#000000B3"),
+    position: 1,
+    words: 7,
+    lines: 2,
+    highlight: null,
+    reveal: false,
+    enter: captionMotion(MOTIONS.none.enter),
+    exit: captionMotion(MOTIONS.none.exit),
+  },
 } satisfies Record<string, TextDesign>;
 
 export type StockName = keyof typeof STOCK;
@@ -157,6 +267,11 @@ class Problem {
 const number = (min: number, max: number, description: string): Field<number> => ({
   schema: { type: "number", description: `${description} ${min} to ${max}.` },
   parse: (value) => (typeof value === "number" && value >= min && value <= max ? value : new Problem(`is a number from ${min} to ${max}`)),
+});
+
+const count = (max: number, description: string): Field<number> => ({
+  schema: { type: "integer", description: `${description} 1 to ${max}.` },
+  parse: (value) => (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= max ? (value as number) : new Problem(`is a whole number from 1 to ${max}`)),
 });
 
 const flag = (description: string): Field<boolean> => ({
@@ -187,7 +302,7 @@ const font = (description: string): Field<string> => ({
 const DIRECTIONS = ["below", "above", "left", "right"] as const;
 const EASINGS = ["linear", "ease_in", "ease_out", "ease_in_out", "overshoot"] as const;
 
-const MOTION_FIELDS: { [K in keyof Motion]: Field<Motion[K]> } = {
+const CAPTION_MOTION_FIELDS: { [K in keyof CaptionMotion]: Field<CaptionMotion[K]> } = {
   fade: flag("Fades."),
   slide: {
     schema: {
@@ -213,34 +328,42 @@ const MOTION_FIELDS: { [K in keyof Motion]: Field<Motion[K]> } = {
     schema: { type: "number", description: "Grows from this size on the way in, or shrinks to it on the way out: 0 to 3. 1, its own size, for no scaling." },
     parse: (value) => (typeof value === "number" && value >= 0 && value <= 3 ? value : new Problem("is a size from 0 to 3")),
   },
-  write_on: flag("Types the text in letter by letter (on the way out, back out), and draws the accent."),
   seconds: number(0, 3, "How long each part takes, in seconds;"),
   easing: oneOf(EASINGS, "The pace. overshoot goes a little past and settles back, on a slide or a scale."),
-  stagger: number(0, 2, "Seconds between one part and the next (accent, text, subtitle); the way out goes the other way round;"),
+};
+
+const TITLE_MOTION_FIELDS: { [K in keyof TitleMotion]: Field<TitleMotion[K]> } = {
+  ...CAPTION_MOTION_FIELDS,
+  write_on: flag("Titles only. Types the text in letter by letter (on the way out, back out), and draws the accent."),
+  stagger: number(0, 2, "Titles only. Seconds between one part and the next (accent, text, subtitle); the way out goes the other way round;"),
 };
 
 /** Changes to the design's own motion, or to a named one, as a function of the design's. */
-const motion = (word: "enter" | "exit"): Field<(base: Motion) => Motion> => ({
-  schema: {
-    type: "object",
-    description: `How it ${word === "enter" ? "comes in" : "goes out"}: changes to this design's, or with motion, to a named one (${MOTION_NAMES.join(", ")}).`,
-    properties: {
-      motion: { type: "string", enum: MOTION_NAMES, description: "Start from this motion instead of the design's." },
-      ...Object.fromEntries(Object.entries<Field<unknown>>(MOTION_FIELDS).map(([key, field]) => [key, field.schema])),
+function motion<M extends CaptionMotion>(word: "enter" | "exit", fields: { [K in keyof M]: Field<M[K]> }, names: MotionName[], named: (motion: TitleMotion) => M): Field<(base: M) => M> {
+  return {
+    schema: {
+      type: "object",
+      description: `How it ${word === "enter" ? "comes in" : "goes out"}: changes to this design's, or with motion, to a named one (${MOTION_NAMES.join(", ")}; typewriter is for titles).`,
+      properties: {
+        motion: { type: "string", enum: MOTION_NAMES, description: "Start from this motion instead of the design's." },
+        ...Object.fromEntries(Object.entries<Field<unknown>>(TITLE_MOTION_FIELDS).map(([key, field]) => [key, field.schema])),
+      },
+      additionalProperties: false,
     },
-    additionalProperties: false,
-  },
-  parse: (value) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return new Problem('is an object: {"motion": "fade"}, or effects such as {"seconds": 0.8}');
-    const { motion: named, ...rest } = value as Record<string, unknown>;
-    if (named !== undefined && !Object.hasOwn(MOTIONS, named as string)) return new Problem(`motion is one of ${MOTION_NAMES.join(", ")}`);
-    const changed = changes(MOTION_FIELDS, rest, `a field of ${word}`);
-    if (changed instanceof Problem) return changed;
-    return (base) => ({ ...(named === undefined ? base : MOTIONS[named as MotionName][word]), ...changed });
-  },
-});
+    parse: (value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return new Problem('is an object: {"motion": "fade"}, or effects such as {"seconds": 0.8}');
+      const { motion: name, ...rest } = value as Record<string, unknown>;
+      if (name !== undefined && !names.includes(name as MotionName)) return new Problem(`motion is one of ${names.join(", ")}`);
+      const changed = changes(fields, rest, `a field of ${word}`);
+      if (changed instanceof Problem) return changed;
+      return (base) => ({ ...(name === undefined ? base : named(MOTIONS[name as MotionName][word])), ...changed });
+    },
+  };
+}
 
-const DESIGN_FIELDS: { [K in Exclude<keyof TitleDesign, "kind" | "name">]: Field<TitleDesign[K] | ((base: TitleDesign[K]) => TitleDesign[K])> } = {
+type Fields<D extends TextDesign> = { [K in Exclude<keyof D, "kind" | "name">]: Field<D[K] | ((base: D[K]) => D[K])> };
+
+const LOOK_FIELDS: { [K in Exclude<keyof Look, "name">]: Field<Look[K]> } = {
   font: font("Font family."),
   bold: flag("Bold."),
   size: number(0.02, 0.25, "Font size as a share of the frame's shorter side;"),
@@ -251,13 +374,27 @@ const DESIGN_FIELDS: { [K in Exclude<keyof TitleDesign, "kind" | "name">]: Field
   shadow: flag("A shadow under the text."),
   box: hexOrNone("A box behind each line instead of an outline:"),
   position: number(0, 1, "Where in the part of the frame that is safe for text: 0 its top, 1 its bottom;"),
+};
+
+const TITLE_FIELDS: Fields<TitleDesign> = {
+  ...LOOK_FIELDS,
   align: oneOf(["left", "center"] as const, "left: a lower third, its accent a bar beside it. center: a title card, its accent a line under it."),
   accent: hexOrNone("The accent's color:"),
   subtitle_font: font("The subtitle's font family."),
   subtitle_size: number(0.02, 0.25, "The subtitle's font size as a share of the frame's shorter side;"),
   subtitle_color: hex("The subtitle's color:"),
-  enter: motion("enter"),
-  exit: motion("exit"),
+  enter: motion("enter", TITLE_MOTION_FIELDS, MOTION_NAMES, (m) => m),
+  exit: motion("exit", TITLE_MOTION_FIELDS, MOTION_NAMES, (m) => m),
+};
+
+const CAPTION_FIELDS: Fields<CaptionDesign> = {
+  ...LOOK_FIELDS,
+  words: count(20, "Most words on screen at once:"),
+  lines: count(3, "Most lines on screen at once:"),
+  highlight: hexOrNone("The word being said, in this color:"),
+  reveal: flag("Words appear as they are said."),
+  enter: motion("enter", CAPTION_MOTION_FIELDS, CAPTION_MOTION_NAMES, captionMotion),
+  exit: motion("exit", CAPTION_MOTION_FIELDS, CAPTION_MOTION_NAMES, captionMotion),
 };
 
 /** Checks each field of an object of changes: their values, or every problem at once. */
@@ -278,16 +415,21 @@ function changes<T>(fields: { [K in keyof T]: Field<T[K]> }, value: unknown, wha
   return problems.length ? new Problem(problems.join(". ")) : values;
 }
 
-/** save_design's fields besides name and based_on. */
-export const DESIGN_SCHEMA = Object.fromEntries(Object.entries<Field<unknown>>(DESIGN_FIELDS).map(([key, field]) => [key, field.schema]));
+/** save_design's fields besides name and based_on: a title's and a caption's. */
+export const DESIGN_SCHEMA = Object.fromEntries(
+  Object.entries<Field<unknown>>({ ...TITLE_FIELDS, ...CAPTION_FIELDS }).map(([key, field]) => {
+    const only = !Object.hasOwn(CAPTION_FIELDS, key) ? "Titles only. " : !Object.hasOwn(TITLE_FIELDS, key) ? "Captions only. " : "";
+    return [key, { ...field.schema, description: `${only}${String(field.schema.description)}` }];
+  }),
+);
 
 /** A design with changes on top, checked field by field. Throws a message for the agent when one is wrong. */
-export function changeDesign(base: TextDesign, name: string, given: unknown): TextDesign {
-  const changed = changes(DESIGN_FIELDS, given, "a design field");
+export function changeDesign<D extends TextDesign>(base: D, name: string, given: unknown): D {
+  const changed = changes<Record<string, unknown>>((base.kind === "title" ? TITLE_FIELDS : CAPTION_FIELDS) as Record<string, Field<unknown>>, given, `a field of a ${base.kind} design`);
   if (changed instanceof Problem) throw new Error(`${changed.error}.`);
   const design: Record<string, unknown> = { ...base, name };
-  for (const [key, value] of Object.entries(changed)) design[key] = typeof value === "function" ? (value as (motion: unknown) => unknown)(base[key as keyof TextDesign]) : value;
-  return design as unknown as TextDesign;
+  for (const [key, value] of Object.entries(changed)) design[key] = typeof value === "function" ? (value as (motion: unknown) => unknown)(base[key as keyof D]) : value;
+  return design as D;
 }
 
 // Saved designs: <name>.json, and the <name>.setting Resolve lists, in Linker-Edit's folder of Resolve's titles.
@@ -321,18 +463,24 @@ export function savedDesigns(titlesDir: string): TextDesign[] {
   return files.flatMap((file) => {
     try {
       const { kind, name, ...fields } = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as Record<string, unknown>;
-      return kind === "title" ? [changeDesign(STOCK.lower_third, designName(name), fields)] : [];
+      const base: TextDesign | null = kind === "title" ? STOCK.lower_third : kind === "caption" ? STOCK.clean : null;
+      return base ? [changeDesign(base, designName(name), fields)] : [];
     } catch {
       return [];
     }
   });
 }
 
-/** A stock or saved design by name, in any case. Throws a message that lists the designs there are. */
-export function findDesign(titlesDir: string, name: string): TextDesign {
+/** A stock or saved design by name, in any case, of a kind when one is asked for. Throws a message listing the designs. */
+export function findDesign(titlesDir: string, name: string): TextDesign;
+export function findDesign<K extends TextDesign["kind"]>(titlesDir: string, name: string, kind: K): Extract<TextDesign, { kind: K }>;
+export function findDesign(titlesDir: string, name: string, kind?: TextDesign["kind"]): TextDesign {
   const all = [...Object.values<TextDesign>(STOCK), ...savedDesigns(titlesDir)];
   const found = all.find((design) => sameName(design.name, name));
-  if (!found) throw new Error(`There is no design "${name}". The designs are ${all.map((design) => design.name).join(", ")}.`);
+  const names = (of: TextDesign["kind"]) => all.filter((design) => design.kind === of).map((design) => design.name).join(", ");
+  const list = `Titles: ${names("title")}. Captions: ${names("caption")}.`;
+  if (!found) throw new Error(`There is no design "${name}". ${list}`);
+  if (kind && found.kind !== kind) throw new Error(`"${found.name}" is a design for ${found.kind === "title" ? "add_animated_title" : "add_captions"}. ${list}`);
   return found;
 }
 

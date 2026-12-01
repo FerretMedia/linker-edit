@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { changeDesign, STOCK, STOCK_NAMES, type TextDesign } from "./designs.ts";
-import { compileTitle, librarySetting, safeArea, type Frame } from "./fusion.ts";
+import type { Word } from "./captions.ts";
+import { changeDesign, STOCK, STOCK_NAMES, type CaptionDesign, type TextDesign, type TitleDesign } from "./designs.ts";
+import { captionLimits, compileCaption, compileTitle, librarySetting, safeArea, type Compiled, type Frame } from "./fusion.ts";
 
 const WIDE = { width: 1920, height: 1080, fps: 25 };
 const VERTICAL = { width: 1080, height: 1920, fps: 30 };
@@ -55,8 +56,27 @@ function readMacro(setting: string) {
   return { active: file.ActiveTool, group, tools, input, keys };
 }
 
-const compile = (design: TextDesign, content: { text: string; subtitle?: string } = NAME, frame: Frame = WIDE, frames?: number) => compileTitle(design, content, frame, frames);
-const design = (base: TextDesign, changes: Record<string, unknown>) => changeDesign(base, "Test", changes);
+const compile = (design: TitleDesign, content: { text: string; subtitle?: string } = NAME, frame: Frame = WIDE, frames?: number) => compileTitle(design, content, frame, frames);
+const design = <D extends TextDesign>(base: D, changes: Record<string, unknown>) => changeDesign(base, "Test", changes);
+
+/** Every connection, published input and value of a macro has its tool, and every key is in the clip. */
+function expectWhole(compiled: Compiled) {
+  const macro = readMacro(compiled.setting);
+  expect(macro.active).toBe(compiled.macro);
+  expect(macro.group.__kind).toBe("GroupOperator");
+  expect(macro.group.Outputs.MainOutput1).toMatchObject({ SourceOp: "Stretcher", Source: "Result" });
+  expect(macro.tools.Stretcher!.__kind).toBe("KeyStretcher");
+  for (const [name, tool] of Object.entries(macro.tools)) {
+    for (const [input, value] of Object.entries(tool.Inputs ?? {})) {
+      if (value.SourceOp) expect(macro.tools[value.SourceOp], `${name}.${input} comes from ${value.SourceOp}`).toBeDefined();
+    }
+    for (const frame of Object.keys(tool.KeyFrames ?? {}).map(Number)) expect(frame >= 0 && frame <= compiled.frames, `${name} at ${frame}`).toBe(true);
+  }
+  for (const published of Object.values(macro.group.Inputs)) {
+    expect(macro.tools[published.SourceOp!]?.Inputs?.[published.Source!], `${published.SourceOp}.${published.Source}`).toBeDefined();
+  }
+  return macro;
+}
 
 /** Where a part's text is at a moment, in pixels from the top: its lines' top and bottom, moved by its Transform. */
 function textAt(macro: ReturnType<typeof readMacro>, part: "Text" | "Subtitle", centerY: number, frame: Frame) {
@@ -78,7 +98,8 @@ function clipOf(macro: ReturnType<typeof readMacro>, part: string, frame: Frame)
 describe.skipIf(!hasLuajit)("compiled titles", () => {
   // Designs an agent might save: every effect, on both edges, in both frames.
   const designs = [
-    ...STOCK_NAMES.map((name) => STOCK[name]),
+    STOCK.lower_third,
+    STOCK.title,
     design(STOCK.lower_third, { enter: { motion: "pop" }, exit: { motion: "fade" }, box: "#000000B3", accent: "none" }),
     design(STOCK.title, { enter: { slide: { from: "left", edge: true }, write_on: true, easing: "overshoot" }, exit: { slide: { from: "above", distance: 0.2 }, scale: 0, fade: true } }),
     design(STOCK.lower_third, { enter: { motion: "typewriter" }, exit: { motion: "none" }, align: "center" }),
@@ -88,22 +109,7 @@ describe.skipIf(!hasLuajit)("compiled titles", () => {
     for (const each of designs) {
       for (const frame of [WIDE, VERTICAL]) {
         const compiled = compile(each, NAME, frame, 90);
-        const macro = readMacro(compiled.setting);
-        expect(macro.active).toBe(compiled.macro);
-        expect(macro.group.__kind).toBe("GroupOperator");
-        expect(macro.group.Outputs.MainOutput1).toMatchObject({ SourceOp: "Stretcher", Source: "Result" });
-        expect(macro.tools.Stretcher!.__kind).toBe("KeyStretcher");
-        for (const [name, tool] of Object.entries(macro.tools)) {
-          for (const [input, value] of Object.entries(tool.Inputs ?? {})) {
-            if (value.SourceOp) expect(macro.tools[value.SourceOp], `${name}.${input} comes from ${value.SourceOp}`).toBeDefined();
-          }
-          for (const frameKey of Object.keys(tool.KeyFrames ?? {})) expect(Number(frameKey)).toBeGreaterThanOrEqual(0);
-          for (const frameKey of Object.keys(tool.KeyFrames ?? {})) expect(Number(frameKey)).toBeLessThanOrEqual(90);
-        }
-        for (const published of Object.values(macro.group.Inputs)) {
-          expect(macro.tools[published.SourceOp!]?.Inputs?.[published.Source!], `${published.SourceOp}.${published.Source}`).toBeDefined();
-        }
-        expect(macro.input("Text", "StyledText")).toBe(compiled.lines[0]);
+        expect(expectWhole(compiled).input("Text", "StyledText")).toBe(compiled.lines[0]);
       }
     }
   });
@@ -240,5 +246,81 @@ describe.skipIf(!hasLuajit)("compiled titles", () => {
     expect(() => compile(STOCK.title, { text: "A title far too long to fit on three lines at this size at all" }, VERTICAL)).toThrow(
       "The text doesn't fit on 3 lines at this size. Shorten it, or save a design with a smaller size.",
     );
+  });
+});
+
+describe.skipIf(!hasLuajit)("compiled captions", () => {
+  /** Words said one after another from `at` seconds, each 0.4 s with 0.1 s between. */
+  const said = (text: string, at = 2): Word[] => text.split(" ").map((word, i) => ({ text: word, start: at + 0.5 * i, end: at + 0.5 * i + 0.4 }));
+  const caption = (lines: Word[][]) => ({ start: lines[0]![0]!.start, end: lines.at(-1)!.at(-1)!.end + 0.3, lines });
+
+  const designs = [
+    ...Object.values<TextDesign>(STOCK).filter((one): one is CaptionDesign => one.kind === "caption"),
+    design(STOCK.clean, { reveal: true, highlight: "#FF0000", enter: { slide: { from: "below", edge: true }, fade: true, seconds: 0.3 }, exit: { motion: "fade" } }),
+    design(STOCK.pop, { reveal: true, exit: { scale: 0, seconds: 0.2 } }),
+  ];
+
+  it("reads as a Fusion macro in which every connection, published input and value has its tool, and every key is in the caption", () => {
+    for (const each of designs) {
+      for (const frame of [WIDE, VERTICAL]) expectWhole(compileCaption(each, caption([said("one two three"), said("four five", 3.5)]), frame));
+    }
+  });
+
+  it("starts at the frame of the caption's first word and lasts until its end", () => {
+    const compiled = compileCaption(STOCK.highlight, caption([said("Hello Ferret.", 3.6)]), WIDE);
+    // From 3.6 s to 0.3 s after "Ferret." ends at 4.5 s, at 25 fps.
+    expect([compiled.start, compiled.frames]).toEqual([90, 30]);
+    expect(readMacro(compiled.setting).input("Stretcher", "SourceEnd")).toBe(30);
+  });
+
+  it("gives both layers one text, which the Inspector edits", () => {
+    const macro = readMacro(compileCaption(STOCK.highlight, caption([said("Hello Ferret.")]), WIDE).setting);
+    expect(macro.tools.CaptionText).toMatchObject({ __kind: "PublishText", Inputs: { Value: { Value: "HELLO FERRET." } } });
+    for (const layer of ["Base", "Highlight"]) expect(macro.tools[layer]!.Inputs!.StyledText).toMatchObject({ SourceOp: "CaptionText", Source: "Value" });
+    expect(Object.values(macro.group.Inputs)).toContainEqual(expect.objectContaining({ SourceOp: "CaptionText", Source: "Value", Name: "Text" }));
+    // The word being said keeps the words' place and size, over their outline.
+    expect(macro.tools.Highlight!.Inputs!.Size).toMatchObject({ Expression: "Base.Size" });
+    expect(macro.input("Highlight", "Center")).toEqual(macro.input("Base", "Center"));
+    expect([macro.input("Highlight", "Enabled2"), macro.input("Highlight", "Enabled3"), macro.input("Highlight", "Enabled4")]).toEqual([0, 0, 0]);
+  });
+
+  it("shows the word being said in the highlight color, from the frame it is said, line breaks counted", () => {
+    // "HELLO FERRET.\nAND WELCOME." is 26 characters: the words are 0-5, 6-13, 14-17 and 18-26.
+    const macro = readMacro(compileCaption(STOCK.highlight, caption([said("Hello Ferret."), said("And welcome.", 3)]), WIDE).setting);
+    expect(macro.input("Highlight", "Red1")).toBe(1);
+    const share = (chars: number) => Number((chars / 26).toFixed(5));
+    // Said at 2, 2.5, 3 and 3.5 s: frames 0, 13, 25 and 38 of the caption.
+    expect(macro.input("Highlight", "Start")).toEqual([[0, 0], [12, 0], [13, share(6)], [24, share(6)], [25, share(14)], [37, share(14)], [38, share(18)]]);
+    expect(macro.input("Highlight", "End")).toEqual([[0, share(5)], [12, share(5)], [13, share(13)], [24, share(13)], [25, share(17)], [37, share(17)], [38, 1]]);
+    // Without reveal, every word shows from the start.
+    expect(macro.input("Base", "End")).toBe(1);
+  });
+
+  it("shows each word from when it is said, when the design reveals them", () => {
+    const macro = readMacro(compileCaption(design(STOCK.clean, { reveal: true }), caption([said("one two")]), WIDE).setting);
+    expect(macro.input("Base", "End")).toEqual([[0, 0.42857], [12, 0.42857], [13, 1]]);
+    expect(macro.tools.Highlight).toBeUndefined();
+  });
+
+  it("pops in past its size and settles", () => {
+    const macro = readMacro(compileCaption(STOCK.pop, caption([said("one two three")]), WIDE).setting);
+    expect(macro.input("CaptionMove", "Size")).toEqual([[0, 0.8], [5, 1]]);
+    expect(macro.tools.CaptionSize!.KeyFrames![0]!.RH![2]).toBeGreaterThan(1);
+  });
+
+  it("keeps every line inside the safe area, at either end, and says how much fits on a line", () => {
+    const area = safeArea(VERTICAL);
+    for (const position of [0, 1]) {
+      for (const base of [STOCK.clean, STOCK.boxed, STOCK.pop]) {
+        const macro = readMacro(compileCaption(design(base, { position }), caption([said("one two"), said("three four", 3)]), VERTICAL).setting);
+        const center = macro.input("Base", "Center") as { 2: number };
+        const half = Number(macro.input("Base", "Size")) * VERTICAL.width;
+        expect((1 - center[2]) * VERTICAL.height - half).toBeGreaterThanOrEqual(area.top);
+        expect((1 - center[2]) * VERTICAL.height + half).toBeLessThanOrEqual(area.bottom);
+      }
+    }
+    expect(captionLimits(STOCK.clean, VERTICAL)).toEqual({ words: 10, lines: 2, chars: 20 });
+    expect(captionLimits(STOCK.highlight, VERTICAL)).toEqual({ words: 4, lines: 1, chars: 12 });
+    expect(captionLimits(STOCK.pop, WIDE)).toEqual({ words: 3, lines: 1, chars: 22 });
   });
 });

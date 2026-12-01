@@ -23,7 +23,7 @@ describe("designs", () => {
 
   it("says every wrong field at once, and which fields there are", () => {
     expect(() => changeDesign(STOCK.title, "X", { align: "right", subtitle_size: 1, accent: "blue", words: 3 })).toThrow(
-      "align is one of left, center. subtitle_size is a number from 0.02 to 0.25. accent is a color like \"#FFD400\". words isn't a design field; they are font, bold, size, uppercase, color, outline, outline_color, shadow, box, position, align, accent, subtitle_font, subtitle_size, subtitle_color, enter, exit.",
+      "align is one of left, center. subtitle_size is a number from 0.02 to 0.25. accent is a color like \"#FFD400\". words isn't a field of a title design; they are font, bold, size, uppercase, color, outline, outline_color, shadow, box, position, align, accent, subtitle_font, subtitle_size, subtitle_color, enter, exit.",
     );
     expect(() => changeDesign(STOCK.title, "X", { enter: { motion: "spin", bounce: true } })).toThrow("enter motion is one of slide, fade, typewriter, pop, none.");
     expect(() => changeDesign(STOCK.title, "X", { enter: { bounce: true, seconds: 9 } })).toThrow(/^enter bounce isn't a field of enter; .*\. seconds is a number from 0 to 3\.$/);
@@ -31,6 +31,16 @@ describe("designs", () => {
     for (const slide of [{ from: "below" }, { from: "below", edge: true, distance: 0.2 }, { from: "sideways", edge: true }, { from: "below", distance: 2 }]) {
       expect(() => changeDesign(STOCK.title, "X", { exit: { slide } }), JSON.stringify(slide)).toThrow(/^exit slide is \{"from"/);
     }
+  });
+
+  it("gives captions their own fields and the motions that suit them: their words appear as said, so they never type in", () => {
+    const captions = changeDesign(STOCK.highlight, "Loud", { words: 2, highlight: "none", reveal: true, enter: { motion: "pop", seconds: 0.3 } });
+    expect(captions).toMatchObject({ kind: "caption", words: 2, highlight: null, reveal: true, enter: { fade: true, scale: 0.8, seconds: 0.3, easing: "overshoot" } });
+    expect(captions.enter).not.toHaveProperty("write_on");
+    expect(() => changeDesign(STOCK.clean, "X", { accent: "#FFFFFF", enter: { write_on: true, stagger: 1 } })).toThrow(
+      /^accent isn't a field of a caption design; they are font, .*, words, lines, highlight, reveal, enter, exit\. enter write_on isn't a field of enter; they are fade, slide, scale, seconds, easing\. stagger isn't a field of enter;/,
+    );
+    expect(() => changeDesign(STOCK.clean, "X", { exit: { motion: "typewriter" } })).toThrow("exit motion is one of slide, fade, pop, none.");
   });
 
   it("names a design as Resolve's Effects library can show it", () => {
@@ -50,6 +60,12 @@ describe("saved designs", () => {
     expect(fs.readFileSync(files.setting, "utf8")).toBe("{ setting }");
     expect(findDesign(dir, "northwind card")).toEqual(design);
     expect(findDesign(dir, "LOWER_THIRD")).toEqual(STOCK.lower_third);
+    const captions = changeDesign(STOCK.boxed, "Northwind Captions", { reveal: true });
+    saveDesign(dir, captions, "{ captions }");
+    expect(findDesign(dir, "northwind captions", "caption")).toEqual(captions);
+    expect(() => findDesign(dir, "Northwind Card", "caption")).toThrow(
+      '"Northwind Card" is a design for add_animated_title. Titles: lower_third, title, Northwind Card. Captions: clean, highlight, pop, boxed, Northwind Captions.',
+    );
   });
 
   it("replaces a design saved under the same name in another case, and leaves out files that aren't designs", () => {
@@ -60,7 +76,7 @@ describe("saved designs", () => {
     fs.writeFileSync(path.join(dir, "Linker AI", "Wrong.json"), JSON.stringify({ kind: "title", name: "Wrong", size: 9 }));
     expect(fs.readdirSync(path.join(dir, "Linker AI")).sort()).toEqual(["Broken.json", "Wrong.json", "northwind card.json", "northwind card.setting"]);
     expect(savedDesigns(dir).map((design) => [design.name, design.size])).toEqual([["northwind card", 0.1]]);
-    expect(() => findDesign(dir, "Wrong")).toThrow('There is no design "Wrong". The designs are lower_third, title, northwind card.');
+    expect(() => findDesign(dir, "Wrong")).toThrow('There is no design "Wrong". Titles: lower_third, title, northwind card. Captions: clean, highlight, pop, boxed.');
   });
 
   it("finds Resolve's titles folder on each system", () => {

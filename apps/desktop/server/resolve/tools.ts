@@ -2,7 +2,9 @@
 // server/resolve/scripts through Resolve's own MCP server. The rules are in the scripts, not only in the
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
-import { DESIGN_SCHEMA, DESIGNS_FOLDER, MOTIONS, STOCK_NAMES } from "./designs.ts";
+import { DESIGN_SCHEMA, DESIGNS_FOLDER, MOTIONS, STOCK, STOCK_NAMES } from "./designs.ts";
+
+const stock = (kind: "title" | "caption") => STOCK_NAMES.filter((name) => STOCK[name].kind === kind).join(", ");
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -420,7 +422,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length, in a design: a stock one (${STOCK_NAMES.join(", ")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -441,12 +443,12 @@ const tools: ResolveTool[] = [
   {
     name: "save_design",
     kind: "view",
-    description: `Saves a design of your own for add_animated_title, or changes one you saved: its look and how it comes in and goes out. It starts from based_on, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), write_on (letter by letter), each part taking seconds at a pace (easing), stagger seconds apart. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
+    description: `Saves a design of your own for add_animated_title (a title design) or add_captions (a caption design), or changes one you saved: its look and how it comes in and goes out. It starts from based_on, which also sets its kind, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), and for titles write_on (letter by letter), each part taking seconds at a pace (easing), and for titles stagger seconds apart. A caption design also sets the words and lines on screen at once, the color of the word being said, and whether words appear as they are said. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
     inputSchema: {
       type: "object",
       properties: {
         name: { type: "string", description: "Its name, up to 60 characters: the user sees it in Resolve's Effects library. Not a stock design's." },
-        based_on: { type: "string", description: `A stock design (${STOCK_NAMES.join(", ")}) or a saved one to start from.` },
+        based_on: { type: "string", description: `A stock design or a saved one to start from. Titles: ${stock("title")}. Captions: ${stock("caption")}.` },
         ...DESIGN_SCHEMA,
       },
       required: ["name"],
@@ -455,20 +457,21 @@ const tools: ResolveTool[] = [
   {
     name: "add_captions",
     kind: "write",
-    description:
-      "Adds captions to an AI timeline as Resolve's own subtitles, which Resolve Studio makes from the timeline's audio onto a subtitle track where the user can edit the text. Subtitles already on the timeline are kept as they are, edits included, and turned on. Only when the user or the rules ask for captions. tell_user in the result says what to tell the user, and the result lists each subtitle at its timeline frames.",
+    description: `Adds captions to an AI timeline. First as Resolve's own subtitles, which Resolve Studio makes from the timeline's audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no design that is all, and tell_user in the result says what to tell the user. With a design, it also transcribes the speech on an audio track (cached), times the subtitles' words by it, and adds each caption as a Fusion title in that design on a top video track named "Captions": the word being said in the design's highlight color, words appearing as they are said if the design says so. The subtitle track is then turned off so they don't show twice. Captions keep to the part of the frame a phone's buttons don't cover and never run across a cut. Stock designs: ${stock("caption")}; or one saved with save_design. Only when the user or the rules ask for captions. The result lists each caption at its timeline frames, and the ids of the caption clips.`,
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
-        language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl". Leave out to let Resolve detect it.' },
+        design: { type: "string", description: "A caption design, stock or saved, by name. Leave out for Resolve's own subtitles only." },
+        track: { type: "integer", description: "The audio track with the speech, for timing captions in a design. Defaults to 1." },
+        language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl", for the subtitles and the transcript. Leave out to detect it.' },
         corrections: {
           type: "object",
           additionalProperties: { type: "string" },
-          description: 'Words heard wrong, as heard → as written, one word each: {"farret": "Ferret"}. Names and numbers first. They are fixed on the subtitle track.',
+          description: 'Words heard wrong, as heard → as written, one word each: {"farret": "Ferret"}. Names and numbers first. They are fixed on the subtitle track too.',
         },
-        from_frame: { type: "integer", description: "Only list subtitles from this timeline frame on. Resolve subtitles the whole timeline." },
-        to_frame: { type: "integer", description: "Only list subtitles up to this timeline frame." },
+        from_frame: { type: "integer", description: "Only captions from this timeline frame on. Resolve subtitles the whole timeline." },
+        to_frame: { type: "integer", description: "Only captions up to this timeline frame." },
       },
     },
   },

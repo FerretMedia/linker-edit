@@ -235,7 +235,7 @@ Steps:
 Writing the brief:
 - Concrete and checkable. Numbers, not adjectives: "a cut every 2 to 3 seconds", not "fast-paced"; "captions white, one highlighted word in yellow, in the lower third", not "branded captions".
 - Titles: when the examples have lower thirds or title cards, say their font, colors, accent bar or box, where they sit, and how they come in and go out (slide, fade, typewriter, pop, or what moves how).
-- Captions: when the examples have them, say their font, colors, size, words on screen at once, position, and how the word being said stands out. When they have none, say so.
+- Captions: when the examples have them, name the add_captions design closest to them (clean, highlight, pop or boxed) and what differs from it: font, colors, size, words on screen at once, position, how the word being said stands out. When they have none, say so.
 - Only what the examples or the user support. Mark a guess as "(guess)". Never invent facts about the brand.
 - The same headings for every brand, leaving out one with nothing to say. Brand and sub-brand: Who, Voice, Must, Look, Sound, Assets. Series: Must, Structure, Style, How an edit goes.
 - "Must" holds only what can be measured or checked on a finished video: aspect ratio, length, frame rate, loudness, what never appears. The editing agent checks its cut against each line before showing it. Taste goes under the other headings.

@@ -2,13 +2,15 @@
 // GroupOperator holds the text, the layout and every keyframe, so scripts/place_titles.py pastes it whole into the
 // Fusion comp of a Text+ title, and Resolve's Effects library lists a saved design's macro with sample words.
 //
-// Each part of a title (the accent, the text, the subtitle) is its own chain: the part, a Transform that slides and
+// Each part (a title's accent, text and subtitle; a caption) is its own chain: the part, a Transform that slides and
 // scales it, and a Merge that fades it in over the parts before it, behind a mask when it slides from behind an edge.
-// Splines animate what moves: <Part>X and <Part>Y (the Transform's Center), <Part>Size, <Part>Blend, and <Part>Shown
-// (Text+ Write On End, or the accent's length). A KeyStretcher before the output keeps the way in at the start and the
-// way out at the end when the title's length changes in Resolve: the keyframes between StretchStart and StretchEnd
-// stretch, those outside keep their distance from the start and from the end.
-import type { Easing, Motion, Slide, TextDesign } from "./designs.ts";
+// Splines animate what moves: <Part>X and <Part>Y (the Transform's Center), <Part>Size, <Part>Blend, and a title's
+// <Part>Shown (Text+ Write On End, or the accent's length). A caption is two Text+ layers with one text: the words, and
+// over them the word being said, which Write On Start and End step through. A KeyStretcher before the output keeps the
+// way in at the start and the way out at the end when the clip's length changes in Resolve: the keyframes between
+// StretchStart and StretchEnd stretch, those outside keep their distance from the start and from the end.
+import type { Caption, CaptionLimits } from "./captions.ts";
+import type { CaptionDesign, CaptionMotion, Easing, Slide, TitleDesign, TitleMotion } from "./designs.ts";
 
 export interface Frame {
   width: number;
@@ -29,7 +31,6 @@ export interface Compiled {
   lines: string[];
 }
 
-const MACRO = "LinkerTitle";
 
 /** The part of the frame text keeps to: on a phone, the bottom fifth, the top tenth and the right edge are under buttons. */
 export function safeArea({ width, height }: Pick<Frame, "width" | "height">) {
@@ -115,6 +116,21 @@ interface Key {
 
 const round = (value: number, places = 5) => Number(value.toFixed(places));
 
+/** Keyframes through points, each segment at the pace of the point it leaves, still where none is given. */
+function curve(points: { frame: number; value: number; next?: Easing }[]): Key[] {
+  const keys: Key[] = points.map(({ frame, value }) => ({ frame, value: round(value) }));
+  points.forEach((point, i) => {
+    const after = points[i + 1];
+    if (!after) return;
+    const [x1, y1, x2, y2] = CURVES[point.next ?? "linear"];
+    const time = after.frame - point.frame;
+    const change = after.value - point.value;
+    keys[i]!.rh = [round(point.frame + x1 * time, 3), round(point.value + y1 * change)];
+    keys[i + 1]!.lh = [round(point.frame + x2 * time, 3), round(point.value + y2 * change)];
+  });
+  return keys;
+}
+
 /**
  * A channel's keyframes: from hidden to shown on the way in, back to hidden on the way out, still in between. Null when
  * neither moves it. Only a slide or a scale overshoots: a fade or a write-on past its end looks wrong.
@@ -127,23 +143,25 @@ function keyframes(shown: number, enter: { window: Window; hidden: number } | nu
   if (exit) {
     const last = points.at(-1);
     if (last?.frame === exit.window.from) last.next = pace(exit.window.easing);
-    else {
-      if (last) last.next = "linear";
-      points.push({ frame: exit.window.from, value: shown, next: pace(exit.window.easing) });
-    }
+    else points.push({ frame: exit.window.from, value: shown, next: pace(exit.window.easing) });
     points.push({ frame: exit.window.to, value: exit.hidden });
   }
-  const keys: Key[] = points.map(({ frame, value }) => ({ frame, value: round(value) }));
-  points.forEach((point, i) => {
-    const after = points[i + 1];
-    if (!after || !point.next) return;
-    const [x1, y1, x2, y2] = CURVES[point.next];
-    const time = after.frame - point.frame;
-    const change = after.value - point.value;
-    keys[i]!.rh = [round(point.frame + x1 * time, 3), round(point.value + y1 * change)];
-    keys[i + 1]!.lh = [round(point.frame + x2 * time, 3), round(point.value + y2 * change)];
-  });
-  return keys;
+  return curve(points);
+}
+
+/** A value that jumps at frames: held until the frame before each jump. Null when it never changes. */
+function steps(jumps: { frame: number; value: number }[]): Key[] | null {
+  const points: { frame: number; value: number }[] = [];
+  for (const { frame, value } of jumps) {
+    const last = points.at(-1);
+    // Words said in the same frame: the later one shows.
+    if (last && frame <= last.frame) last.value = value;
+    else {
+      if (last && frame - 1 > last.frame) points.push({ frame: frame - 1, value: last.value });
+      points.push({ frame, value });
+    }
+  }
+  return new Set(points.map((point) => point.value)).size > 1 ? curve(points) : null;
 }
 
 /** "#RRGGBBAA" as four inputs from 0 to 1, named as Text+ (Red1…) or a Background (TopLeftRed…) names them. */
@@ -160,17 +178,165 @@ function offset(slide: Slide, box: Box, short: number): { x: number; y: number }
   return across ? { x: sign * distance, y: 0 } : { x: 0, y: sign * distance };
 }
 
+const moves = (motion: CaptionMotion) => motion.seconds > 0 && (motion.fade || motion.slide !== null || motion.scale !== 1 || ("write_on" in motion && (motion as TitleMotion).write_on));
+const stagger = (motion: CaptionMotion) => ("stagger" in motion ? (motion as TitleMotion).stagger : 0);
+/** How long a motion of `count` parts takes, in seconds. */
+const span = (motion: CaptionMotion, count: number) => (moves(motion) ? (count - 1) * stagger(motion) + motion.seconds : 0);
+
+/**
+ * When each of `count` parts comes in and goes out, in a clip `length` frames long: part `index` comes in after the
+ * ones before it, and goes out after the ones after it. The motions take at most 60% of a short clip between them.
+ */
+function timing(enter: CaptionMotion, exit: CaptionMotion, count: number, length: number, fps: number) {
+  const seconds = length / fps;
+  const pace = Math.min(1, (0.6 * seconds) / Math.max(1e-9, span(enter, count) + span(exit, count)));
+  const exitAt = seconds - pace * span(exit, count);
+  const at = (second: number) => Math.min(length, Math.max(0, Math.round(second * fps)));
+  return (index: number): { enter: Window | null; exit: Window | null } => {
+    const into = { from: at(pace * index * stagger(enter)), to: at(pace * (index * stagger(enter) + enter.seconds)), easing: enter.easing };
+    const back = count - 1 - index;
+    const outFrom = Math.max(into.to, at(exitAt + pace * back * stagger(exit)));
+    const out = { from: outFrom, to: Math.max(outFrom, at(exitAt + pace * (back * stagger(exit) + exit.seconds))), easing: exit.easing };
+    // A move too short for a whole frame is left out: the part just shows.
+    return { enter: moves(enter) && into.to > into.from ? into : null, exit: moves(exit) && out.to > out.from ? out : null };
+  };
+}
+
+/** Fusion measures from the bottom left, positions as shares of the width and the height, sizes as shares of the width. */
+const fusionUnits = (frame: Frame) => ({
+  fx: (x: number) => round(x / frame.width),
+  fy: (y: number) => round(1 - y / frame.height),
+  fs: (size: number) => round(size / frame.width),
+  point: (x: number, y: number) => ({ point: [round(x / frame.width), round(1 - y / frame.height)] as [number, number] }),
+});
+
+/** A Text+ with a design's look: its font, outline, shadow and box. */
+function textInputs(design: TitleDesign | CaptionDesign, font: string, size: number, fill: string, frame: Frame, left: boolean): Record<string, Value> {
+  return {
+    ...FORMAT,
+    Font: font,
+    Style: design.bold ? "Bold" : "Regular",
+    Size: fusionUnits(frame).fs(size),
+    HorizontalLeftCenterRight: left ? -1 : 0,
+    ...colorInputs(fill, (channel) => `${channel}1`),
+    Enabled2: design.box || design.outline === 0 ? 0 : 1,
+    Thickness2: design.outline,
+    ...colorInputs(design.outline_color, (channel) => `${channel}2`),
+    Enabled3: design.shadow ? 1 : 0,
+    Enabled4: design.box ? 1 : 0,
+    Level4: 1,
+    ExtendHorizontal4: design.outline,
+    ExtendVertical4: design.outline,
+    ...colorInputs(design.box ?? "#000000", (channel) => `${channel}4`),
+  };
+}
+
+/** A macro as it is built: its tools, the splines that animate them, and each part's chain over the ones before it. */
+function builder<M extends CaptionMotion>(frame: Frame, enter: M, exit: M) {
+  const { fx, fy, fs, point } = fusionUnits(frame);
+  const short = Math.min(frame.width, frame.height);
+  const tools: string[] = [tool("Canvas", "Background", { ...FORMAT, TopLeftAlpha: 0 }, [0, 0])];
+  const splines: string[] = [];
+  const still = { from: 0, to: Number.POSITIVE_INFINITY };
+  let below = "Canvas";
+
+  /** A value, or the spline that animates it from hidden to shown and back. */
+  const animate = (name: string, shown: number, hidden: (motion: M) => number | null, windows: { enter: Window | null; exit: Window | null }, overshoots: boolean): Value => {
+    const side = (motion: M, window: Window | null) => {
+      const value = window ? hidden(motion) : null;
+      return window && value !== null ? { window, hidden: value } : null;
+    };
+    const keys = keyframes(shown, side(enter, windows.enter), side(exit, windows.exit), overshoots);
+    if (!keys) return shown;
+    splines.push(spline(name, keys));
+    return wire(name, "Value");
+  };
+
+  /** A value that jumps at frames, or the one value it keeps. */
+  const step = (name: string, jumps: { frame: number; value: number }[]): Value => {
+    const keys = steps(jumps);
+    if (!keys) return round(jumps[0]?.value ?? 0);
+    splines.push(spline(name, keys));
+    return wire(name, "Value");
+  };
+
+  /** The source's move, mask and fade over the parts before it. */
+  const chain = (name: string, source: string, part: Part, windows: { enter: Window | null; exit: Window | null }, x: number) => {
+    if (windows.enter) still.from = Math.max(still.from, windows.enter.to);
+    if (windows.exit) still.to = Math.min(still.to, windows.exit.from);
+    const anchor = point(part.anchor.x, part.anchor.y);
+    // A slide moves the Transform's Center from 0.5, 0.5; a scale its Size around the anchor.
+    const slid = (motion: M) => (motion.slide ? offset(motion.slide, part.box, short) : null);
+    const moveX = animate(`${name}X`, 0.5, (motion) => (slid(motion)?.x ? round(0.5 + slid(motion)!.x / frame.width) : null), windows, true);
+    const moveY = animate(`${name}Y`, 0.5, (motion) => (slid(motion)?.y ? round(0.5 - slid(motion)!.y / frame.height) : null), windows, true);
+    const size = animate(`${name}Size`, 1, (motion) => (motion.scale === 1 ? null : motion.scale), windows, true);
+    const moved = typeof moveX !== "number" || typeof moveY !== "number";
+    if (moved) tools.push(tool(`${name}Path`, "XYPath", { X: moveX, Y: moveY }, undefined, PATH));
+    tools.push(tool(`${name}Move`, "Transform", { Input: wire(source), Center: moved ? wire(`${name}Path`, "Value") : { point: [0.5, 0.5] }, Pivot: anchor, Size: size }, [x, -33]));
+
+    // Behind its own edges when it slides from behind one.
+    const edges = [windows.enter && enter.slide, windows.exit && exit.slide].filter((slide): slide is Slide => !!slide && "edge" in slide);
+    const across = edges.some((slide) => slide.from === "left" || slide.from === "right");
+    const down = edges.some((slide) => slide.from === "below" || slide.from === "above");
+    if (edges.length) {
+      const { box } = part;
+      tools.push(
+        tool(
+          `${name}Clip`,
+          "RectangleMask",
+          {
+            ...MASK,
+            Center: { point: [fx((box.left + box.right) / 2), fy((box.top + box.bottom) / 2)] },
+            // Along an edge it doesn't slide from, the mask reaches past the frame.
+            Width: across ? fs(box.right - box.left) : 4,
+            Height: down ? fs(box.bottom - box.top) : 4,
+          },
+          [x - 110, 33],
+        ),
+      );
+    }
+    const blend = animate(`${name}Blend`, 1, (motion) => (motion.fade ? 0 : null), windows, false);
+    tools.push(
+      tool(
+        `${name}Merge`,
+        "Merge",
+        { Background: wire(below), Foreground: wire(`${name}Move`), PerformDepthMerge: 0, Blend: blend, ...(edges.length ? { EffectMask: wire(`${name}Clip`, "Mask") } : {}) },
+        [x, 33],
+      ),
+    );
+    below = `${name}Merge`;
+  };
+
+  /** The .setting file, `length` frames long, with these inputs in the Inspector. */
+  const finish = (name: string, length: number, published: Published[], x: number) => {
+    const stretch = { from: Math.min(still.from, length), to: Math.max(Math.min(still.to, length), Math.min(still.from, length)) };
+    tools.push(tool("Stretcher", "KeyStretcher", { Keyframes: wire(below), SourceEnd: length, StretchStart: stretch.from, StretchEnd: stretch.to }, [x, 33]));
+    return { setting: macro(name, published, [...tools, ...splines]), still: stretch };
+  };
+
+  return { tools, animate, step, chain, finish, fs, point };
+}
+
+/** The Inspector's controls; those of a row share the ControlGroup of its first one, which is that control's InputN. */
+type Published = { op: string; input: string; name?: string; group?: number };
+
+function inspector(rows: { op: string; inputs: string[]; name: string }[]): Published[] {
+  const published: Published[] = [];
+  for (const { op, inputs, name } of rows) {
+    const group = published.length + 1;
+    inputs.forEach((input, i) => published.push({ op, input, ...(inputs.length > 1 ? { group } : {}), ...(i === 0 ? { name } : {}) }));
+  }
+  return published;
+}
+
+const COLOR = ["Red1", "Green1", "Blue1", "Alpha1"];
+
 /**
  * A title as a macro `frames` long; by default long enough to read it twice. Throws a message for the agent when the
  * text doesn't fit.
  */
-export function compileTitle(design: TextDesign, content: { text: string; subtitle?: string }, frame: Frame, frames?: number): Compiled {
+export function compileTitle(design: TitleDesign, content: { text: string; subtitle?: string }, frame: Frame, frames?: number): Compiled {
   const left = design.align === "left";
-
-  // Fusion measures from the bottom left, positions as shares of the width and the height, sizes as shares of the width.
-  const fx = (x: number) => round(x / frame.width);
-  const fy = (y: number) => round(1 - y / frame.height);
-  const fs = (size: number) => round(size / frame.width);
 
   // The layout, in pixels from the top left.
   const area = safeArea(frame);
@@ -232,169 +398,148 @@ export function compileTitle(design: TextDesign, content: { text: string; subtit
     },
   };
 
-  // Timing: the parts that show, in the order they come in; the way out goes the other way round. The others move
-  // with the text.
+  // The parts that show, in the order they come in; the way out goes the other way round. The others move with the text.
   const order = (left ? PARTS : (["Text", "Subtitle", "Accent"] as PartName[])).filter((name) => parts[name].present);
-  const moves = (motion: Motion) => motion.seconds > 0 && (motion.fade || motion.slide !== null || motion.scale !== 1 || motion.write_on);
-  const span = (motion: Motion) => (moves(motion) ? (order.length - 1) * motion.stagger + motion.seconds : 0);
   const words = `${content.text} ${content.subtitle ?? ""}`.split(/\s+/).filter(Boolean).length;
-  const length = frames ?? Math.round((span(design.enter) + 2 + words / 3 + span(design.exit)) * frame.fps);
-  const seconds = length / frame.fps;
-  // The animations take at most 60% of a short title between them.
-  const pace = Math.min(1, (0.6 * seconds) / Math.max(1e-9, span(design.enter) + span(design.exit)));
-  const exitAt = seconds - pace * span(design.exit);
-  const at = (second: number) => Math.min(length, Math.max(0, Math.round(second * frame.fps)));
-  const windows = (name: PartName): { enter: Window | null; exit: Window | null } => {
-    const index = order.includes(name) ? order.indexOf(name) : order.indexOf("Text");
-    const enter = { from: at(pace * index * design.enter.stagger), to: at(pace * (index * design.enter.stagger + design.enter.seconds)), easing: design.enter.easing };
-    const back = order.length - 1 - index;
-    const exitFrom = Math.max(enter.to, at(exitAt + pace * back * design.exit.stagger));
-    const exit = { from: exitFrom, to: Math.max(exitFrom, at(exitAt + pace * (back * design.exit.stagger + design.exit.seconds))), easing: design.exit.easing };
-    // A move too short for a whole frame is left out: the part just shows.
-    return { enter: moves(design.enter) && enter.to > enter.from ? enter : null, exit: moves(design.exit) && exit.to > exit.from ? exit : null };
-  };
+  const length = frames ?? Math.round((span(design.enter, order.length) + 2 + words / 3 + span(design.exit, order.length)) * frame.fps);
+  const windowsOf = timing(design.enter, design.exit, order.length, length, frame.fps);
+  const windows = (name: PartName) => windowsOf(order.includes(name) ? order.indexOf(name) : order.indexOf("Text"));
 
-  const still = { from: 0, to: length };
-  const tools: string[] = [tool("Canvas", "Background", { ...FORMAT, TopLeftAlpha: 0 }, [0, 0])];
-  const splines: string[] = [];
-  /** A value, or the spline that animates it from hidden to shown and back. */
-  const animate = (name: string, shown: number, hidden: (motion: Motion) => number | null, timing: ReturnType<typeof windows>, overshoots: boolean): Value => {
-    const side = (motion: Motion, window: Window | null) => {
-      const value = window ? hidden(motion) : null;
-      return window && value !== null ? { window, hidden: value } : null;
-    };
-    const keys = keyframes(shown, side(design.enter, timing.enter), side(design.exit, timing.exit), overshoots);
-    if (!keys) return shown;
-    splines.push(spline(name, keys));
-    return wire(name, "Value");
-  };
-
-  let below = "Canvas";
+  const macro = builder(frame, design.enter, design.exit);
   PARTS.forEach((name, i) => {
     const part = parts[name];
-    const timing = windows(name);
-    if (timing.enter) still.from = Math.max(still.from, timing.enter.to);
-    if (timing.exit) still.to = Math.min(still.to, timing.exit.from);
-    const place: [number, number] = [220 * (i + 1), 0];
-    const anchor = { X: fx(part.anchor.x), Y: fy(part.anchor.y) };
-    const point = (p: { X: number; Y: number }) => ({ point: [p.X, p.Y] as [number, number] });
-
-    // The part itself.
-    const full = name === "Accent" ? fs(left ? accent.height : accent.width) : 1;
-    const shown = animate(`${name}Shown`, full, (motion) => (motion.write_on ? 0 : null), timing, false);
+    const at = 220 * (i + 1);
+    const full = name === "Accent" ? macro.fs(left ? accent.height : accent.width) : 1;
+    const shown = macro.animate(`${name}Shown`, full, (motion) => (motion.write_on ? 0 : null), windows(name), false);
     if (name === "Accent") {
-      tools.push(
-        tool("Accent", "Background", { ...FORMAT, EffectMask: wire("AccentShape", "Mask"), ...colorInputs(design.accent ?? "#FFFFFF00", (channel) => `TopLeft${channel}`) }, [place[0], -99]),
+      macro.tools.push(
+        tool("Accent", "Background", { ...FORMAT, EffectMask: wire("AccentShape", "Mask"), ...colorInputs(design.accent ?? "#FFFFFF00", (channel) => `TopLeft${channel}`) }, [at, -99]),
         tool(
           "AccentShape",
           "RectangleMask",
-          { ...MASK, Center: point(anchor), Width: left ? fs(accent.width) : shown, Height: left ? shown : fs(accent.height) },
-          [place[0] - 110, -99],
+          { ...MASK, Center: macro.point(accent.x, accent.y), Width: left ? macro.fs(accent.width) : shown, Height: left ? shown : macro.fs(accent.height) },
+          [at - 110, -99],
         ),
       );
     } else {
       const key = name === "Text" ? "text" : "subtitle";
-      tools.push(
-        tool(
-          name,
-          "TextPlus",
-          {
-            ...FORMAT,
-            Center: point(anchor),
-            End: shown,
-            StyledText: lines[key].join("\n"),
-            Font: name === "Text" ? design.font : design.subtitle_font,
-            Style: design.bold ? "Bold" : "Regular",
-            Size: fs(font[key]),
-            HorizontalLeftCenterRight: left ? -1 : 0,
-            ...colorInputs(name === "Text" ? design.color : design.subtitle_color, (channel) => `${channel}1`),
-            Enabled2: design.box || design.outline === 0 ? 0 : 1,
-            Thickness2: design.outline,
-            ...colorInputs(design.outline_color, (channel) => `${channel}2`),
-            Enabled3: design.shadow ? 1 : 0,
-            Enabled4: design.box ? 1 : 0,
-            Level4: 1,
-            ExtendHorizontal4: design.outline,
-            ExtendVertical4: design.outline,
-            ...colorInputs(design.box ?? "#000000", (channel) => `${channel}4`),
-          },
-          [place[0], -99],
-          ["NameSet = true,"],
-        ),
-      );
+      const fill = name === "Text" ? design.color : design.subtitle_color;
+      const inputs = { ...textInputs(design, name === "Text" ? design.font : design.subtitle_font, font[key], fill, frame, left), StyledText: lines[key].join("\n"), Center: macro.point(part.anchor.x, part.anchor.y), End: shown };
+      macro.tools.push(tool(name, "TextPlus", inputs, [at, -99], ["NameSet = true,"]));
     }
-
-    // Its move: a slide moves the Transform's Center from 0.5, 0.5; a scale its Size around the anchor.
-    const slid = (motion: Motion) => (motion.slide ? offset(motion.slide, part.box, short) : null);
-    const x = animate(`${name}X`, 0.5, (motion) => (slid(motion)?.x ? round(0.5 + slid(motion)!.x / frame.width) : null), timing, true);
-    const y = animate(`${name}Y`, 0.5, (motion) => (slid(motion)?.y ? round(0.5 - slid(motion)!.y / frame.height) : null), timing, true);
-    const size = animate(`${name}Size`, 1, (motion) => (motion.scale === 1 ? null : motion.scale), timing, true);
-    const moved = typeof x !== "number" || typeof y !== "number";
-    if (moved) tools.push(tool(`${name}Path`, "XYPath", { X: x, Y: y }, undefined, PATH));
-    tools.push(tool(`${name}Move`, "Transform", { Input: wire(name), Center: moved ? wire(`${name}Path`, "Value") : point({ X: 0.5, Y: 0.5 }), Pivot: point(anchor), Size: size }, [place[0], -33]));
-
-    // Its fade, behind its own edges when it slides from behind one.
-    const edges = [timing.enter && design.enter.slide, timing.exit && design.exit.slide].filter((slide): slide is Slide => !!slide && "edge" in slide);
-    const across = edges.some((slide) => slide.from === "left" || slide.from === "right");
-    const down = edges.some((slide) => slide.from === "below" || slide.from === "above");
-    if (edges.length) {
-      const box = part.box;
-      tools.push(
-        tool(
-          `${name}Clip`,
-          "RectangleMask",
-          {
-            ...MASK,
-            Center: point({ X: fx((box.left + box.right) / 2), Y: fy((box.top + box.bottom) / 2) }),
-            // Along an edge it doesn't slide from, the mask reaches past the frame.
-            Width: across ? fs(box.right - box.left) : 4,
-            Height: down ? fs(box.bottom - box.top) : 4,
-          },
-          [place[0] - 110, 33],
-        ),
-      );
-    }
-    const blend = animate(`${name}Blend`, 1, (motion) => (motion.fade ? 0 : null), timing, false);
-    tools.push(
-      tool(
-        `${name}Merge`,
-        "Merge",
-        { Background: wire(below), Foreground: wire(`${name}Move`), PerformDepthMerge: 0, Blend: blend, ...(edges.length ? { EffectMask: wire(`${name}Clip`, "Mask") } : {}) },
-        [place[0], 33],
-      ),
-    );
-    below = `${name}Merge`;
+    macro.chain(name, name, part, windows(name), at);
   });
-  still.to = Math.max(still.to, still.from);
-  tools.push(tool("Stretcher", "KeyStretcher", { Keyframes: wire(below), SourceEnd: length, StretchStart: still.from, StretchEnd: still.to }, [220 * (PARTS.length + 1), 33]));
 
-  // The Inspector: each text with its font, size and color, and the accent's color. The controls of a row share the
-  // ControlGroup of its first one, which is that control's InputN.
-  const published: { op: string; input: string; name?: string; group?: number }[] = [];
-  const row = (op: string, inputs: string[], name: string) => {
-    const group = published.length + 1;
-    inputs.forEach((input, i) => published.push({ op, input, group, ...(i === 0 ? { name } : {}) }));
-  };
-  for (const [part, label] of [["Text", left ? "Name" : "Title"], ["Subtitle", left ? "Role" : "Subtitle"]] as const) {
-    published.push({ op: part, input: "StyledText", name: label });
-    row(part, ["Font", "Style"], `${label} Font`);
-    published.push({ op: part, input: "Size", name: `${label} Size` });
-    row(part, ["Red1", "Green1", "Blue1", "Alpha1"], `${label} Color`);
-  }
-  row("Accent", ["TopLeftRed", "TopLeftGreen", "TopLeftBlue", "TopLeftAlpha"], "Accent Color");
-
-  return { setting: macro(published, [...tools, ...splines]), macro: MACRO, frames: length, still, lines: [...lines.text, ...lines.subtitle] };
+  // The Inspector: each text with its font, size and color, and the accent's color.
+  const labels = left ? ["Name", "Role"] : ["Title", "Subtitle"];
+  const published = inspector([
+    ...(["Text", "Subtitle"] as const).flatMap((op, i) => [
+      { op, inputs: ["StyledText"], name: labels[i]! },
+      { op, inputs: ["Font", "Style"], name: `${labels[i]} Font` },
+      { op, inputs: ["Size"], name: `${labels[i]} Size` },
+      { op, inputs: COLOR, name: `${labels[i]} Color` },
+    ]),
+    { op: "Accent", inputs: ["TopLeftRed", "TopLeftGreen", "TopLeftBlue", "TopLeftAlpha"], name: "Accent Color" },
+  ]);
+  const { setting, still } = macro.finish(TITLE_MACRO, length, published, 220 * (PARTS.length + 1));
+  return { setting, macro: TITLE_MACRO, frames: length, still, lines: [...lines.text, ...lines.subtitle] };
 }
 
-/** A saved design's .setting for Resolve's Effects library: sample words, at the length a title of them gets. */
-export function librarySetting(design: TextDesign): string {
+const TITLE_MACRO = "LinkerTitle";
+const CAPTION_MACRO = "LinkerCaption";
+
+/** Where captions go: their font size and line height in pixels, and how many characters fit on a line. */
+function captionLayout(design: CaptionDesign, frame: Frame) {
+  const area = safeArea(frame);
+  const font = Math.round(design.size * Math.min(frame.width, frame.height));
+  const outline = design.box ? 0 : design.outline * font;
+  const charWidth = font * (design.uppercase ? CHAR_WIDTH.upper : CHAR_WIDTH.lower);
+  // With a box, a line is its text and the box's margin above and below.
+  const step = design.box ? font + 2 * design.outline * font : font;
+  return { area, font, outline, charWidth, step, chars: Math.max(1, Math.floor((area.right - area.left - 2 * outline) / charWidth)) };
+}
+
+/** How many words and lines a caption in this design holds, and how many characters fit on a line. */
+export function captionLimits(design: CaptionDesign, frame: Frame): CaptionLimits {
+  return { words: design.words, lines: design.lines, chars: captionLayout(design, frame).chars };
+}
+
+/**
+ * A caption as a macro, from its first frame on the timeline to its last: its words timed as they are said, the word
+ * being said in the highlight color, and each word appearing as it is said when the design reveals them. `start` is
+ * its first frame, counted from the timeline's first.
+ */
+export function compileCaption(design: CaptionDesign, caption: Caption, frame: Frame): Compiled & { start: number } {
+  const start = Math.round(caption.start * frame.fps);
+  const length = Math.max(1, Math.round(caption.end * frame.fps) - start);
+  const { area, font, outline, charWidth, step } = captionLayout(design, frame);
+  const rows = caption.lines.map((line) => line.map((word) => (design.uppercase ? word.text.toUpperCase() : word.text)));
+  const text = rows.map((row) => row.join(" ")).join("\n");
+
+  // Its lines keep to the safe area whatever their number; the middle of the block is the Text+'s Center.
+  const half = (rows.length * step) / 2 + outline;
+  const middle = area.top + half + design.position * Math.max(0, area.bottom - area.top - 2 * half);
+  const x = (area.left + area.right) / 2;
+  const width = Math.max(...rows.map((row) => row.join(" ").length)) * charWidth;
+  const margin = outline + 0.1 * font;
+  const part: Part = { box: { left: x - width / 2 - margin, right: x + width / 2 + margin, top: middle - half - 0.3 * font, bottom: middle + half + 0.3 * font }, anchor: { x, y: middle }, present: true };
+
+  // Each word's characters, as shares of the text: Write On counts them, spaces and line breaks included.
+  let at = 0;
+  const said = rows.flatMap((row, r) =>
+    row.map((word, w) => {
+      const from = at;
+      at += word.length + (w < row.length - 1 || r < rows.length - 1 ? 1 : 0);
+      return { from: from / text.length, to: (from + word.length) / text.length, frame: Math.min(length - 1, Math.max(0, Math.round(caption.lines[r]![w]!.start * frame.fps) - start)) };
+    }),
+  );
+
+  const macro = builder(frame, design.enter, design.exit);
+  macro.tools.push(tool("CaptionText", "PublishText", { Value: text }));
+  const reveal = design.reveal ? macro.step("BaseEnd", said.map((word) => ({ frame: word.frame, value: word.to }))) : 1;
+  const base = { ...textInputs(design, design.font, font, design.color, frame, false), StyledText: wire("CaptionText", "Value"), Center: macro.point(x, middle), End: reveal };
+  macro.tools.push(tool("Base", "TextPlus", base, [220, -165], ["NameSet = true,"]));
+  if (design.highlight) {
+    // The same text in the same place, without outline, shadow or box, showing only the word being said.
+    const over = {
+      ...textInputs({ ...design, outline: 0, shadow: false, box: null }, design.font, font, design.highlight, frame, false),
+      Size: { value: macro.fs(font), expression: "Base.Size" },
+      StyledText: wire("CaptionText", "Value"),
+      Center: macro.point(x, middle),
+      Start: macro.step("HighlightStart", said.map((word) => ({ frame: word.frame, value: word.from }))),
+      End: macro.step("HighlightEnd", said.map((word) => ({ frame: word.frame, value: word.to }))),
+    };
+    macro.tools.push(
+      tool("Highlight", "TextPlus", over, [330, -165], ["NameSet = true,"]),
+      tool("Words", "Merge", { Background: wire("Base"), Foreground: wire("Highlight"), PerformDepthMerge: 0 }, [220, -99]),
+    );
+  }
+  macro.chain("Caption", design.highlight ? "Words" : "Base", part, timing(design.enter, design.exit, 1, length, frame.fps)(0), 220);
+
+  const published = inspector([
+    { op: "CaptionText", inputs: ["Value"], name: "Text" },
+    { op: "Base", inputs: ["Size"], name: "Size" },
+    { op: "Base", inputs: COLOR, name: "Color" },
+    ...(design.highlight ? [{ op: "Highlight", inputs: COLOR, name: "Highlight Color" }] : []),
+  ]);
+  const { setting, still } = macro.finish(CAPTION_MACRO, length, published, 330);
+  return { setting, macro: CAPTION_MACRO, frames: length, still, lines: text.split("\n"), start };
+}
+
+/** A saved design's .setting for Resolve's Effects library: sample words, at the length a title or caption of them gets. */
+export function librarySetting(design: TitleDesign | CaptionDesign): string {
+  const frame = { width: 1920, height: 1080, fps: 30 };
+  if (design.kind === "caption") {
+    const words = ["Your", "caption", "here"].map((text, i) => ({ text, start: 0.5 * i, end: 0.5 * i + 0.4 }));
+    return compileCaption(design, { start: 0, end: 2, lines: [words] }, frame).setting;
+  }
   const left = design.align === "left";
-  return compileTitle(design, { text: left ? "Name" : "Title", ...(left ? { subtitle: "Role" } : {}) }, { width: 1920, height: 1080, fps: 30 }).setting;
+  return compileTitle(design, { text: left ? "Name" : "Title", ...(left ? { subtitle: "Role" } : {}) }, frame).setting;
 }
 
 // The .setting file: Fusion's settings format, a Lua table.
 
-type Value = number | string | { point: [number, number] } | { from: string; output: string } | { fuid: string };
+type Value = number | string | { point: [number, number] } | { from: string; output: string } | { fuid: string } | { value: number; expression: string };
 
 /** A Lua string: Fusion reads .setting files as Lua 5.1, which has no \u escapes. */
 const luaString = (text: string) =>
@@ -405,6 +550,7 @@ const lua = (value: Value): string => {
   if (typeof value === "string") return luaString(value);
   if ("point" in value) return `{ ${value.point[0]}, ${value.point[1]} }`;
   if ("fuid" in value) return `FuID { ${luaString(value.fuid)} }`;
+  if ("expression" in value) return `${value.value}, Expression = ${luaString(value.expression)}`;
   return `{ SourceOp = ${luaString(value.from)}, Source = ${luaString(value.output)}, }`;
 };
 
@@ -444,7 +590,7 @@ const FORMAT = { GlobalOut: 20000, Width: 1920, Height: 1080, UseFrameFormatSett
 const MASK = { Filter: { fuid: "Fast Gaussian" }, MaskWidth: 1920, MaskHeight: 1080, UseFrameFormatSettings: 1, ClippingMode: { fuid: "None" } };
 const PATH = ["ShowKeyPoints = false,", 'DrawMode = "ModifyOnly",'];
 
-function macro(published: { op: string; input: string; name?: string; group?: number }[], tools: string[]): string {
+function macro(name: string, published: Published[], tools: string[]): string {
   const inputs = published.map(({ op, input, name, group }, i) =>
     [
       `\t\t\t\tInput${i + 1} = InstanceInput {`,
@@ -458,7 +604,7 @@ function macro(published: { op: string; input: string; name?: string; group?: nu
   return [
     "{",
     "\tTools = ordered() {",
-    `\t\t${MACRO} = GroupOperator {`,
+    `\t\t${name} = GroupOperator {`,
     "\t\t\tCtrlWZoom = false,",
     "\t\t\tInputs = ordered() {",
     ...inputs,
@@ -472,7 +618,7 @@ function macro(published: { op: string; input: string; name?: string; group?: nu
     "\t\t\t},",
     "\t\t},",
     "\t},",
-    `\tActiveTool = ${luaString(MACRO)},`,
+    `\tActiveTool = ${luaString(name)},`,
     "}",
     "",
   ].join("\n");
