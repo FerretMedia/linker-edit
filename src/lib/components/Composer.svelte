@@ -1,14 +1,16 @@
 <script lang="ts">
   import { ArrowUp, ShieldCheck, ShieldOff, Square } from "@lucide/svelte";
-  import type { ApprovalMode, ContextUsage, Provider } from "#shared/protocol.ts";
+  import type { AgentChoice, AppMeta, ApprovalMode, ContextUsage } from "#shared/protocol.ts";
   import { formatTokens } from "#lib/context.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import ContextMeter from "./ContextMeter.svelte";
-  import ProviderPicker from "./ProviderPicker.svelte";
+  import ModelPicker from "./ModelPicker.svelte";
 
   let {
     draft = $bindable(),
-    provider,
+    agent,
+    models,
+    favoriteModels,
     approvalMode,
     busy,
     canSend,
@@ -16,13 +18,16 @@
     compactChip,
     onSend,
     onStop,
-    onSelectProvider,
+    onPickAgent,
+    onToggleFavorite,
     onSetApprovalMode,
     onCompact,
     onToggleCompactChip,
   }: {
     draft: string;
-    provider: Provider;
+    agent: AgentChoice;
+    models: AppMeta["models"];
+    favoriteModels: string[];
     approvalMode: ApprovalMode;
     busy: boolean;
     canSend: boolean;
@@ -31,7 +36,8 @@
     compactChip: "compact" | "full" | null;
     onSend: () => void;
     onStop: () => void;
-    onSelectProvider: (provider: Provider) => void;
+    onPickAgent: (agent: AgentChoice) => void;
+    onToggleFavorite: (key: string) => void;
     onSetApprovalMode: (mode: ApprovalMode) => void;
     onCompact: () => void;
     onToggleCompactChip: () => void;
@@ -41,6 +47,7 @@
   export const focus = () => textarea.focus();
 
   const asking = $derived(approvalMode === "ask");
+  const provider = $derived(agent.provider);
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -60,7 +67,7 @@
     class="field-sizing-content block max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
   ></textarea>
   <div class="flex items-center gap-1 px-2 pb-2">
-    <ProviderPicker {provider} onSelect={onSelectProvider} />
+    <ModelPicker {agent} {models} favorites={favoriteModels} onPick={onPickAgent} {onToggleFavorite} />
     <span class="mx-0.5 h-4 w-px bg-border"></span>
     <button
       type="button"

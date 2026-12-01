@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CircleAlert, FolderPlus, History, MonitorPlay, MonitorUp, WifiOff, X } from "@lucide/svelte";
-  import type { ChatItem, HistoryEntry, Provider } from "#shared/protocol.ts";
+  import type { ChatItem, HistoryEntry } from "#shared/protocol.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import ApprovalCard from "#lib/components/ApprovalCard.svelte";
   import Composer from "#lib/components/Composer.svelte";
@@ -197,10 +197,6 @@
     server.send({ type: "send", text: draft.trim(), compactFirst: compactChip === "compact" });
     setDraft("");
     stickToBottom = true;
-  }
-
-  function selectProvider(provider: Provider) {
-    server.send({ type: "set_agent", agent: { provider, model: null, effort: null } });
   }
 
   function useSuggestion(text: string) {
@@ -409,7 +405,9 @@
           <Composer
             bind:this={composer}
             bind:draft={() => draft, (value) => setDraft(value)}
-            provider={app.agent.provider}
+            agent={app.agent}
+            models={app.models}
+            favoriteModels={app.favoriteModels}
             approvalMode={app.approvalMode}
             busy={app.busy}
             {canSend}
@@ -419,7 +417,8 @@
             onCompact={() => server.send({ type: "compact" })}
             onToggleCompactChip={() => (fullFor = compactChip === "compact" ? (app.context?.cacheExpiresAt ?? null) : null)}
             onStop={() => server.send({ type: "stop" })}
-            onSelectProvider={selectProvider}
+            onPickAgent={(agent) => server.send({ type: "set_agent", agent })}
+            onToggleFavorite={(key) => server.send({ type: "toggle_favorite_model", key })}
             onSetApprovalMode={(mode) => server.send({ type: "set_approval_mode", mode })}
           />
         </div>
