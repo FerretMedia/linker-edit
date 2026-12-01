@@ -7,12 +7,13 @@ import { parseClaudeModels } from "./claudeModels.ts";
 const recorded = JSON.parse(fs.readFileSync(new URL("./fixtures/claude-models.json", import.meta.url), "utf8")) as ModelInfo[];
 
 describe("Claude's models", () => {
-  it("lists every model Claude offers, its default first, with its effort levels", () => {
+  it("lists the model Claude runs by default first, in place of its default row", () => {
     const models = parseClaudeModels(recorded);
-    expect(models).toHaveLength(recorded.length);
+    expect(models).toHaveLength(recorded.length - 1);
+    expect(models.map((model) => model.id)).not.toContain("default");
     expect(models[0]).toEqual({
-      id: "default",
-      name: "Default (recommended)",
+      id: "opus",
+      name: "Opus 5.5",
       efforts: ["low", "medium", "high", "xhigh", "max"],
       defaultEffort: "high",
     });
