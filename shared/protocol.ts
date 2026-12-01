@@ -2,6 +2,16 @@
 
 export type Provider = "claude" | "codex";
 
+/** A model as its provider lists it. A provider's default model comes first in its list. */
+export interface ModelOption {
+  id: string;
+  name: string;
+  /** Its reasoning effort levels, lowest first; empty when it has none. */
+  efforts: string[];
+  /** The level it runs at when none is picked; null when it has none. */
+  defaultEffort: string | null;
+}
+
 /**
  * Like T3 Code's runtime modes. "auto" (the default) is full access: everything allowed runs without asking.
  * "ask" is supervised: Resolve changes, scripts and file edits wait for the user. What the policy refuses,
