@@ -583,9 +583,39 @@ class Project:
 
 
 PROJECT = Project(STATE["project"])
+# The Project Manager's folders: STATE "library" is {"projects": [...], "folders": {name: library}}, by default
+# the open project alone in the root. A script starts in the root, as Resolve does after starting.
+PM_FOLDER = []
 
 
 class ProjectManager:
+    def folder(self):
+        node = STATE.get("library") or {"projects": [PROJECT.GetName()]}
+        for name in PM_FOLDER:
+            node = node["folders"][name]
+        return node
+
+    def GotoRootFolder(self):
+        PM_FOLDER.clear()
+        return True
+
+    def GotoParentFolder(self):
+        if PM_FOLDER:
+            PM_FOLDER.pop()
+        return True
+
+    def OpenFolder(self, name):
+        if name not in self.folder().get("folders", {}):
+            return False
+        PM_FOLDER.append(name)
+        return True
+
+    def GetProjectListInCurrentFolder(self):
+        return list(self.folder().get("projects", []))
+
+    def GetFolderListInCurrentFolder(self):
+        return list(self.folder().get("folders", {}))
+
     def GetCurrentProject(self):
         return PROJECT
 
@@ -598,7 +628,8 @@ class ProjectManager:
 
     def ExportProject(self, name, path, with_stills_and_luts=True):
         log("ExportProject", name, os.path.basename(path), with_stills_and_luts)
-        if STATE.get("export_fails"):
+        # Resolve only finds the project in the folder its Project Manager shows.
+        if STATE.get("export_fails") or name not in self.GetProjectListInCurrentFolder():
             return False
         open(path, "w").write("drp")
         return True
