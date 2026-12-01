@@ -202,8 +202,7 @@ const app = createApp({
   preview: createPreviewRenderer({ dir: config.previewDir, connection: resolve, ffmpeg: findFfmpeg }),
   timelineStills: (projectDir, dir, count) => mainTimelineStills(resolve, projectDir, dir, count),
   resolveProjects: createResolveProjects(resolve),
-  resolveTools: (tool, input, dir, signal) =>
-    runResolveTool(resolve, tool, input, { dir, signal, transcribe: (files, language) => transcriber.transcribe(files, language) }),
+  resolveTools: (tool, input, dir, signal) => runResolveTool(resolve, tool, input, { dir, signal }),
   // A replayed turn never touches Resolve, so there is nothing to back up.
   backupProject: replay ? undefined : (dir) => backupProject(resolve, dir),
   applyTimeline: (dir, timelineId) => applyTimeline(resolve, dir, timelineId),

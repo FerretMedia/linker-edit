@@ -418,9 +418,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     });
   });
 
-  describe.skipIf(!ffmpeg)("captions", () => {
-    // Two cuts from one talk: seconds 1 to 3 and 8 to 10 of the file, with an empty "Captions" track left on top. Resolve
-    // makes the subtitles in auto_captions from the audio.
+  describe("captions", () => {
+    // Resolve makes the subtitles in auto_captions from the audio.
     const state = {
       project: {
         name: "Doc",
@@ -431,12 +430,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
           {
             id: "t2",
             name: "AI - Talk",
-            video: [[{ id: "v1", start: 90000, end: 90100, media: "m1" }], []],
-            audio: [[
-              { id: "a1", start: 90000, end: 90050, source_start: 25, source_end: 75, media: "m1" },
-              { id: "a2", start: 90050, end: 90100, source_start: 200, source_end: 250, media: "m1" },
-            ]],
-            track_names: { "video 2": "Captions" },
+            video: [[{ id: "v1", start: 90000, end: 90100, media: "m1" }]],
+            audio: [[{ id: "a1", start: 90000, end: 90100, source_start: 25, source_end: 125, media: "m1" }]],
           } as Record<string, unknown>,
         ],
       },
@@ -446,91 +441,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         { id: "s2", start: 90054, end: 90090, name: "And welcome." },
       ] as unknown,
     };
-    const words = [
-      { text: " Hello", start: 1.2, end: 1.6 },
-      { text: " farret.", start: 1.7, end: 2.2 },
-      { text: " Not", start: 5, end: 5.3 },
-      { text: " And", start: 8.2, end: 8.5 },
-      { text: " welcome.", start: 8.6, end: 9.3 },
-    ];
-    const transcribed: string[][] = [];
-    const transcribe: ToolContext["transcribe"] = async (files) => {
-      transcribed.push(files);
-      return files.map((file) => ({
-        file,
-        textFile: "",
-        jsonFile: "",
-        transcript: { file, size: 0, modified: 0, engine: "test", language: "en", duration: 12, segments: [{ start: 0, end: 12, text: "", words }] },
-      }));
-    };
 
-    it("makes Resolve's subtitles, corrects them there, and burns them in time with the words over the subtitle track, turned off", async () => {
-      const { tool, project, calls } = setup(state);
-      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "highlight", corrections: { farret: "Ferret" } }, { transcribe });
-      expect(transcribed).toEqual([["D:/talk.mov"]]);
-      expect(result.json).toMatchObject({
-        timeline: "AI - Talk",
-        bin: "Linker - Captions",
-        track: 2,
-        start: 90005,
-        style: "highlight",
-        subtitle_track: 1,
-        subtitles_off: true,
-        fonts: ["Montserrat Black → Montserrat-Black"],
-        // The first caption ends with its subtitle.
-        captions: ["90005-90032: Hello Ferret.", "90055-90090: And welcome."],
-      });
-      expect(result.json.subtitles).toMatch(/^made from the audio by Resolve\./);
-      const file = result.json.file as string;
-      expect(path.dirname(file)).toBe(path.join(project, "captions"));
-      expect(path.basename(file)).toMatch(/^Talk captions-[0-9a-f]{12}\.mov$/);
-      expect(fs.readFileSync(file.replace(/\.mov$/, ".ass"), "utf8")).toContain("FERRET.");
-      // Resolve makes the subtitles in the language heard, at the style's line length. The empty "Captions" track on
-      // top is used again rather than adding another.
-      expect(calls()).toEqual([
-        ["SetCurrentTimeline", "AI - Talk"],
-        ["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_ENGLISH", SUBTITLE_CHARS_PER_LINE: 38, SUBTITLE_LINE_BREAK: "AUTO_CAPTION_LINE_SINGLE" }],
-        ["SetName", "s1", "Hello Ferret."],
-        ["AddSubFolder", "Master", "Linker - Captions"],
-        ["SetCurrentFolder", "Linker - Captions"],
-        ["AddItemListToMediaPool", "Linker - Captions", [file]],
-        ["SetCurrentFolder", "Master"],
-        ["SetCurrentTimeline", "AI - Talk"],
-        ["AppendToTimeline", "AI - Talk", [{ mediaPoolItem: "imported-0", recordFrame: 90005, trackIndex: 2, mediaType: 1 }]],
-        ["SetTrackEnable", "subtitle", 1, false],
-      ]);
-    });
-
-    it("adds a track when the top one is in use, reads the subtitles it made when run again, and renders the same captions only once", async () => {
-      const busy = structuredClone(state);
-      delete busy.project.timelines[1]!.track_names;
-      const { tool, calls } = setup(busy);
-      const first = await tool<{ file: string; track: number; subtitles: string }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
-      const again = await tool<{ file: string; fonts?: string[]; subtitles: string }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
-      expect(first.json.subtitles).toMatch(/^made/);
-      expect(again.json.subtitles).toMatch(/^kept/);
-      expect(again.json.file).toBe(first.json.file);
-      expect(again.json.fonts).toBeUndefined();
-      expect(calls().filter((call) => call[0] === "CreateSubtitlesFromAudio")).toHaveLength(1);
-      expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([
-        ["AddTrack", "AI - Talk", "video"],
-        ["AddTrack", "AI - Talk", "video"],
-      ]);
-      expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Captions"]);
-    });
-
-    it("burns in the user's edits to the subtitles, timed by the words they kept", async () => {
-      const edited = structuredClone(state);
-      edited.project.timelines[1]!.subtitle = [[{ id: "s1", start: 90004, end: 90032, name: "Hello, Ferret!" }, { id: "s2", start: 90054, end: 90090, name: "And welcome." }]];
-      const { tool, calls } = setup(edited);
-      const result = await tool<{ captions: string[]; subtitles: string; file: string }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
-      expect(result.json.captions).toEqual(["90005-90032: Hello, Ferret!", "90055-90090: And welcome."]);
-      expect(result.json.subtitles).toMatch(/^kept, with any edits the user made\./);
-      expect(fs.readFileSync(result.json.file.replace(/\.mov$/, ".ass"), "utf8")).toContain("Hello, Ferret!");
-      expect(calls().map((call) => call[0])).not.toContain("CreateSubtitlesFromAudio");
-    });
-
-    it("with no style, stops at Resolve's own subtitles, corrected and turned on, and says how to animate them", async () => {
+    it("makes Resolve's own subtitles, corrected and turned on, and says how to animate them", async () => {
       const { tool, project, calls } = setup(state);
       const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", language: "nl", corrections: { farret: "Ferret" } });
       expect(result.json).toMatchObject({
@@ -542,49 +454,36 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json.tell_user).toMatch(/drag one of Resolve's animated subtitle styles, such as Word Highlight/);
       expect(calls()).toContainEqual(["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_DUTCH" }]);
       expect(calls()).toContainEqual(["SetName", "s1", "Hello Ferret."]);
-      expect(calls()).toContainEqual(["SetTrackEnable", "subtitle", 1, true]);
+      expect(calls().at(-1)).toEqual(["SetTrackEnable", "subtitle", 1, true]);
       expect(calls().map((call) => call[0])).not.toContain("AppendToTimeline");
-      expect(fs.existsSync(path.join(project, "captions"))).toBe(false);
+      expect(fs.readdirSync(project)).toEqual([]);
     });
 
-    it("says when Resolve keeps a subtitle's old spelling, and still burns in the correction", async () => {
+    it("keeps the subtitles the user edited, and lists only those in the frames asked for", async () => {
+      const edited = structuredClone(state);
+      edited.project.timelines[1]!.subtitle = [[{ id: "s1", start: 90004, end: 90032, name: "Hello, Ferret!" }, { id: "s2", start: 90054, end: 90090, name: "And welcome." }]];
+      const { tool, calls } = setup(edited);
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", from_frame: 90050 });
+      expect(result.json).toMatchObject({ subtitles: "kept: they were on the timeline already, with any edits the user made", captions: ["90054-90090: And welcome."] });
+      expect(calls().map((call) => call[0])).not.toContain("CreateSubtitlesFromAudio");
+    });
+
+    it("says when Resolve keeps a subtitle's old spelling", async () => {
       const { tool } = setup({ ...structuredClone(state), refuse_rename: ["s1"] });
-      const plain = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", corrections: { farret: "Ferret" } });
-      expect(plain.json).toMatchObject({
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", corrections: { farret: "Ferret" } });
+      expect(result.json).toMatchObject({
         not_corrected: "1 of the subtitles kept their old spelling: Resolve didn't take the corrections.",
         captions: ["90004-90032: Hello farret.", "90054-90090: And welcome."],
       });
-      const styled = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "clean", corrections: { farret: "Ferret" } }, { transcribe });
-      expect(styled.json.captions).toEqual(["90005-90032: Hello Ferret.", "90055-90090: And welcome."]);
-      expect(styled.json.not_corrected).toMatch(/^1 of the subtitles kept their old spelling/);
     });
 
-    it("without Resolve's subtitles, refuses plain captions but still burns styled ones from the transcript", async () => {
+    it("refuses when Resolve makes no subtitles, on timelines that aren't AI timelines, and corrections of more than a word", async () => {
       const noSubtitles = structuredClone(state);
       delete noSubtitles.auto_captions;
-      const { tool, calls } = setup(noSubtitles);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/^Resolve didn't make subtitles from the audio\. Making subtitles from speech needs/);
-      const styled = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "clean", corrections: { farret: "Ferret" } }, { transcribe });
-      expect(styled.json.captions).toEqual(["90005-90038: Hello Ferret.", "90055-90090: And welcome."]);
-      expect(styled.json.subtitles).toMatch(/^none: Resolve didn't make subtitles from the audio\. These captions come from Linker-Edit's transcript/);
-      expect(styled.json.subtitles_off).toBeUndefined();
-      expect(calls().map((call) => call[0])).not.toContain("SetTrackEnable");
-    });
-
-    it("refuses timelines that aren't AI timelines before transcribing, and says when there is no speech", async () => {
-      const { tool, project } = setup(state);
-      transcribed.length = 0;
-      expect(await refusal(tool("add_captions", { timeline: "Edit", style: "clean" }, { transcribe }))).toMatch(/^"Edit" isn't an AI timeline/);
-      expect(transcribed).toEqual([]);
+      expect(await refusal(setup(noSubtitles).tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/^Resolve didn't make subtitles from the audio\. Making subtitles from speech needs/);
+      const { tool } = setup(state);
       expect(await refusal(tool("add_captions", { timeline: "Edit" }))).toMatch(/^refused: "Edit" isn't an AI timeline/);
-      expect(fs.existsSync(path.join(project, "captions"))).toBe(false);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", style: "clean", from_frame: 90030, to_frame: 90040 }, { transcribe }))).toMatch(
-        /^There is no speech on audio track 1 of "AI - Talk" there\./,
-      );
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", style: "clean", track: 2 }, { transcribe }))).toMatch(/^Audio track 2 of "AI - Talk" has no clips/);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", overrides: { color: "red" } }, { transcribe }))).toMatch(/^color is a color/);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", corrections: { "two words": "x" } }, { transcribe }))).toMatch(/one word each/);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", style: "clean" }))).toMatch(/Transcription is off/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", corrections: { "two words": "x" } }))).toMatch(/one word each/);
     });
   });
 
@@ -655,26 +554,6 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json.clips.map((clip) => clip.placed)).toEqual(["middle", "middle"]);
       expect(result.json.note).toContain("no Smart Reframe");
       expect(calls().filter((call) => call[0] === "SmartReframe")).toEqual([["SmartReframe", "v1"]]);
-    });
-
-    // add_captions renders its overlays into the project's captions folder, at the timeline's size.
-    it("leaves caption overlays out, and says to make again those made for another frame", async () => {
-      const project = path.join(os.tmpdir(), "Talk");
-      const overlay = (id: string, resolution: string) => ({ id, name: `${id}.mov`, path: path.join(project, "captions", `${id}.mov`), props: { Resolution: resolution } });
-      const captions = (id: string, track: number) => [{ id, name: `${id}.mov`, start: 90000 + 10 * track, end: 90050, media: id }];
-      const { tool, calls } = setup({
-        ...short(),
-        project: {
-          ...STATE.project,
-          timelines: [{ ...short().project.timelines[0]!, video: [[shot("v1", 90000)], captions("tall", 1), captions("wide", 2)] }],
-        },
-        media: { name: "Master", clips: [...short().media.clips, overlay("tall", "1080x1920"), overlay("wide", "1920x1080")] },
-      });
-      const result = await tool<Result & { captions?: string[] }>("reframe", { timeline: "AI - Short" }, { dir: project });
-      expect(result.json.clips.map((clip) => clip.id)).toEqual(["v1"]);
-      expect(changes(calls()).filter((call) => call[1] !== "v1")).toEqual([]);
-      expect(result.json.captions).toEqual(["wide.mov (video track 3 at frame 90020), id wide"]);
-      expect(result.json.note).toContain("Captions made for another frame size: take them off with remove_clips and call add_captions again on this timeline.");
     });
 
     it("refuses points outside the picture and shapes it doesn't make", async () => {

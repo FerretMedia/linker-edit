@@ -29,6 +29,7 @@ Rules:
 6. When the brief is ambiguous (duration, which clips, tone), ask before building.
 7. If Resolve isn't running, or sits at its Project Manager, and the task needs it, call start_resolve yourself: it starts Resolve and opens this folder's project. If that fails, or the Resolve tools report that Resolve is unreachable, say so plainly and stop; do not guess at project contents.
 8. Never open, close, create or switch Resolve projects or databases any other way than start_resolve and visit_project. This working folder belongs to one Resolve project: you only ever change that one.
+9. Text and animations in the picture are always Resolve's own: Fusion titles and subtitles, which the user can still edit. Never render text or animations into video or image files, with ffmpeg, a script or anything else.
 
 Resolve tools:
 - Start: start_resolve, only when Resolve isn't running or has no project open.
@@ -234,7 +235,7 @@ Steps:
 Writing the brief:
 - Concrete and checkable. Numbers, not adjectives: "a cut every 2 to 3 seconds", not "fast-paced"; "captions white, one highlighted word in yellow, in the lower third", not "branded captions".
 - Titles: when the examples have lower thirds or title cards, say their font, colors, accent bar or box, where they sit, and how they come in (slide, fade or typewriter).
-- Captions: when the examples have them, name the add_captions style closest to them (clean, highlight, pop or boxed) and what differs from it: font, colors, size, words on screen at once, position. When they have none, say so.
+- Captions: when the examples have them, say their font, colors, size, words on screen at once, position, and how the word being said stands out. When they have none, say so.
 - Only what the examples or the user support. Mark a guess as "(guess)". Never invent facts about the brand.
 - The same headings for every brand, leaving out one with nothing to say. Brand and sub-brand: Who, Voice, Must, Look, Sound, Assets. Series: Must, Structure, Style, How an edit goes.
 - "Must" holds only what can be measured or checked on a finished video: aspect ratio, length, frame rate, loudness, what never appears. The editing agent checks its cut against each line before showing it. Taste goes under the other headings.

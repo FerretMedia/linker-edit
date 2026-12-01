@@ -19,7 +19,6 @@
     "server/gimp/bridge.py",
     "figma-plugin/code.ts",
     "figma-plugin/ui.html",
-    "server/overlay/fonts",
     "skills",
     "NOTICE",
     "linker-edit.config.example.json"

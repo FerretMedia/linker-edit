@@ -151,8 +151,8 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     const result = await connection.runScript<{ clips: unknown[] }>("reframe_prepare", { width: 1080, height: 1920, shape: "vertical" });
     expect(result).toMatchObject({ name: "AI - Edit vertical", width: "1080", height: "1920", in_place: false, sizing: "scaleToCrop", copied_from: { id: "t1", name: "Edit" } });
     expect(result.clips).toEqual([
-      { id: "i1-copy", source_id: "i1", name: "m1.mov", track: 1, start: 90000, end: 90050, resolution: "1920x1080", file: "D:/Footage/m1.mov" },
-      { id: "i2-copy", source_id: "i2", name: "m2.mov", track: 1, start: 90050, end: 90100, resolution: null, file: "D:/Footage/Interviews/m2.mov" },
+      { id: "i1-copy", source_id: "i1", name: "m1.mov", track: 1, start: 90000, end: 90050, resolution: "1920x1080" },
+      { id: "i2-copy", source_id: "i2", name: "m2.mov", track: 1, start: 90050, end: 90100, resolution: null },
     ]);
     expect(calls()).toEqual([
       ["DuplicateTimeline", "Edit", "AI - Edit vertical"],
