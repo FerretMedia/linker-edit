@@ -46,6 +46,13 @@ describe.skipIf(!hasPython)("backups", () => {
     expect(calls()).toEqual([["SaveProject"], ["ExportProject", "Doc: final", "Doc- final 2026-11-12 09-30-15.drp", false]]);
   });
 
+  it("finds the project in its Project Manager folder, wherever the Project Manager is", async () => {
+    const library = { projects: ["Other"], folders: { Clients: { folders: { ASE: { projects: ["Doc: final"] } } } } };
+    const { connection, workspace } = setup({ library });
+    const file = await backupProject(connection, workspace, NOW);
+    expect(fs.existsSync(path.join(workspace, file))).toBe(true);
+  });
+
   it("fails when Resolve can't export", async () => {
     const { connection, workspace } = setup({ export_fails: true });
     await expect(backupProject(connection, workspace, NOW)).rejects.toThrow(/couldn't export "Doc: final"/);
