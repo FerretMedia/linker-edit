@@ -186,7 +186,7 @@ const APPROVED = "Approved:";
 const LEARN = "Learn from this edit:";
 /** The Resolve tools that work on files alone, which a setup thread may use without a visit. */
 const usesNoResolve = (tool: string, input: Record<string, unknown>) =>
-  tool === "find_silences" || (tool === "view_frames" && typeof input.file === "string");
+  tool === "find_silences" || tool === "save_design" || (tool === "view_frames" && typeof input.file === "string");
 const SETUP_REFUSAL =
   "This is a setup thread: it has no Resolve project of its own, so it only reads in Resolve, in a project you visit. Find one with list_projects and open it with visit_project, or study the videos as files.";
 const VISIT_REFUSAL = "You're visiting this project, so you can only read it. Call end_visit to go back first.";

@@ -10,7 +10,6 @@ import { ResolveError } from "./connection.ts";
 import { parseSilences } from "./media.ts";
 import { runResolveTool, type ToolContext } from "./run.ts";
 import { mainTimelineStills } from "./stills.ts";
-import { titleTemplate } from "./titles.ts";
 import { hasPython, pythonConnection } from "./testing.ts";
 import { recordOrigin } from "./versions.ts";
 
@@ -331,10 +330,11 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
 
   describe("animated titles", () => {
     const lowerThird = { timeline: "AI - Cut", text: "Maya Jensen", subtitle: "Founder, Northwind Studio", frame: 90010, duration: 175 };
-    const filled = (calls: unknown[][], kind: string) => calls.filter((call) => call[0] === kind).map((call) => call.slice(2));
+    /** The .setting files pasted into titles' comps. */
+    const pasted = (calls: unknown[][]) => calls.filter((call) => call[0] === "Paste").map((call) => String(call[3]));
 
-    it("adds a lower third from Linker's template at the frame and length asked for, on a new Titles track on top, filled in", async () => {
-      const { tool, dir, calls } = setup();
+    it("adds a lower third as a Text+ title at the frame and length asked for, on a new Titles track on top, with the design pasted in", async () => {
+      const { tool, calls } = setup();
       const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
       expect(result.json).toEqual({
         timeline: "AI - Cut",
@@ -342,32 +342,51 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         track: 2,
         start: 90010,
         end: 90185,
-        template: "Linker Lower Third",
-        style: "lower_third",
-        animation: "slide",
+        design: "lower_third",
         lines: ["Maya Jensen", "Founder, Northwind Studio"],
         check: "Look with view_frames at 90028, 90097, 90173: in place after the way in, the middle, and the last frame before the way out.",
       });
-      expect(fs.readFileSync(path.join(dir, "Titles", "Linker Lower Third.setting"), "utf8")).toBe(titleTemplate("lower_third"));
-      expect(calls().slice(0, 7)).toEqual([
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
         ["AddTrack", "AI - Cut", "video"],
         ["SetTrackName", "video", 2, "Titles"],
         ["SetCurrentTimeline", "AI - Cut"],
         ["SetCurrentTimecode", "AI - Cut", "01:00:00:10"],
-        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Linker Lower Third", "01:00:00:10"],
+        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:00:10"],
         ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90010 }],
         // Resolve made it 125 frames with 10000 to spare; 50 more leave 9950.
         ["SetRightOffset", "title-1", 9950],
+        ["Paste", "title-1", "LinkerTitle"],
+        ["ConnectInput", "title-1", "MediaOut1", "Input", "LinkerTitle"],
+        ["Delete", "title-1", "Template"],
       ]);
-      const inputs = filled(calls(), "SetInput");
-      expect(inputs).toContainEqual(["Text", "StyledText", "Maya Jensen"]);
-      expect(inputs).toContainEqual(["Subtitle", "StyledText", "Founder, Northwind Studio"]);
-      expect(inputs).toContainEqual(["Accent", "TopLeftGreen", 0.8314]);
-      expect(inputs).toContainEqual(["Stretcher", "SourceEnd", 175]);
-      const splines = new Map(filled(calls(), "SetKeyFrames").map(([name, keys, replace]) => [name, { keys, replace }]));
-      expect(splines.size).toBe(9);
-      expect(splines.get("TextOpacity")).toEqual({ keys: { 0: { 1: 1, Flags: { Linear: true } } }, replace: true });
-      expect(Object.keys(splines.get("TextY")!.keys as object)).toEqual(["3", "15", "165", "174"]);
+      const [setting] = pasted(calls());
+      expect(setting).toContain('StyledText = Input { Value = "Maya Jensen", },');
+      expect(setting).toContain('StyledText = Input { Value = "Founder, Northwind Studio", },');
+      expect(setting).toContain("SourceEnd = Input { Value = 175, },");
+    });
+
+    it("uses a design saved a moment before, without Resolve restarting, and keeps it in Resolve's titles for the user", async () => {
+      const { tool, dir, calls } = setup();
+      const saved = await tool<{ design: Record<string, unknown>; files: { json: string; setting: string } }>("save_design", {
+        name: "Northwind Card",
+        based_on: "title",
+        font: "Poppins",
+        accent: "#1E90FF",
+        enter: { motion: "pop" },
+      });
+      expect(saved.json.design).toMatchObject({ kind: "title", name: "Northwind Card", font: "Poppins", align: "center", accent: "#1E90FF", enter: { scale: 0.8 } });
+      expect(saved.json.files).toEqual({ json: path.join(dir, "Titles", "Linker AI", "Northwind Card.json"), setting: path.join(dir, "Titles", "Linker AI", "Northwind Card.setting") });
+      expect(fs.readFileSync(saved.json.files.setting, "utf8")).toContain('Font = Input { Value = "Poppins", },');
+      expect(calls()).toEqual([]);
+
+      const result = await tool<Record<string, unknown>>("add_animated_title", { ...lowerThird, design: "northwind card", text: "Day one", subtitle: undefined });
+      expect(result.json).toMatchObject({ design: "Northwind Card", lines: ["DAY ONE"] });
+      const [setting] = pasted(calls());
+      expect(setting).toContain('Font = Input { Value = "Poppins", },');
+      expect(setting).toContain("TextSize = BezierSpline");
+      // Changing it keeps what it had and changes what is passed.
+      const changed = await tool<{ design: Record<string, unknown> }>("save_design", { name: "Northwind Card", size: 0.07 });
+      expect(changed.json.design).toMatchObject({ font: "Poppins", size: 0.07, accent: "#1E90FF" });
     });
 
     it("shares the Titles track on top with titles at other times, and adds a track for one at the same time", async () => {
@@ -376,44 +395,43 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       cut.video.push([{ id: "earlier", start: 90000, end: 90100, media: "m1" }]);
       cut.track_names = { "video 2": "Titles" };
       const { tool, calls } = setup(state);
-      const later = await tool<{ track: number }>("add_animated_title", { ...lowerThird, frame: 90100, animation: "fade" });
+      const later = await tool<{ track: number }>("add_animated_title", { ...lowerThird, frame: 90100 });
       expect(later.json.track).toBe(2);
       expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([]);
-      const during = await tool<{ track: number; template: string }>("add_animated_title", { ...lowerThird, frame: 90050, style: "title", text: "Day one" });
-      expect(during.json).toMatchObject({ track: 3, template: "Linker Title Card" });
+      const during = await tool<{ track: number; design: string }>("add_animated_title", { ...lowerThird, frame: 90050, design: "title", text: "Day one" });
+      expect(during.json).toMatchObject({ track: 3, design: "title" });
       expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Titles"]);
     });
 
-    it("says when Resolve doesn't know the template yet, so the user restarts it", async () => {
-      const { tool, dir } = setup({ ...STATE, titles: ["Text+"] });
-      const titles = path.join(dir, "Titles");
-      expect(await refusal(tool("add_animated_title", lowerThird))).toBe(
-        `Resolve doesn't know the title "Linker Lower Third" yet: it reads its titles folder (${titles}) when it starts, and Linker-Edit has just put its titles there. Ask the user to save their work and restart Resolve, then add the title again.`,
-      );
-      expect(fs.readdirSync(titles).sort()).toEqual(["Linker Lower Third.setting", "Linker Title Card.setting"]);
-      expect(await refusal(tool("add_animated_title", lowerThird))).not.toMatch(/just put/);
-    });
-
-    it("says what Resolve didn't do: move the title, make it as long as asked, or find a tool of the template", async () => {
-      const { tool } = setup({ ...STATE, title_extends: 0, no_set_position: true, missing_tools: ["SubtitleY"] });
+    it("says what Resolve didn't do: move the title or make it as long as asked, and refuses when the design didn't take", async () => {
+      const { tool } = setup({ ...STATE, title_extends: 0, no_set_position: true });
       const result = await tool<{ notes: string[]; start: number; end: number }>("add_animated_title", lowerThird);
       expect(result.json).toMatchObject({ start: 90010, end: 90135 });
       expect(result.json.notes).toEqual([
-        "Resolve didn't move the title to video track 2 at frame 90010, so it is where Resolve put it. Moving one needs Resolve 21.1.2 or later.",
-        "Resolve made the title 125 frames long, not 175. It still comes in at its start and goes at its end: drag its end in Resolve for another length.",
-        "The title's Fusion comp has no SubtitleY, so its text, look or animation may be off. Was the template changed?",
+        "Resolve didn't move the title at frame 90010 to video track 2, so it is where Resolve put it. Moving one needs Resolve 21.1.2 or later.",
+        "Resolve made the title at frame 90010 125 frames long, not 175. It still comes in at its start and goes at its end: drag its end in Resolve for another length.",
       ]);
+      const { tool: other, calls } = setup({ ...STATE, no_paste: true });
+      expect(await refusal(other("add_animated_title", lowerThird))).toBe(
+        "Resolve added a Text+ title at frame 90010 (id title-1) but didn't take the design into it. Take it off with remove_clips.",
+      );
+      expect(calls().map((call) => call[0])).not.toContain("Delete");
     });
 
-    it("refuses before installing or adding anything what it can't make, and says why", async () => {
+    it("refuses before adding or saving anything what it can't make, and says why", async () => {
       const { tool, dir, calls } = setup();
       expect(await refusal(tool("add_animated_title", { ...lowerThird, timeline: "Edit" }))).toMatch(/^"Edit" isn't an AI timeline/);
       expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: undefined }))).toMatch(/^Pass frame/);
       expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: 10 }))).toBe("frame counts on the timeline, which starts at frame 90000.");
       expect(await refusal(tool("add_animated_title", { ...lowerThird, duration: 0 }))).toMatch(/^duration is a whole number/);
-      expect(await refusal(tool("add_animated_title", { ...lowerThird, animation: "spin" }))).toMatch(/^There is no animation "spin"/);
-      expect(await refusal(tool("add_animated_title", { ...lowerThird, overrides: { align: "right" } }))).toMatch(/^align isn't a style field/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, design: "spin" }))).toBe('There is no design "spin". The designs are lower_third, title.');
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, position: 2 }))).toBe("position is a number from 0 to 1.");
       expect(await refusal(tool("add_animated_title", { ...lowerThird, text: "word ".repeat(60) }))).toMatch(/^The text doesn't fit/);
+      expect(await refusal(tool("save_design", { name: "Title", font: "Poppins" }))).toBe('Title is a stock design. Give yours its own name, with based_on: "Title".');
+      expect(await refusal(tool("save_design", { name: "a/b" }))).toMatch(/^name is up to 60 characters/);
+      expect(await refusal(tool("save_design", { name: "Mine", based_on: "nope" }))).toMatch(/^There is no design "nope"/);
+      expect(await refusal(tool("save_design", { name: "Mine", enter: { motion: "spin" } }))).toMatch(/^enter motion is one of/);
+      expect(calls().filter((call) => call[0] !== "SetCurrentTimeline")).toEqual([]);
       expect(fs.existsSync(path.join(dir, "Titles"))).toBe(false);
     });
   });

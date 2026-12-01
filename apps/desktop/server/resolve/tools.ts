@@ -2,7 +2,7 @@
 // server/resolve/scripts through Resolve's own MCP server. The rules are in the scripts, not only in the
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
-import { ANIMATION_NAMES, TITLE_CHANGES_SCHEMA, TITLE_STYLE_NAMES } from "./titles.ts";
+import { DESIGN_SCHEMA, DESIGNS_FOLDER, MOTIONS, STOCK_NAMES } from "./designs.ts";
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -420,24 +420,36 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description:
-      'Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length. It is a Fusion title from Linker-Edit\'s own templates, so the user can change its text, font and colors in Resolve\'s Inspector, and its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone\'s buttons don\'t cover. Styles: lower_third (left, low in the frame, a yellow bar beside it), title (big capitals in the middle). Animations: slide (each part rises into place from behind its own edge and drops away at the end), fade, typewriter (types in letter by letter, fades out). The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.',
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length, in a design: a stock one (${STOCK_NAMES.join(", ")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
         text: { type: "string", description: "The name on a lower third, or the title's words." },
         subtitle: { type: "string", description: "The smaller line under it: a lower third's role, or a line under a title." },
-        style: { type: "string", enum: TITLE_STYLE_NAMES, description: 'Defaults to "lower_third".' },
-        animation: { type: "string", enum: ANIMATION_NAMES, description: 'Defaults to "slide".' },
+        design: { type: "string", description: 'A stock design or a saved one, by name. Defaults to "lower_third".' },
         frame: { type: "integer", description: "The timeline frame it starts at." },
         duration: {
           type: "integer",
           description: "In frames, the way in and out included. Defaults to enough to read it twice: about 2 seconds plus a third of a second per word, plus the animations.",
         },
-        overrides: TITLE_CHANGES_SCHEMA,
+        position: { type: "number", description: "Where it sits for this title only, in the part of the frame safe for text: 0 its top, 1 its bottom. Defaults to the design's." },
       },
       required: ["text", "frame"],
+    },
+  },
+  {
+    name: "save_design",
+    kind: "view",
+    description: `Saves a design of your own for add_animated_title, or changes one you saved: its look and how it comes in and goes out. It starts from based_on, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), write_on (letter by letter), each part taking seconds at a pace (easing), stagger seconds apart. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Its name, up to 60 characters: the user sees it in Resolve's Effects library. Not a stock design's." },
+        based_on: { type: "string", description: `A stock design (${STOCK_NAMES.join(", ")}) or a saved one to start from.` },
+        ...DESIGN_SCHEMA,
+      },
+      required: ["name"],
     },
   },
   {

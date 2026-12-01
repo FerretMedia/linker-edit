@@ -23,8 +23,8 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Your library.** Point Linker-Edit at the folders where you keep music, sound effects, logos and LUTs. The agent looks there first and brings files into the project, and you play, star and tag them on the library page.
 - **Silence cutting.** It finds pauses straight from the audio, quickly and precisely, and builds a tightened timeline from what's left.
 - **Delivery and exchange.** It renders timelines to files with any Resolve preset, format or size, and exports or imports OTIO, EDL, FCPXML and AAF.
-- **Titles, color and selects.** It adds animated lower thirds and title cards as Resolve's own Fusion titles, so you change their words, font and colors in the Inspector. It applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
-- **Its two title templates** go in Resolve's own titles folder (`Fusion/Templates/Edit/Titles`) the first time the agent adds a title: `Linker Lower Third` and `Linker Title Card`. Resolve sees them after its next restart, and the agent says when it needs one. Delete the two `.setting` files there to remove them.
+- **Titles, color and selects.** It adds animated lower thirds and title cards as Resolve's own Fusion titles, so you change their words, font and colors in the Inspector and their keyframes on the Fusion page. It applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
+- **Title designs of its own.** The agent designs a brand's titles (font, colors, accent, and how they come in and go out) and uses a design it saved right away, in every project on that computer. Each design is two files in Resolve's own titles folder, under `Fusion/Templates/Edit/Titles/Linker AI`: a `.setting` that Resolve lists in its Effects library after its next restart, and a `.json` the agent reads. Delete both to remove a design.
 - **Edit history.** Every change to your Resolve project is saved to Git with what was asked and what changed, so you can ask the agent what it did, or to undo it.
 - **Preview in the app.** Watch what the agent made beside the chat: a cut preview of it or any earlier version right away, or a full render with color and effects.
 - **Live Resolve status** in the header: whether Resolve is reachable, and which project and timeline are open.
@@ -144,6 +144,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - looking at the project: `resolve_context`, `list_timelines`, `get_timeline`, `list_media`, `get_clip_properties`, `get_transcription`, `render_options`;
   - looking at footage: `view_frames`, which moves Resolve's playhead and puts it back, and `find_silences`;
   - `export_timeline`, which only writes a file into the project folder;
+  - `save_design`, which only writes a title design into Resolve's titles folder;
   - `set_current_timeline`, which only changes which timeline Resolve shows;
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);

@@ -163,7 +163,7 @@ class Item:
         return 1 if self.data.get("title") else 0
 
     def GetFusionCompByIndex(self, index):
-        return Comp(self.data["id"]) if self.data.get("title") else None
+        return Comp(self.data) if self.data.get("title") else None
 
     def GetNodeGraph(self, layer=None):
         return Graph(self.data["id"])
@@ -201,29 +201,50 @@ class TextTool:
 
 
 class FusionTool:
-    """A tool or spline found by name in a title's comp."""
+    """A tool in a title's comp."""
 
-    def __init__(self, item_id, name):
-        self.item_id, self.name = item_id, name
+    def __init__(self, comp, name, kind):
+        self.comp, self.name, self.kind = comp, name, kind
 
-    def SetInput(self, key, value):
-        log("SetInput", self.item_id, self.name, key, value)
-        return True
+    def GetAttrs(self):
+        return {"TOOLS_Name": self.name, "TOOLS_RegID": self.kind}
 
-    def SetKeyFrames(self, keys, replace=False):
-        log("SetKeyFrames", self.item_id, self.name, keys, replace)
+    def Delete(self):
+        log("Delete", self.comp.data["id"], self.name)
+        self.comp.tools.remove([self.name, self.kind])
+
+    def ConnectInput(self, name, tool):
+        log("ConnectInput", self.comp.data["id"], self.name, name, tool.name)
         return True
 
 
 class Comp:
-    def __init__(self, item_id):
-        self.item_id = item_id
+    """A Text+ title's comp: a TextPlus named Template into MediaOut1, until a macro is pasted in."""
 
-    def GetToolList(self, selected, kind):
-        return {1: TextTool(self.item_id)} if kind == "TextPlus" else {}
+    def __init__(self, data):
+        self.data = data
+        self.tools = data.setdefault("comp", [["Template", "TextPlus"], ["MediaOut1", "MediaOut"]])
+
+    def GetToolList(self, selected, kind=None):
+        if kind == "TextPlus":
+            return {1: TextTool(self.data["id"])}
+        return {i + 1: FusionTool(self, name, regid) for i, (name, regid) in enumerate(self.tools)}
 
     def FindTool(self, name):
-        return None if name in STATE.get("missing_tools", []) else FusionTool(self.item_id, name)
+        return next((FusionTool(self, n, regid) for n, regid in self.tools if n == name), None)
+
+    def Execute(self, script):
+        """Only the paste Linker-Edit runs: a macro from a .setting file, as Fusion's Lua would read it."""
+        import re
+
+        found = re.fullmatch(r"comp:Paste\(bmd\.readfile\(\[==\[(.*)\]==\]\)\)", script)
+        if not found or STATE.get("no_paste"):
+            log("Execute", self.data["id"], script)
+            return
+        text = open(found.group(1), encoding="utf8").read()
+        macro = re.search(r"^\t\t(\w+) = GroupOperator", text, re.M).group(1)
+        self.tools.append([macro, "GroupOperator"])
+        log("Paste", self.data["id"], macro, text)
 
 
 class Timeline:
@@ -344,7 +365,7 @@ class Timeline:
     def InsertFusionTitleIntoTimeline(self, name):
         """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track."""
         log("InsertFusionTitleIntoTimeline", self.data["name"], name, self.GetCurrentTimecode())
-        if name not in STATE.get("titles", ["Text+", "Linker Lower Third", "Linker Title Card"]):
+        if name not in STATE.get("titles", ["Text+"]):
             return None
         h, m, s, f = (int(part) for part in self.GetCurrentTimecode().split(":"))
         start = ((h * 60 + m) * 60 + s) * 25 + f

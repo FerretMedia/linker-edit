@@ -17,12 +17,13 @@ Text in the picture competes with the face and the voice. Add it when it says so
 
 ## Making one
 
-- `add_animated_title` for lower thirds and title cards. `style: lower_third` takes the name as `text` and the role as `subtitle`. `style: title` takes up to about six words, and a smaller line under them if you need one.
+- `add_animated_title` for lower thirds and title cards, in a `design`. A lower third takes the name as `text` and the role as `subtitle`. A title card takes up to about six words, and a smaller line under them if you need one.
 - It starts at `frame` and lasts `duration` frames. Without `duration` it stays long enough to read twice. It goes on a "Titles" track on top, inside the part of the frame a phone's buttons don't cover. A title that runs over a cut to another person is wrong.
-- Animation: `slide` unless the rules say otherwise. `fade` for a calm or serious video. `typewriter` for words meant to be read as they appear: a quote, a place, a date. Use one animation for every title in a video.
-- What the rules say about the look goes in `overrides`: font, colors, `accent` (the bar beside a lower third, or a line under a title; `"none"` for neither), `box`, size and `position`. A brand font must be installed on this computer. Resolve brings Open Sans.
-- It is a Fusion title from Linker-Edit's own templates: the user changes its words, font and colors in Resolve's Inspector. To change it yourself, take it off with `remove_clips` and add it again.
-- The first time, Resolve may not know Linker-Edit's titles yet, and the tool says so. Ask the user to restart Resolve, then add the title again.
+- The stock designs are `lower_third` and `title`, both sliding in. When the rules or the user describe how titles look, save that once with `save_design`, `based_on` the closest stock design, named after the brand: "Northwind lower third". Then use it for every title. A brand font must be installed on this computer. Resolve brings Open Sans.
+- How a design comes in and goes out: `slide` unless the rules say otherwise. `fade` for a calm or serious video. `typewriter` for words meant to be read as they appear: a quote, a place, a date. `pop` for a quick, loud video. Or effects of your own: fade, slide, scale and write_on, with seconds, easing and stagger. Use one design for each kind of title in a video.
+- A saved design works at once, in every project on this computer. Look for the brand's before you make another: a wrong name lists them.
+- `position` moves one title up or down without a new design.
+- It is a Fusion title: the user changes its words, font, size and colors in Resolve's Inspector. To change it yourself, take it off with `remove_clips` and add it again.
 - `add_title` only when the rules name the brand's own Fusion title. It gets Resolve's standard length, which you can't change, and no animation: place it where that length works and read where it went with `get_timeline`. Its size is 0 to 0.5, and a phone needs at least Resolve's default of 0.08. Move it with Pan and Tilt (`set_clip_properties`).
 - Two titles at the same time need two places. Better: don't.
 

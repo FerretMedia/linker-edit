@@ -8,7 +8,8 @@ import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
-import { fusionTitlesDir, installTitleTemplates, titlePlan, titleStyle, type TitleStyleName } from "./titles.ts";
+import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES } from "./designs.ts";
+import { compileTitle, librarySetting, type Compiled } from "./fusion.ts";
 import { correctText } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
@@ -24,7 +25,7 @@ export interface ToolContext {
   pollMs?: number;
   /** Aborts when the user stops the turn: long jobs such as renders stop with it. */
   signal?: AbortSignal;
-  /** Resolve's folder for Edit page titles, where Linker-Edit's title templates go; this computer's when left out. */
+  /** Resolve's folder for Edit page titles, where saved designs go; this computer's when left out. */
   titlesDir?: string;
 }
 
@@ -116,6 +117,35 @@ async function textOfRecord(
   if (Object.keys(renames).length) read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, renames }, 30);
   // Subtitles that kept the old spelling: Resolve didn't take the correction.
   return { ...read, track, kept, uncorrected: read.subtitles.filter((item) => fixed(item) !== item.text).length };
+}
+
+/** A Fusion title place_titles.py made, from the Text+ it inserted. pasted: false when the design didn't take. */
+interface PlacedTitle {
+  id: string;
+  track: number;
+  start: number;
+  end: number;
+  pasted: boolean;
+  notes: string[];
+}
+
+/**
+ * Places compiled titles on a timeline with place_titles.py. Each macro goes to a .setting file of its own for Fusion
+ * to read, deleted once Resolve has it.
+ */
+async function placeTitles(connection: ResolveConnection, target: { timeline: string; track_name: string }, titles: { start: number; compiled: Compiled }[]): Promise<PlacedTitle[]> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-titles-"));
+  try {
+    const files = titles.map(({ start, compiled }, i) => {
+      const file = path.join(dir, `${i}.setting`);
+      fs.writeFileSync(file, compiled.setting);
+      return { start, frames: compiled.frames, setting: file, macro: compiled.macro };
+    });
+    const placed = await connection.runScript<{ titles: PlacedTitle[] }>("place_titles", { ...target, titles: files }, 60);
+    return placed.titles;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** add_captions' corrections: heard → written, one word each. */
@@ -304,14 +334,15 @@ const HANDLERS: Record<string, Handler> = {
   async add_animated_title(connection, input, context) {
     const words = text(input.text);
     if (!words) throw new Error("Pass the title's text.");
-    const styleName = text(input.style) ?? "lower_third";
-    const style = titleStyle(styleName, input.overrides);
-    const animation = text(input.animation) ?? "slide";
+    const titlesDir = context.titlesDir ?? fusionTitlesDir();
+    const found = findDesign(titlesDir, text(input.design) ?? "lower_third");
+    const position = input.position === undefined ? {} : { position: input.position };
+    const design = changeDesign(found, found.name, position);
     const start = num(input.frame);
     if (start === undefined || !Number.isInteger(start)) throw new Error("Pass frame: the timeline frame the title starts at.");
     const duration = num(input.duration);
     if (duration !== undefined && !(Number.isInteger(duration) && duration > 0)) throw new Error("duration is a whole number of frames.");
-    // The timeline's size and frame rate, and a refusal before anything is installed or added.
+    // The timeline's size and frame rate, and a refusal before anything is added.
     type Read = { id: string; name: string; width: unknown; height: unknown; frame_rate: unknown; start_frame: number };
     const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", from_frame: start, to_frame: start }, 30);
     if (!read.name.startsWith("AI - ")) {
@@ -320,28 +351,41 @@ const HANDLERS: Record<string, Handler> = {
     const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
     if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
     if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
-    const plan = titlePlan({ text: words, subtitle: text(input.subtitle) }, styleName as TitleStyleName, style, animation, frame, duration);
+    const compiled = compileTitle(design, { text: words, subtitle: text(input.subtitle) }, frame, duration);
 
-    const dir = context.titlesDir ?? fusionTitlesDir();
-    const written = installTitleTemplates(dir);
-    const { inserted, ...placed } = await connection.runScript<{ inserted: boolean } & Record<string, unknown>>(
-      "animated_title",
-      { timeline: read.id, template: plan.template, start, frames: plan.frames, track_name: "Titles", inputs: plan.inputs, splines: plan.splines },
-      60,
-    );
-    if (!inserted) {
-      throw new Error(
-        `Resolve doesn't know the title "${plan.template}" yet: it reads its titles folder (${dir}) when it starts${written.length ? ", and Linker-Edit has just put its titles there" : ""}. Ask the user to save their work and restart Resolve, then add the title again.`,
-      );
+    const title = (await placeTitles(connection, { timeline: read.id, track_name: "Titles" }, [{ start, compiled }]))[0]!;
+    if (!title.pasted) {
+      throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it. Take it off with remove_clips.`);
     }
-    const check = [plan.still.from, Math.floor(plan.frames / 2), plan.still.to - 1].map((offset) => start + offset);
+    const check = [compiled.still.from, Math.floor(compiled.frames / 2), compiled.still.to - 1].map((offset) => start + offset);
     return {
-      ...placed,
-      template: plan.template,
-      style: styleName,
-      animation,
-      lines: plan.lines,
+      timeline: read.name,
+      id: title.id,
+      track: title.track,
+      start: title.start,
+      end: title.end,
+      design: design.name,
+      lines: compiled.lines,
+      ...(title.notes.length ? { notes: title.notes } : {}),
       check: `Look with view_frames at ${check.join(", ")}: in place after the way in, the middle, and the last frame before the way out.`,
+    };
+  },
+
+  async save_design(_connection, input, context) {
+    const name = designName(input.name);
+    if (STOCK_NAMES.some((stock) => stock.toLowerCase() === name.toLowerCase())) throw new Error(`${name} is a stock design. Give yours its own name, with based_on: "${name}".`);
+    const titlesDir = context.titlesDir ?? fusionTitlesDir();
+    const based = text(input.based_on);
+    const { name: _name, based_on: _based, ...fields } = input;
+    // Without based_on, a saved design of that name changes, or a new one starts from the stock lower third.
+    const saved = savedDesigns(titlesDir).find((design) => design.name.toLowerCase() === name.toLowerCase());
+    const base = based ? findDesign(titlesDir, based) : (saved ?? STOCK.lower_third);
+    const design = changeDesign(base, name, fields);
+    const files = saveDesign(titlesDir, design, librarySetting(design));
+    return {
+      design,
+      files,
+      note: `add_animated_title takes design "${name}" from now on, in every project on this computer. Resolve lists it under "${DESIGNS_FOLDER}" in its Effects library, Titles, after its next restart, for the user to drag in by hand.`,
     };
   },
 
