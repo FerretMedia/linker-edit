@@ -183,7 +183,8 @@ describe.skipIf(!hasLuajit)("a graph as a macro", () => {
     const { setting } = serialize(
       parsed(
         graph({
-          Zoom: { type: "Transform", inputs: { Input: { from: "MediaIn1" }, Size: { keys: [[0, 1], [50, 1.2]] } } },
+          Zoom: { type: "Transform", inputs: { Input: { from: "MediaIn1" }, Size: { keys: [[0, 1], [50, 1.2]] }, Center: { from: "Jitter" }, Angle: { from: "Jitter", output: "X" } } },
+          Jitter: { type: "Shake", inputs: { Smoothness: 2 } },
           Soft: { type: "Blur", inputs: { Input: { from: "MediaIn1" }, XBlurSize: 8, EffectMask: { from: "Ring" } } },
           Ring: { type: "EllipseMask", inputs: { Width: 0.6, Height: 0.6 } },
           Words: { type: "StyledTextFollower", inputs: { Text: 'He said "hi"', Delay: 2 } },
@@ -201,6 +202,8 @@ describe.skipIf(!hasLuajit)("a graph as a macro", () => {
     expect(read.tools.Zoom!.Inputs!.Input).toMatchObject({ SourceOp: "ClipIn", Source: "Output" });
     expect(read.tools.Soft!.Inputs!.Input).toMatchObject({ SourceOp: "ClipIn", Source: "Output" });
     expect(read.tools.Soft!.Inputs!.EffectMask).toMatchObject({ SourceOp: "Ring", Source: "Mask" });
+    expect(read.tools.Zoom!.Inputs!.Center).toMatchObject({ SourceOp: "Jitter", Source: "Position" });
+    expect(read.tools.Zoom!.Inputs!.Angle).toMatchObject({ SourceOp: "Jitter", Source: "X" });
     expect(read.tools.Title!.Inputs!.StyledText).toMatchObject({ SourceOp: "Words", Source: "StyledText" });
     expect(read.tools.Words!.Inputs!.Text!.Value).toMatchObject({ __kind: "StyledText", Value: 'He said "hi"' });
     expect(read.group.Outputs.MainOutput1).toMatchObject({ SourceOp: "Out", Source: "Output" });

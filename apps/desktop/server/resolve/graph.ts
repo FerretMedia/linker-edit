@@ -78,6 +78,8 @@ const OUTPUTS: Record<string, string> = {
   Calculation: "Result",
   PolyPath: "Position",
   Vector: "Position",
+  // Also X and Y, for a number.
+  Shake: "Position",
   Duplicate3D: "Data3D",
   Replicate3D: "Data3D",
 };
