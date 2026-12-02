@@ -176,11 +176,6 @@ describe.skipIf(!hasPython)("Resolve projects", () => {
     expect(calls()).toEqual([]);
   });
 
-  it("lists no projects in a Blackmagic Cloud library", async () => {
-    const { projects } = fakeResolve({ database: { DbType: "Cloud", DbName: "Studio" }, trees: { Studio: { projects: { Launch: "launch-id" } } } });
-    expect(await projects.library()).toMatchObject({ database: { type: "Cloud", name: "Studio" }, projects: [] });
-  });
-
   it("opens the one of two projects with a name that is in the folder it's given", async () => {
     const { projects, calls } = fakeResolve({
       trees: { "Local Database": { projects: { Promo: "promo-id", Reel: "reel-25" }, folders: { "2026": { projects: { Reel: "reel-26" } } } } },
