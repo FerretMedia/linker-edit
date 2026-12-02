@@ -93,7 +93,7 @@ export interface GraphDesign {
 export type Design = TextDesign | GraphDesign;
 
 /** The tool that places each kind of design. */
-export const PLACED_BY: Record<Design["kind"], string> = { title: "add_animated_title", caption: "add_captions", graph: "add_fusion" };
+const PLACED_BY: Record<Design["kind"], string> = { title: "add_animated_title", caption: "add_captions", graph: "add_fusion" };
 
 const NONE: TitleMotion = { fade: false, slide: null, scale: 1, write_on: false, seconds: 0, easing: "linear", stagger: 0 };
 

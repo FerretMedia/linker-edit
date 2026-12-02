@@ -101,9 +101,9 @@ local chunk = assert(loadstring("return " .. io.read("*a")))
 print(enc(setfenv(chunk, env)()))
 `;
 
-export type SettingInput = { Value?: unknown; SourceOp?: string; Source?: string; Expression?: string };
-export type Handle = { 1: number; 2: number };
-export interface SettingTool {
+type SettingInput = { Value?: unknown; SourceOp?: string; Source?: string; Expression?: string };
+type Handle = { 1: number; 2: number };
+interface SettingTool {
   __kind: string;
   Inputs?: Record<string, SettingInput>;
   KeyFrames?: Record<string, { 1: number; LH?: Handle; RH?: Handle }>;

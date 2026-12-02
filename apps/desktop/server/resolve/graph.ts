@@ -8,7 +8,7 @@
 
 /** The pace of a keyframe's way to the next one. */
 export type Ease = "linear" | "ease_in" | "ease_out" | "ease_in_out" | "overshoot";
-export const EASES = ["linear", "ease_in", "ease_out", "ease_in_out", "overshoot"] as const satisfies readonly Ease[];
+const EASES = ["linear", "ease_in", "ease_out", "ease_in_out", "overshoot"] as const satisfies readonly Ease[];
 
 /** A position as Fusion has it: shares of the width and the height, from the bottom left. */
 export type Point = [number, number];
@@ -90,7 +90,7 @@ const GENERATOR_DEFAULTS = { UseFrameFormatSettings: 1, GlobalOut: 20000 };
 // Inputs whose text Fusion keeps as StyledText { Value = … }.
 const STYLED_TEXT: Record<string, string> = { StyledTextFollower: "Text" };
 
-export const outputOf = (type: string) => OUTPUTS[type] ?? "Output";
+const outputOf = (type: string) => OUTPUTS[type] ?? "Output";
 
 // The graph, parsed: what the agent passed, checked before anything is written or placed.
 
