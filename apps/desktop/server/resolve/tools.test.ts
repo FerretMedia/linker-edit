@@ -535,6 +535,16 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         ["ConnectInput", "i2", "MediaOut1", "Input", "LinkerFusion"],
         ["ConnectInput", "i2", "LinkerFusion", "MainInput1", "Grade"],
       ]);
+      // When Fusion doesn't take the new one, the picture goes back to MediaOut1 rather than leaving the clip black.
+      const { tool: failing, calls: failed } = setup({ ...state, no_paste: true });
+      expect(await refusal(failing("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } }))).toBe(
+        "Resolve didn't take the graph into clip i2's Fusion composition. Its earlier add_fusion effect is gone; the clip shows its picture as it was before that.",
+      );
+      expect(failed().filter((call) => call[0] !== "Execute")).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["Delete", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "Grade"],
+      ]);
     });
 
     it("says which tools Fusion didn't make and which inputs it doesn't have", async () => {

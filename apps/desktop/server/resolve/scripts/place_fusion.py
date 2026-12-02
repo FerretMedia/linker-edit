@@ -123,6 +123,12 @@ def effect(x):
         call(old, "Delete")
     group = paste(comp, x)
     pasted = bool(group and call(output, "ConnectInput", "Input", group))
+    if not pasted:
+        # The clip shows what it showed before its earlier effect, not nothing.
+        if group:
+            call(group, "Delete")
+        if source:
+            call(output, "ConnectInput", "Input", source)
     notes = []
     if pasted and x.get("picture") and not (source and call(group, "ConnectInput", "MainInput1", source)):
         notes.append(f"Resolve didn't connect clip {x['item']}'s picture to the effect: open its Fusion page and connect MediaIn1 to {x['macro']}.")

@@ -506,7 +506,7 @@ const HANDLERS: Record<string, Handler> = {
     if (!placed.pasted) {
       throw new Error(
         onClip
-          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.`
+          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.${placed.replaced ? " Its earlier add_fusion effect is gone; the clip shows its picture as it was before that." : ""}`
           : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it. Take it off with remove_clips.`,
       );
     }
