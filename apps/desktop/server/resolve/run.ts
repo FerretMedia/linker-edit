@@ -11,6 +11,7 @@ import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, t
 import { renderTimeline } from "./render.ts";
 import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES } from "./designs.ts";
 import { captionLimits, compileCaption, compileTitle, librarySetting, type Compiled } from "./fusion.ts";
+import { serialize } from "./graph.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
@@ -159,7 +160,7 @@ async function placeTitles(
   try {
     const files = titles.map(({ start, compiled }, i) => {
       const file = path.join(dir, `${i}.setting`);
-      fs.writeFileSync(file, compiled.setting);
+      fs.writeFileSync(file, serialize(compiled.graph, compiled.macro).setting);
       return { start, frames: compiled.frames, setting: file, macro: compiled.macro };
     });
     return await connection.runScript<{ track: number; titles: PlacedTitle[] }>("place_titles", { ...target, titles: files }, 60);

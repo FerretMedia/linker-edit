@@ -383,7 +383,7 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json).toMatchObject({ design: "Northwind Card", lines: ["DAY ONE"] });
       const [setting] = pasted(calls());
       expect(setting).toContain('Font = Input { Value = "Poppins", },');
-      expect(setting).toContain("TextSize = BezierSpline");
+      expect(setting).toContain("TextMoveSize = BezierSpline");
       // Changing it keeps what it had and changes what is passed.
       const changed = await tool<{ design: Record<string, unknown> }>("save_design", { name: "Northwind Card", size: 0.07 });
       expect(changed.json.design).toMatchObject({ font: "Poppins", size: 0.07, accent: "#1E90FF" });
