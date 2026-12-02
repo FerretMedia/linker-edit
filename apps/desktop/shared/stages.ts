@@ -63,6 +63,7 @@ const TOOL_STAGE: Record<string, Stage | ((input: Input) => Stage | null)> = {
   render_options: "Check",
   render_timeline: "Check",
   study_media: "Check",
+  study_timeline: "Check",
 };
 
 /** The stage a tool call belongs to; null for tools in no stage, Resolve's own run_script among them. */

@@ -142,7 +142,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
 - **Reads** run straight away:
   - `start_resolve`, which starts Resolve when it isn't running and opens the thread's own project (a setup thread's opens none); see [Starting Resolve](#projects-and-threads);
   - `list_projects`, `visit_project` and `end_visit`, to look at your other projects, in Linker-Edit or in the library Resolve has open;
-  - looking at the project: `resolve_context`, `list_timelines`, `get_timeline`, `list_media`, `get_clip_properties`, `get_transcription`, `render_options`;
+  - looking at the project: `resolve_context`, `list_timelines`, `get_timeline`, `list_media`, `get_clip_properties`, `get_transcription`, `render_options`, and `study_timeline`, which works out how a timeline is cut: its pace, jump cuts, punch-ins, speed changes, B-roll, titles and J and L cuts;
   - looking at footage: `view_frames`, which moves Resolve's playhead and puts it back, and `find_silences`;
   - `export_timeline`, which only writes a file into the project folder;
   - `save_design`, which only writes a design into Resolve's titles or effects folder;

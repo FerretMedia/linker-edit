@@ -19,6 +19,8 @@ export interface ResolveTool {
   inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
   /** Seconds the script may run, at most 60. */
   timeout?: number;
+  /** Characters of result kept before Linker-Edit shortens it; MAX_TOOL_OUTPUT_CHARS when left out. */
+  maxChars?: number;
 }
 
 /**
@@ -73,7 +75,7 @@ const tools: ResolveTool[] = [
     name: "visit_project",
     kind: "view",
     description:
-      "Opens another project in Resolve to look at it, read only: one of the user's projects in Linker-Edit, or one in Resolve's library that list_projects lists. Until end_visit, the reading tools (list_timelines, get_timeline, list_media, get_clip_properties, get_transcription, view_frames, export_timeline) work on that project and every change is refused. The open project is saved first. Visit one after the other without going back in between.",
+      "Opens another project in Resolve to look at it, read only: one of the user's projects in Linker-Edit, or one in Resolve's library that list_projects lists. Until end_visit, the reading tools (list_timelines, get_timeline, study_timeline, list_media, get_clip_properties, get_transcription, view_frames, export_timeline) work on that project and every change is refused. The open project is saved first. Visit one after the other without going back in between.",
     inputSchema: {
       type: "object",
       properties: {
@@ -115,9 +117,21 @@ const tools: ResolveTool[] = [
         track: { type: "integer", description: "Only this track number, starting at 1." },
         from_frame: { type: "integer", description: "Only clips that end at or after this timeline frame." },
         to_frame: { type: "integer", description: "Only clips that start at or before this timeline frame." },
-        properties: { type: "boolean", description: "Also return every clip's properties (transform, crop, opacity, speed…). Long." },
+        properties: {
+          type: "boolean",
+          description:
+            "Also return every clip's properties (transform, crop, opacity…), type, speed, linked clips, clip color, Fusion comps and effects, each track's on or off and channels, and each media's type and length in frames. Long.",
+        },
       },
     },
+  },
+  {
+    name: "study_timeline",
+    kind: "read",
+    description:
+      "Studies how a timeline is cut, to learn an editor's style: pace (cuts per minute and clip lengths, and how they change from the opening to the close), jump cuts and microcuts that take pauses out (how much each removes, and how much faster the talk plays than it was shot), punch-ins, reordering, speed changes, zoom, position and crop, B-roll and titles over the main track, each audio track's role and its J and L cuts, how much of each file is used, gaps, disabled clips, markers, transitions and effects. Every finding comes with its first cases, at seconds from the timeline's start. Long: one call per timeline.",
+    inputSchema: { type: "object", properties: { timeline: timelineRef } },
+    maxChars: 40_000,
   },
   {
     name: "list_media",
