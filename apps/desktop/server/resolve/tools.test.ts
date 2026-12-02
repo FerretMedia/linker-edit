@@ -418,6 +418,17 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(calls().map((call) => call[0])).not.toContain("Delete");
     });
 
+    it("says which of the design's tools and inputs the Fusion it went into doesn't have", async () => {
+      const { tool } = setup({ ...STATE, unknown_types: ["KeyStretcher"], lacking: { TextPlus: ["ExtendHorizontal4", "Level4"] } });
+      const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
+      expect(result.json).toMatchObject({
+        missing_tools: ["Stretcher"],
+        unknown_inputs: { Text: ["Level4", "ExtendHorizontal4"], Subtitle: ["Level4", "ExtendHorizontal4"] },
+      });
+      const { tool: whole } = setup();
+      expect(Object.keys((await whole<Record<string, unknown>>("add_animated_title", lowerThird)).json)).not.toContain("missing_tools");
+    });
+
     it("refuses before adding or saving anything what it can't make, and says why", async () => {
       const { tool, dir, calls } = setup();
       expect(await refusal(tool("add_animated_title", { ...lowerThird, timeline: "Edit" }))).toMatch(/^"Edit" isn't an AI timeline/);
