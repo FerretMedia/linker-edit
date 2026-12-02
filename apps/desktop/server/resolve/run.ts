@@ -9,9 +9,9 @@ import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
-import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES } from "./designs.ts";
+import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES, type TextDesign } from "./designs.ts";
 import { captionLimits, compileCaption, compileTitle, librarySetting } from "./fusion.ts";
-import { readsPicture, serialize, type FusionGraph } from "./graph.ts";
+import { checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
@@ -180,6 +180,26 @@ async function placeFusion(
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** add_fusion's macro: a clip has one, which the next add_fusion on it replaces. */
+const GRAPH_MACRO = "LinkerFusion";
+
+/** add_fusion's target: a clip by id, or a new clip from a frame for a length on a named track. */
+function fusionTarget(value: unknown): { clip: string } | { frame: number; duration: number; track: string } {
+  const { clip, frame, duration, track, ...rest } = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const name = track === undefined ? "Graphics" : typeof track === "string" && track.trim() && track.length <= 60 ? track.trim() : null;
+  if (typeof clip === "string" && clip && frame === undefined && duration === undefined && track === undefined && !Object.keys(rest).length) return { clip };
+  if (clip === undefined && Number.isInteger(frame) && Number.isInteger(duration) && (duration as number) > 0 && name && !Object.keys(rest).length) {
+    return { frame: frame as number, duration: duration as number, track: name };
+  }
+  throw new Error('target is {"clip": a video clip\'s id}, or {"frame": timeline frame, "duration": frames, "track": a track name}.');
+}
+
+/** Up to six frames to look at, from the first: the first, each keyframe, and the last. */
+function framesToCheck(graph: FusionGraph, length: number) {
+  const all = [...new Set([0, ...keyFrames(graph).filter((frame) => frame < length), length - 1])].sort((a, b) => a - b);
+  return all.length <= 6 ? all : [0, 1, 2, 3, 4, 5].map((i) => all[Math.round((i * (all.length - 1)) / 5)]!);
 }
 
 /** What Fusion didn't take of placed macros, for the agent to fix; empty when it took everything. */
@@ -424,15 +444,84 @@ const HANDLERS: Record<string, Handler> = {
     const titlesDir = context.titlesDir ?? fusionTitlesDir();
     const based = text(input.based_on);
     const { name: _name, based_on: _based, ...fields } = input;
+    if (input.graph !== undefined) {
+      const { graph: _graph, ...others } = fields;
+      if (based || Object.keys(others).length) throw new Error(`A graph design is its name and graph, without ${[...(based ? ["based_on"] : []), ...Object.keys(others)].join(", ")}.`);
+      const graph = parseGraph(input.graph);
+      const files = saveDesign(titlesDir, { kind: "graph", name, graph }, serialize(graph, GRAPH_MACRO).setting);
+      const controls = graph.controls.map((control) => control.name);
+      return {
+        design: name,
+        kind: "graph",
+        ...(controls.length ? { controls } : {}),
+        files,
+        note: `add_fusion takes design "${name}" from now on, in every project on this computer${controls.length ? ", with values for its controls" : ""}. Resolve lists it under "${DESIGNS_FOLDER}" in its Effects library, ${readsPicture(graph) ? "Effects" : "Titles"}, after its next restart, for the user to drag in by hand.`,
+      };
+    }
     // Without based_on, a saved design of that name changes, or a new one starts from the stock lower third.
-    const saved = savedDesigns(titlesDir).find((design) => design.name.toLowerCase() === name.toLowerCase());
+    const saved = savedDesigns(titlesDir).find((design): design is TextDesign => design.kind !== "graph" && design.name.toLowerCase() === name.toLowerCase());
     const base = based ? findDesign(titlesDir, based) : (saved ?? STOCK.lower_third);
+    if (base.kind === "graph") throw new Error(`"${base.name}" is a graph design: pass graph to save one.`);
     const design = changeDesign(base, name, fields);
     const files = saveDesign(titlesDir, design, librarySetting(design));
     return {
       design,
       files,
       note: `add_animated_title takes design "${name}" from now on, in every project on this computer. Resolve lists it under "${DESIGNS_FOLDER}" in its Effects library, Titles, after its next restart, for the user to drag in by hand.`,
+    };
+  },
+
+  async add_fusion(connection, input, context) {
+    if ((input.graph === undefined) === (input.design === undefined)) throw new Error("Pass graph, or design: a graph design saved with save_design.");
+    const name = text(input.design);
+    const design = name ? findDesign(context.titlesDir ?? fusionTitlesDir(), name, "graph") : null;
+    const graph = withValues(design ? design.graph : parseGraph(input.graph), input.values);
+    const target = fusionTarget(input.target);
+    const onClip = "clip" in target;
+    if (!onClip && readsPicture(graph)) throw new Error(`The graph reads ${PICTURE}, a clip's picture, so it is a clip's effect: pass target {"clip": its id}.`);
+    serialize(graph, GRAPH_MACRO);
+
+    type Read = { id: string; name: string; start_frame: number; video: { items: { id: string; start: number; end: number }[] }[] };
+    const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", ...(onClip ? {} : { from_frame: target.frame, to_frame: target.frame }) }, 30);
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    let where: Where;
+    let start: number;
+    if (onClip) {
+      const clip = read.video.flatMap((track) => track.items).find((item) => item.id === target.clip);
+      if (!clip) throw new Error(`There is no video clip ${target.clip} on "${read.name}". get_timeline lists its clips.`);
+      where = { item: clip.id };
+      start = clip.start;
+      checkKeys(graph, clip.end - clip.start);
+    } else {
+      if (target.frame < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
+      where = { start: target.frame, frames: target.duration };
+      start = target.frame;
+      checkKeys(graph, target.duration);
+    }
+
+    const result = await placeFusion(connection, { timeline: read.id, track_name: onClip ? undefined : target.track }, [{ graph, macro: GRAPH_MACRO, ...where }]);
+    const placed = result.placed[0]!;
+    if (!placed.pasted) {
+      throw new Error(
+        onClip
+          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.`
+          : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it. Take it off with remove_clips.`,
+      );
+    }
+    const notes = [...placed.notes, ...(onClip && !readsPicture(graph) ? [`The graph doesn't read ${PICTURE}, so the clip's own picture doesn't show.`] : [])];
+    const check = framesToCheck(graph, placed.end - placed.start).map((offset) => placed.start + offset);
+    return {
+      timeline: read.name,
+      id: placed.id,
+      ...(onClip ? { effect: placed.replaced ? "replaced the clip's earlier add_fusion effect" : "added" } : { track: placed.track }),
+      start: placed.start,
+      end: placed.end,
+      ...(design ? { design: design.name } : {}),
+      ...(notes.length ? { notes } : {}),
+      ...notTaken([placed]),
+      check: `Look with view_frames at ${check.join(", ")}: the first frame, the keyframes and the last.`,
     };
   },
 

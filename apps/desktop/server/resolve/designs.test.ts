@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { changeDesign, designName, findDesign, fusionTitlesDir, MOTIONS, saveDesign, savedDesigns, STOCK } from "./designs.ts";
+import { changeDesign, designName, findDesign, fusionTitlesDir, MOTIONS, saveDesign, savedDesigns, STOCK, type GraphDesign } from "./designs.ts";
+import { parseGraph } from "./graph.ts";
 
 describe("designs", () => {
   it("takes changes to any field, and motions by name or effect by effect", () => {
@@ -75,8 +76,23 @@ describe("saved designs", () => {
     fs.writeFileSync(path.join(dir, "Linker AI", "Broken.json"), "{");
     fs.writeFileSync(path.join(dir, "Linker AI", "Wrong.json"), JSON.stringify({ kind: "title", name: "Wrong", size: 9 }));
     expect(fs.readdirSync(path.join(dir, "Linker AI")).sort()).toEqual(["Broken.json", "Wrong.json", "northwind card.json", "northwind card.setting"]);
-    expect(savedDesigns(dir).map((design) => [design.name, design.size])).toEqual([["northwind card", 0.1]]);
+    expect(savedDesigns(dir).map((design) => [design.name, design.kind === "title" && design.size])).toEqual([["northwind card", 0.1]]);
     expect(() => findDesign(dir, "Wrong")).toThrow('There is no design "Wrong". Titles: lower_third, title, northwind card. Captions: clean, highlight, pop, boxed.');
+  });
+
+  it("keeps a graph, its .setting with Resolve's effects when it is a clip's effect, and moves it when that changes", () => {
+    const dir = titles();
+    const effects = path.join(path.dirname(dir), "Effects", "Linker AI");
+    const glitch: GraphDesign = { kind: "graph", name: "Glitch", graph: parseGraph({ tools: { Shift: { type: "Transform", inputs: { Input: { from: "MediaIn1" } } } }, output: "Shift" }) };
+    saveDesign(dir, glitch, "effect");
+    expect(fs.readdirSync(path.join(dir, "Linker AI"))).toEqual(["Glitch.json"]);
+    expect(fs.readdirSync(effects)).toEqual(["Glitch.setting"]);
+    expect(findDesign(dir, "glitch", "graph")).toEqual(glitch);
+    expect(() => findDesign(dir, "Glitch", "title")).toThrow('"Glitch" is a design for add_fusion. Titles: lower_third, title. Captions: clean, highlight, pop, boxed. Graphs: Glitch.');
+    // Drawn over the picture instead, it is a title.
+    saveDesign(dir, { ...glitch, name: "glitch", graph: parseGraph({ tools: { Sky: { type: "Background" } }, output: "Sky" }) }, "title");
+    expect(fs.readdirSync(path.join(dir, "Linker AI")).sort()).toEqual(["glitch.json", "glitch.setting"]);
+    expect(fs.readdirSync(effects)).toEqual([]);
   });
 
   it("finds Resolve's titles folder on each system", () => {

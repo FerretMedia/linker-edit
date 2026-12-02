@@ -3,13 +3,15 @@
 # - An overlay starts as Resolve's own Text+ title, which every Resolve has, so a macro made a moment ago needs no
 #   restart: it is inserted at its frame and made its length, and its comp gets the macro in place of the Text+. Overlays
 #   go on the video track `track`, or the top track named track_name when it is free for all of them, or a new top track.
+# - A clip's effect goes into the clip's own comp, between MediaOut1 and what fed it, and the macro's MainInput1 reads
+#   that. Its earlier macro of the same name is replaced; anything else in the comp stays.
 # Each placement says which of the macro's tools Fusion didn't make, and which inputs the ones it made don't have.
-# ARGS: timeline, track_name, track, placements [{start, frames, setting, macro, expect {tool: [input ids]}}]
+# ARGS: timeline, track_name, track, placements [{start, frames | item, setting, macro, expect {tool: [input ids]}}]
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 require_ai(t)
 placements = ARGS["placements"]
-overlays = placements
+overlays = [x for x in placements if "item" not in x]
 
 
 def free(index):
@@ -31,6 +33,11 @@ p.SetCurrentTimeline(t)
 
 def regid(tool):
     return (call(tool, "GetAttrs") or {}).get("TOOLS_RegID")
+
+
+def feeding(tool):
+    """The output that feeds a tool's main input, or None."""
+    return call(call(tool, "FindMainInput", 1), "GetConnectedOutput")
 
 
 def paste(comp, x):
@@ -99,4 +106,28 @@ def overlay(x):
     return dict(placed, **check(comp, x["expect"])) if pasted else placed
 
 
-result = {"timeline": call(t, "GetName"), "track": track, "placed": [overlay(x) for x in placements]}
+def effect(x):
+    item = items_by_id(t, [x["item"]])[0]
+    if (call(item, "GetTrackTypeAndIndex") or ["video"])[0] != "video":
+        raise Refused(f"{x['item']} is an audio clip. A Fusion effect goes on a video clip.")
+    comp = call(item, "GetFusionCompByIndex", 1) if (call(item, "GetFusionCompCount") or 0) > 0 else call(item, "AddFusionComp")
+    if not comp:
+        raise Refused(f"Resolve didn't give clip {x['item']} a Fusion composition.")
+    output = call(comp, "FindTool", "MediaOut1")
+    if not output:
+        raise Refused(f"Clip {x['item']}'s Fusion composition has no MediaOut1, so nothing in it would show.")
+    # What fed this macro's earlier version, or MediaOut1; the clip's own picture when Resolve doesn't say.
+    old = call(comp, "FindTool", x["macro"])
+    source = feeding(old if old else output) or next((tool for tool in (call(comp, "GetToolList", False, "MediaIn") or {}).values()), None)
+    if old:
+        call(old, "Delete")
+    group = paste(comp, x)
+    pasted = bool(group and call(output, "ConnectInput", "Input", group))
+    notes = []
+    if pasted and x.get("picture") and not (source and call(group, "ConnectInput", "MainInput1", source)):
+        notes.append(f"Resolve didn't connect clip {x['item']}'s picture to the effect: open its Fusion page and connect MediaIn1 to {x['macro']}.")
+    placed = {"id": x["item"], "start": call(item, "GetStart"), "end": call(item, "GetEnd"), "replaced": bool(old), "pasted": pasted, "notes": notes}
+    return dict(placed, **check(comp, x["expect"])) if pasted else placed
+
+
+result = {"timeline": call(t, "GetName"), "track": track, "placed": [effect(x) if "item" in x else overlay(x) for x in placements]}

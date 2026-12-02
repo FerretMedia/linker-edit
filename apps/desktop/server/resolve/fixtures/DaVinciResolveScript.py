@@ -305,6 +305,10 @@ class Comp:
                 name = given.group(1).strip('[]"')
                 if name not in STATE.get("lacking", {}).get(dict(self.tools)[tool], []) and name not in self.inputs[tool]:
                     self.inputs[tool].append(name)
+        # A published input is one the tool has too, unless Fusion's tool of that RegID lacks it.
+        for op, name in re.findall(r'\t{5}SourceOp = "(\w+)",\n\t{5}Source = "([\w.]+)",', text):
+            if op in self.inputs and name not in STATE.get("lacking", {}).get(dict(self.tools)[op], []) and name not in self.inputs[op]:
+                self.inputs[op].append(name)
         log("Paste", self.data["id"], macro, text)
 
 
