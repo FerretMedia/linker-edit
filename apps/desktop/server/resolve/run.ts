@@ -9,8 +9,9 @@ import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
-import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES } from "./designs.ts";
-import { captionLimits, compileCaption, compileTitle, librarySetting, type Compiled } from "./fusion.ts";
+import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES, type TextDesign } from "./designs.ts";
+import { captionLimits, compileCaption, compileTitle, librarySetting } from "./fusion.ts";
+import { checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
@@ -136,36 +137,81 @@ async function textOfRecord(
   return { ...read, track, kept, uncorrected: read.subtitles.filter((item) => fixed(item) !== item.text).length };
 }
 
-/** A Fusion title place_titles.py made, from the Text+ it inserted. pasted: false when the design didn't take. */
-interface PlacedTitle {
+/** Where a macro goes: on top of the timeline from a frame for a length, or into a clip as its effect. */
+type Where = { start: number; frames: number } | { item: string };
+
+/**
+ * A macro place_fusion.py placed: a new clip with it (on a track), or a clip it is the effect of. pasted: false when
+ * Fusion didn't take it. missing, unknown and unread: the macro's tools Fusion didn't make, the inputs the ones it made
+ * don't have, and those whose inputs Resolve didn't list.
+ */
+interface Placed {
   id: string;
-  track: number;
+  track?: number;
   start: number;
   end: number;
   pasted: boolean;
+  /** An effect that replaced the clip's earlier one of the same name. */
+  replaced?: boolean;
   notes: string[];
+  missing?: string[];
+  unknown?: Record<string, string[]>;
+  unread?: string[];
 }
 
 /**
- * Places compiled titles on a timeline with place_titles.py. Each macro goes to a .setting file of its own for Fusion
- * to read, deleted once Resolve has it.
+ * Places graphs as macros on a timeline with place_fusion.py. Each macro goes to a .setting file of its own for Fusion
+ * to read, deleted once Resolve has it. Overlays go on the track `track`, or on the top track named track_name.
  */
-async function placeTitles(
+async function placeFusion(
   connection: ResolveConnection,
-  target: { timeline: string; track_name: string; track?: number },
-  titles: { start: number; compiled: Compiled }[],
-): Promise<{ track: number; titles: PlacedTitle[] }> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-titles-"));
+  target: { timeline: string; track_name?: string; track?: number },
+  placements: ({ graph: FusionGraph; macro: string } & Where)[],
+): Promise<{ track: number | null; placed: Placed[] }> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-fusion-"));
   try {
-    const files = titles.map(({ start, compiled }, i) => {
+    const files = placements.map(({ graph, macro, ...where }, i) => {
       const file = path.join(dir, `${i}.setting`);
-      fs.writeFileSync(file, compiled.setting);
-      return { start, frames: compiled.frames, setting: file, macro: compiled.macro };
+      const { setting, expect } = serialize(graph, macro);
+      fs.writeFileSync(file, setting);
+      return { ...where, setting: file, macro, expect, picture: readsPicture(graph) };
     });
-    return await connection.runScript<{ track: number; titles: PlacedTitle[] }>("place_titles", { ...target, titles: files }, 60);
+    return await connection.runScript<{ track: number | null; placed: Placed[] }>("place_fusion", { ...target, placements: files }, 60);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** add_fusion's macro: a clip has one, which the next add_fusion on it replaces. */
+const GRAPH_MACRO = "LinkerFusion";
+
+/** add_fusion's target: a clip by id, or a new clip from a frame for a length on a named track. */
+function fusionTarget(value: unknown): { clip: string } | { frame: number; duration: number; track: string } {
+  const { clip, frame, duration, track, ...rest } = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const name = track === undefined ? "Graphics" : typeof track === "string" && track.trim() && track.length <= 60 ? track.trim() : null;
+  if (typeof clip === "string" && clip && frame === undefined && duration === undefined && track === undefined && !Object.keys(rest).length) return { clip };
+  if (clip === undefined && Number.isInteger(frame) && Number.isInteger(duration) && (duration as number) > 0 && name && !Object.keys(rest).length) {
+    return { frame: frame as number, duration: duration as number, track: name };
+  }
+  throw new Error('target is {"clip": a video clip\'s id}, or {"frame": timeline frame, "duration": frames, "track": a track name}.');
+}
+
+/** Up to six frames to look at, from the first: the first, each keyframe, and the last. */
+function framesToCheck(graph: FusionGraph, length: number) {
+  const all = [...new Set([0, ...keyFrames(graph).filter((frame) => frame < length), length - 1])].sort((a, b) => a - b);
+  return all.length <= 6 ? all : [0, 1, 2, 3, 4, 5].map((i) => all[Math.round((i * (all.length - 1)) / 5)]!);
+}
+
+/** What Fusion didn't take of placed macros, for the agent to fix; empty when it took everything. */
+function notTaken(placed: Placed[]) {
+  const missing = [...new Set(placed.flatMap((each) => each.missing ?? []))];
+  const unknown = Object.fromEntries(placed.flatMap((each) => Object.entries(each.unknown ?? {})));
+  const unread = [...new Set(placed.flatMap((each) => each.unread ?? []))];
+  return {
+    ...(missing.length ? { missing_tools: missing } : {}),
+    ...(Object.keys(unknown).length ? { unknown_inputs: unknown } : {}),
+    ...(unread.length ? { inputs_not_checked: unread } : {}),
+  };
 }
 
 /** add_captions' corrections: heard → written, one word each. */
@@ -373,7 +419,7 @@ const HANDLERS: Record<string, Handler> = {
     if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
     const compiled = compileTitle(design, { text: words, subtitle: text(input.subtitle) }, frame, duration);
 
-    const title = (await placeTitles(connection, { timeline: read.id, track_name: "Titles" }, [{ start, compiled }])).titles[0]!;
+    const title = (await placeFusion(connection, { timeline: read.id, track_name: "Titles" }, [{ graph: compiled.graph, macro: compiled.macro, start, frames: compiled.frames }])).placed[0]!;
     if (!title.pasted) {
       throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it. Take it off with remove_clips.`);
     }
@@ -387,6 +433,7 @@ const HANDLERS: Record<string, Handler> = {
       design: design.name,
       lines: compiled.lines,
       ...(title.notes.length ? { notes: title.notes } : {}),
+      ...notTaken([title]),
       check: `Look with view_frames at ${check.join(", ")}: in place after the way in, the middle, and the last frame before the way out.`,
     };
   },
@@ -397,15 +444,84 @@ const HANDLERS: Record<string, Handler> = {
     const titlesDir = context.titlesDir ?? fusionTitlesDir();
     const based = text(input.based_on);
     const { name: _name, based_on: _based, ...fields } = input;
+    if (input.graph !== undefined) {
+      const { graph: _graph, ...others } = fields;
+      if (based || Object.keys(others).length) throw new Error(`A graph design is its name and graph, without ${[...(based ? ["based_on"] : []), ...Object.keys(others)].join(", ")}.`);
+      const graph = parseGraph(input.graph);
+      const files = saveDesign(titlesDir, { kind: "graph", name, graph }, serialize(graph, GRAPH_MACRO).setting);
+      const controls = graph.controls.map((control) => control.name);
+      return {
+        design: name,
+        kind: "graph",
+        ...(controls.length ? { controls } : {}),
+        files,
+        note: `add_fusion takes design "${name}" from now on, in every project on this computer${controls.length ? ", with values for its controls" : ""}. Resolve lists it under "${DESIGNS_FOLDER}" in its Effects library, ${readsPicture(graph) ? "Effects" : "Titles"}, after its next restart, for the user to drag in by hand.`,
+      };
+    }
     // Without based_on, a saved design of that name changes, or a new one starts from the stock lower third.
-    const saved = savedDesigns(titlesDir).find((design) => design.name.toLowerCase() === name.toLowerCase());
+    const saved = savedDesigns(titlesDir).find((design): design is TextDesign => design.kind !== "graph" && design.name.toLowerCase() === name.toLowerCase());
     const base = based ? findDesign(titlesDir, based) : (saved ?? STOCK.lower_third);
+    if (base.kind === "graph") throw new Error(`"${base.name}" is a graph design: pass graph to save one.`);
     const design = changeDesign(base, name, fields);
     const files = saveDesign(titlesDir, design, librarySetting(design));
     return {
       design,
       files,
       note: `add_animated_title takes design "${name}" from now on, in every project on this computer. Resolve lists it under "${DESIGNS_FOLDER}" in its Effects library, Titles, after its next restart, for the user to drag in by hand.`,
+    };
+  },
+
+  async add_fusion(connection, input, context) {
+    if ((input.graph === undefined) === (input.design === undefined)) throw new Error("Pass graph, or design: a graph design saved with save_design.");
+    const name = text(input.design);
+    const design = name ? findDesign(context.titlesDir ?? fusionTitlesDir(), name, "graph") : null;
+    const graph = withValues(design ? design.graph : parseGraph(input.graph), input.values);
+    const target = fusionTarget(input.target);
+    const onClip = "clip" in target;
+    if (!onClip && readsPicture(graph)) throw new Error(`The graph reads ${PICTURE}, a clip's picture, so it is a clip's effect: pass target {"clip": its id}.`);
+    serialize(graph, GRAPH_MACRO);
+
+    type Read = { id: string; name: string; start_frame: number; video: { items: { id: string; start: number; end: number }[] }[] };
+    const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", ...(onClip ? {} : { from_frame: target.frame, to_frame: target.frame }) }, 30);
+    if (!read.name.startsWith("AI - ")) {
+      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
+    }
+    let where: Where;
+    let start: number;
+    if (onClip) {
+      const clip = read.video.flatMap((track) => track.items).find((item) => item.id === target.clip);
+      if (!clip) throw new Error(`There is no video clip ${target.clip} on "${read.name}". get_timeline lists its clips.`);
+      where = { item: clip.id };
+      start = clip.start;
+      checkKeys(graph, clip.end - clip.start);
+    } else {
+      if (target.frame < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
+      where = { start: target.frame, frames: target.duration };
+      start = target.frame;
+      checkKeys(graph, target.duration);
+    }
+
+    const result = await placeFusion(connection, { timeline: read.id, track_name: onClip ? undefined : target.track }, [{ graph, macro: GRAPH_MACRO, ...where }]);
+    const placed = result.placed[0]!;
+    if (!placed.pasted) {
+      throw new Error(
+        onClip
+          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.${placed.replaced ? " Its earlier add_fusion effect is gone; the clip shows its picture as it was before that." : ""}`
+          : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it. Take it off with remove_clips.`,
+      );
+    }
+    const notes = [...placed.notes, ...(onClip && !readsPicture(graph) ? [`The graph doesn't read ${PICTURE}, so the clip's own picture doesn't show.`] : [])];
+    const check = framesToCheck(graph, placed.end - placed.start).map((offset) => placed.start + offset);
+    return {
+      timeline: read.name,
+      id: placed.id,
+      ...(onClip ? { effect: placed.replaced ? "replaced the clip's earlier add_fusion effect" : "added" } : { track: placed.track }),
+      start: placed.start,
+      end: placed.end,
+      ...(design ? { design: design.name } : {}),
+      ...(notes.length ? { notes } : {}),
+      ...notTaken([placed]),
+      check: `Look with view_frames at ${check.join(", ")}: the first frame, the keyframes and the last.`,
     };
   },
 
@@ -446,7 +562,7 @@ const HANDLERS: Record<string, Handler> = {
       { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
       30,
     );
-    // place_titles refuses it too; this saves transcribing first.
+    // place_fusion refuses it too; this saves transcribing first.
     if (!read.name.startsWith("AI - ")) {
       throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
     }
@@ -500,14 +616,14 @@ const HANDLERS: Record<string, Handler> = {
 
     // One Fusion title per caption, on a "Captions" track the first script picks and the others keep to.
     const compiled = captions.map((caption) => compileCaption(design, caption, frame));
-    const placed: PlacedTitle[] = [];
+    const placed: Placed[] = [];
     let captionTrack: number | undefined;
     for (let i = 0; i < compiled.length; i += CAPTIONS_PER_SCRIPT) {
       if (context.signal?.aborted) throw new Error(`Stopped by the user after ${placed.length} of ${compiled.length} captions: ${placed.map((title) => title.id).join(", ")}.`);
-      const batch = compiled.slice(i, i + CAPTIONS_PER_SCRIPT).map((caption) => ({ start: read.start_frame + caption.start, compiled: caption }));
-      const result = await placeTitles(connection, { timeline: read.id, track_name: "Captions", ...(captionTrack ? { track: captionTrack } : {}) }, batch);
-      captionTrack = result.track;
-      placed.push(...result.titles);
+      const batch = compiled.slice(i, i + CAPTIONS_PER_SCRIPT).map((caption) => ({ graph: caption.graph, macro: caption.macro, start: read.start_frame + caption.start, frames: caption.frames }));
+      const result = await placeFusion(connection, { timeline: read.id, track_name: "Captions", ...(captionTrack ? { track: captionTrack } : {}) }, batch);
+      captionTrack = result.track ?? undefined;
+      placed.push(...result.placed);
     }
     if (!("missing" in record)) await connection.runScript("subtitles", { timeline: read.id, enabled: false }, 30);
     const plain = placed.filter((title) => !title.pasted).map((title) => title.id);
@@ -527,6 +643,7 @@ const HANDLERS: Record<string, Handler> = {
           }),
       ...(plain.length ? { not_designed: `Resolve didn't take the design into ${plain.length} of the clips, which are plain Text+ titles: ${plain.join(", ")}. Take them off with remove_clips.` } : {}),
       ...(notes.length ? { notes: notes.length > 5 ? [...notes.slice(0, 5), `And ${notes.length - 5} more like these.`] : notes } : {}),
+      ...notTaken(placed),
       ...(failed.length ? { not_transcribed: failed } : {}),
       check: "Look with view_frames at a few word times. Check names and numbers below: fix them with corrections.",
       captions: captions.map((caption) => `${frameOf(caption.start)}-${frameOf(caption.end)}: ${caption.lines.map((line) => line.map((word) => word.text).join(" ")).join(" / ")}`),

@@ -1,10 +1,11 @@
-// Text designs: the look and motion of Linker-Edit's Fusion titles, for titles (lower thirds, title cards) and for
-// captions. The stock designs are built in; an agent saves its own with save_design, as JSON next to the .setting
-// Resolve lists under "Linker AI" in its Effects library. The fields are both the save_design schema and the check on
-// what an agent passes.
+// Designs: the look and motion of Linker-Edit's Fusion titles, for titles (lower thirds, title cards) and for
+// captions, and the agent's own Fusion graphs for add_fusion. The stock designs are built in; an agent saves its own
+// with save_design, as JSON next to the .setting Resolve lists under "Linker AI" in its Effects library. The text
+// design fields are both the save_design schema and the check on what an agent passes.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { parseGraph, readsPicture, type FusionGraph } from "./graph.ts";
 
 /** "#RRGGBB", or "#RRGGBBAA" with an opacity, in capitals. */
 export type Color = string & { readonly __color: unique symbol };
@@ -81,6 +82,18 @@ export interface CaptionDesign extends Look {
 }
 
 export type TextDesign = TitleDesign | CaptionDesign;
+
+/** A Fusion graph the agent made, to place again with add_fusion. */
+export interface GraphDesign {
+  kind: "graph";
+  name: string;
+  graph: FusionGraph;
+}
+
+export type Design = TextDesign | GraphDesign;
+
+/** The tool that places each kind of design. */
+const PLACED_BY: Record<Design["kind"], string> = { title: "add_animated_title", caption: "add_captions", graph: "add_fusion" };
 
 const NONE: TitleMotion = { fade: false, slide: null, scale: 1, write_on: false, seconds: 0, easing: "linear", stagger: 0 };
 
@@ -432,7 +445,8 @@ export function changeDesign<D extends TextDesign>(base: D, name: string, given:
   return design as D;
 }
 
-// Saved designs: <name>.json, and the <name>.setting Resolve lists, in Linker-Edit's folder of Resolve's titles.
+// Saved designs: <name>.json, and the <name>.setting Resolve lists, in Linker-Edit's folder of Resolve's titles. The
+// .setting of a graph that is a clip's effect goes in Resolve's effects instead, for the user to drop on a clip.
 
 export const DESIGNS_FOLDER = "Linker AI";
 
@@ -457,12 +471,13 @@ export function designName(value: unknown): string {
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The designs saved in titlesDir. A file that isn't one is left out. */
-export function savedDesigns(titlesDir: string): TextDesign[] {
+export function savedDesigns(titlesDir: string): Design[] {
   const dir = path.join(titlesDir, DESIGNS_FOLDER);
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((file) => file.endsWith(".json")).sort() : [];
-  return files.flatMap((file) => {
+  return files.flatMap((file): Design[] => {
     try {
       const { kind, name, ...fields } = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as Record<string, unknown>;
+      if (kind === "graph") return [{ kind, name: designName(name), graph: parseGraph(fields.graph) }];
       const base: TextDesign | null = kind === "title" ? STOCK.lower_third : kind === "caption" ? STOCK.clean : null;
       return base ? [changeDesign(base, designName(name), fields)] : [];
     } catch {
@@ -472,25 +487,31 @@ export function savedDesigns(titlesDir: string): TextDesign[] {
 }
 
 /** A stock or saved design by name, in any case, of a kind when one is asked for. Throws a message listing the designs. */
-export function findDesign(titlesDir: string, name: string): TextDesign;
-export function findDesign<K extends TextDesign["kind"]>(titlesDir: string, name: string, kind: K): Extract<TextDesign, { kind: K }>;
-export function findDesign(titlesDir: string, name: string, kind?: TextDesign["kind"]): TextDesign {
+export function findDesign(titlesDir: string, name: string): Design;
+export function findDesign<K extends Design["kind"]>(titlesDir: string, name: string, kind: K): Extract<Design, { kind: K }>;
+export function findDesign(titlesDir: string, name: string, kind?: Design["kind"]): Design {
   const all = [...Object.values<TextDesign>(STOCK), ...savedDesigns(titlesDir)];
   const found = all.find((design) => sameName(design.name, name));
-  const names = (of: TextDesign["kind"]) => all.filter((design) => design.kind === of).map((design) => design.name).join(", ");
-  const list = `Titles: ${names("title")}. Captions: ${names("caption")}.`;
+  const names = (of: Design["kind"]) => all.filter((design) => design.kind === of).map((design) => design.name).join(", ");
+  const list = `Titles: ${names("title")}. Captions: ${names("caption")}.${names("graph") ? ` Graphs: ${names("graph")}.` : ""}`;
   if (!found) throw new Error(`There is no design "${name}". ${list}`);
-  if (kind && found.kind !== kind) throw new Error(`"${found.name}" is a design for ${found.kind === "title" ? "add_animated_title" : "add_captions"}. ${list}`);
+  if (kind && found.kind !== kind) throw new Error(`"${found.name}" is a design for ${PLACED_BY[found.kind]}. ${list}`);
   return found;
 }
 
 /** Writes a design and its .setting, in place of one of the same name in any case. Returns the two files. */
-export function saveDesign(titlesDir: string, design: TextDesign, setting: string): { json: string; setting: string } {
+export function saveDesign(titlesDir: string, design: Design, setting: string): { json: string; setting: string } {
   const dir = path.join(titlesDir, DESIGNS_FOLDER);
+  const effects = path.join(path.dirname(titlesDir), "Effects", DESIGNS_FOLDER);
+  const settingDir = design.kind === "graph" && readsPicture(design.graph) ? effects : dir;
+  const keep = [path.join(dir, `${design.name}.json`), path.join(settingDir, `${design.name}.setting`)];
+  fs.mkdirSync(settingDir, { recursive: true });
   fs.mkdirSync(dir, { recursive: true });
-  for (const file of fs.readdirSync(dir)) {
-    const base = file.replace(/\.(json|setting)$/, "");
-    if (base !== file && base !== design.name && sameName(base, design.name)) fs.rmSync(path.join(dir, file));
+  for (const folder of [dir, effects].filter((folder) => fs.existsSync(folder))) {
+    for (const file of fs.readdirSync(folder)) {
+      const base = file.replace(/\.(json|setting)$/, "");
+      if (base !== file && sameName(base, design.name) && !keep.includes(path.join(folder, file))) fs.rmSync(path.join(folder, file));
+    }
   }
   const write = (file: string, text: string) => {
     fs.writeFileSync(`${file}.tmp`, text);
@@ -498,7 +519,7 @@ export function saveDesign(titlesDir: string, design: TextDesign, setting: strin
     return file;
   };
   return {
-    json: write(path.join(dir, `${design.name}.json`), `${JSON.stringify(design, null, 2)}\n`),
-    setting: write(path.join(dir, `${design.name}.setting`), setting),
+    json: write(keep[0]!, `${JSON.stringify(design, null, 2)}\n`),
+    setting: write(keep[1]!, setting),
   };
 }

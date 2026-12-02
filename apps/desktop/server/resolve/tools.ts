@@ -441,14 +441,50 @@ const tools: ResolveTool[] = [
     },
   },
   {
+    name: "add_fusion",
+    kind: "write",
+    description: `Adds any Fusion animation to an AI timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls publish inputs to the Inspector. Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        graph: {
+          type: "object",
+          description: 'The animation: {"tools": {name: {"type": RegID, "inputs": {id: value}}}, "output": a tool\'s name, "controls": [{"tool", "input", "name"}]}. The fusion-animation skill has the format.',
+          properties: {
+            tools: { type: "object", additionalProperties: { type: "object", properties: { type: { type: "string" }, inputs: { type: "object" } }, required: ["type"] } },
+            output: { type: "string" },
+            controls: {
+              type: "array",
+              items: { type: "object" },
+              description: 'Inputs in the Inspector: {"tool", "input": an input id or a list of them for a row, "name"}.',
+            },
+            ease: { type: "string" },
+          },
+          required: ["tools", "output"],
+        },
+        design: { type: "string", description: "A graph design saved with save_design, by name, in place of graph." },
+        values: { type: "object", description: "Values for the graph's controls by name, for this placement only: a number, text, a point [x, y], or a list for a control that sets several inputs." },
+        target: {
+          type: "object",
+          description: 'Where it goes: {"clip": a video clip\'s id from get_timeline} for an effect on that clip, or {"frame": the timeline frame it starts at, "duration": frames, "track": a video track\'s name, "Graphics" by default}.',
+          properties: { clip: { type: "string" }, frame: { type: "integer" }, duration: { type: "integer" }, track: { type: "string" } },
+        },
+      },
+      required: ["target"],
+    },
+    timeout: 60,
+  },
+  {
     name: "save_design",
     kind: "view",
-    description: `Saves a design of your own for add_animated_title (a title design) or add_captions (a caption design), or changes one you saved: its look and how it comes in and goes out. It starts from based_on, which also sets its kind, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), and for titles write_on (letter by letter), each part taking seconds at a pace (easing), and for titles stagger seconds apart. A caption design also sets the words and lines on screen at once, the color of the word being said, and whether words appear as they are said. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
+    description: `Saves a design of your own for add_animated_title (a title design), add_captions (a caption design) or add_fusion (a graph design: pass its graph, as add_fusion takes one, and nothing else), or changes one you saved: its look and how it comes in and goes out. It starts from based_on, which also sets its kind, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), and for titles write_on (letter by letter), each part taking seconds at a pace (easing), and for titles stagger seconds apart. A caption design also sets the words and lines on screen at once, the color of the word being said, and whether words appear as they are said. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
     inputSchema: {
       type: "object",
       properties: {
         name: { type: "string", description: "Its name, up to 60 characters: the user sees it in Resolve's Effects library. Not a stock design's." },
         based_on: { type: "string", description: `A stock design or a saved one to start from. Titles: ${stock("title")}. Captions: ${stock("caption")}.` },
+        graph: { type: "object", description: "A graph design's whole graph, as add_fusion takes it. Its controls become the design's values." },
         ...DESIGN_SCHEMA,
       },
       required: ["name"],

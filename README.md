@@ -24,7 +24,8 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Silence cutting.** It finds pauses straight from the audio, quickly and precisely, and builds a tightened timeline from what's left.
 - **Delivery and exchange.** It renders timelines to files with any Resolve preset, format or size, and exports or imports OTIO, EDL, FCPXML and AAF.
 - **Titles, color and selects.** It adds animated lower thirds and title cards as Resolve's own Fusion titles, so you change their words, font and colors in the Inspector and their keyframes on the Fusion page. It applies LUTs and CDLs or copies a grade between shots, detects scene cuts, and files selects into bins with colors, flags and notes.
-- **Title and caption designs of its own.** The agent designs a brand's titles and captions (font, colors, accent, the highlighted word, and how they come in and go out) and uses a design it saved right away, in every project on that computer. Each design is two files in Resolve's own titles folder, under `Fusion/Templates/Edit/Titles/Linker AI`: a `.setting` that Resolve lists in its Effects library after its next restart, and a `.json` the agent reads. Delete both to remove a design.
+- **Any Fusion animation.** The agent builds Fusion comps node by node: shapes, backgrounds, particles, text animated letter by letter, logo reveals and glitches on a clip of their own, or a zoom, shake or mask reveal on one of your clips. Each is a Fusion comp you open and change on the Fusion page, with its main settings in the Inspector; nothing is rendered into a video file. An effect on a clip goes into that clip's own Fusion comp as one `LinkerFusion` node; to take it off, delete that node on the Fusion page and connect `MediaIn1` to `MediaOut1`, or go back to an earlier version in the edit history. An animation on a clip of its own goes like any clip.
+- **Title, caption and animation designs of its own.** The agent designs a brand's titles and captions (font, colors, accent, the highlighted word, and how they come in and go out), and saves animations it built to reuse with other values, and uses a design it saved right away, in every project on that computer. Each design is two files in Resolve's own templates folder, under `Fusion/Templates/Edit/Titles/Linker AI` (an effect for a clip under `Edit/Effects/Linker AI`): a `.setting` that Resolve lists in its Effects library after its next restart, and a `.json` the agent reads. Delete both to remove a design.
 - **Edit history.** Every change to your Resolve project is saved to Git with what was asked and what changed, so you can ask the agent what it did, or to undo it.
 - **Preview in the app.** Watch what the agent made beside the chat: a cut preview of it or any earlier version right away, or a full render with color and effects.
 - **Live Resolve status** in the header: whether Resolve is reachable, and which project and timeline are open.
@@ -144,14 +145,14 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - looking at the project: `resolve_context`, `list_timelines`, `get_timeline`, `list_media`, `get_clip_properties`, `get_transcription`, `render_options`;
   - looking at footage: `view_frames`, which moves Resolve's playhead and puts it back, and `find_silences`;
   - `export_timeline`, which only writes a file into the project folder;
-  - `save_design`, which only writes a title design into Resolve's titles folder;
+  - `save_design`, which only writes a design into Resolve's titles or effects folder;
   - `set_current_timeline`, which only changes which timeline Resolve shows;
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);
   - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude, Codex and Antigravity alike.
   - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
-  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and in a design also adds each caption as a Fusion title, the word being said highlighted. Text in the picture is always Resolve's own titles and subtitles, never text rendered into a video or image file.
+  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_fusion`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and in a design also adds each caption as a Fusion title, the word being said highlighted. `add_fusion` puts a Fusion comp on a clip of its own or into one of the timeline's clips. Text and animation in the picture are always Resolve's own titles, Fusion comps and subtitles, never rendered into a video or image file.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
 - **Changes to a brief always ask**, with full access too: new rules for a brand, sub-brand or series (`save_brief`) and a lesson from your feedback (`add_lesson`) steer every later edit, so you accept or decline each. The agent's own notes on an example video (`save_example`) don't ask. See [Teaching it a brand](#teaching-it-a-brand).
@@ -355,13 +356,14 @@ What it can't do: it sees still frames, not motion, and it can't hear. It knows 
 
 ### Skills
 
-A skill says how one kind of work is done, such as color grading. The agent sees a list of them and reads one when the work needs it, so they don't fill every chat. Linker-Edit brings five, for every project, with or without a brand:
+A skill says how one kind of work is done, such as color grading. The agent sees a list of them and reads one when the work needs it, so they don't fill every chat. Linker-Edit brings six, for every project, with or without a brand:
 
 - `video-editing`: from a brief or footage to a checked first cut. It has a file for a talking head, an interview, a scripted video and a short vertical one.
 - `cutting-speech`: retakes, silences, filler words.
 - `color-grading`: correct, match, then a look.
 - `sound`: choosing music, levels, loudness.
 - `titles-and-captions`: what to put on screen, and where.
+- `fusion-animation`: any animation as a Fusion comp, with Fusion's tools and worked examples.
 
 Bring your own skills by dropping them on the **Skills** card, or with **Import**: your own, for every project, in **Settings → Skills**; a brand's, sub-brand's or series' on the Brands page. Drop one `SKILL.md`, a skill's folder, a folder of many skills, or a `.zip` or `.skill` export, such as Claude's. Every `SKILL.md` makes its folder a skill, with its `references/`, `scripts/` and other text files; a loose `.md` file becomes a skill by itself. A skill of the same name is replaced whole. Hidden files, binaries and files over 256 KB are left out, and the app says which and why. One drop can be up to 8 MB.
 

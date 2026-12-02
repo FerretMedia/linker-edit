@@ -41,16 +41,18 @@
 			ViewInfo = GroupInfo { Pos = { 0, 0 } },
 			Tools = ordered() {
 				Canvas = Background {
+					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						TopLeftAlpha = Input { Value = 0, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 0 } },
 				},
 				CaptionText = PublishText {
+					NameSet = true,
 					Inputs = {
 						Value = Input { Value = "Your caption here", },
 					},
@@ -58,10 +60,10 @@
 				Base = TextPlus {
 					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						Font = Input { Value = "Open Sans", },
 						Style = Input { Value = "Bold", },
 						Size = Input { Value = 0.03646, },
@@ -89,34 +91,37 @@
 						Center = Input { Value = { 0.5, 0.09861 }, },
 						End = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, -165 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 50 } },
 				},
 				CaptionMove = Transform {
+					NameSet = true,
 					Inputs = {
 						Input = Input { SourceOp = "Base", Source = "Output", },
 						Center = Input { Value = { 0.5, 0.5 }, },
 						Pivot = Input { Value = { 0.5, 0.09861 }, },
 						Size = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, -33 } },
+					ViewInfo = OperatorInfo { Pos = { 220, 0 } },
 				},
 				CaptionMerge = Merge {
+					NameSet = true,
 					Inputs = {
 						Background = Input { SourceOp = "Canvas", Source = "Output", },
 						Foreground = Input { SourceOp = "CaptionMove", Source = "Output", },
 						PerformDepthMerge = Input { Value = 0, },
 						Blend = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 330, 0 } },
 				},
 				Stretcher = KeyStretcher {
+					NameSet = true,
 					Inputs = {
 						Keyframes = Input { SourceOp = "CaptionMerge", Source = "Output", },
 						SourceEnd = Input { Value = 60, },
 						StretchStart = Input { Value = 0, },
 						StretchEnd = Input { Value = 60, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 330, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 440, 0 } },
 				},
 			},
 		},

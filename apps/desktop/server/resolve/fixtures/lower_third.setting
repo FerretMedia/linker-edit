@@ -115,30 +115,33 @@
 			ViewInfo = GroupInfo { Pos = { 0, 0 } },
 			Tools = ordered() {
 				Canvas = Background {
+					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						TopLeftAlpha = Input { Value = 0, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 0 } },
 				},
 				Accent = Background {
+					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "AccentShape", Source = "Mask", },
 						TopLeftRed = Input { Value = 1, },
 						TopLeftGreen = Input { Value = 0.8314, },
 						TopLeftBlue = Input { Value = 0, },
 						TopLeftAlpha = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, -99 } },
+					ViewInfo = OperatorInfo { Pos = { 220, 0 } },
 				},
 				AccentShape = RectangleMask {
+					NameSet = true,
 					Inputs = {
 						Filter = Input { Value = FuID { "Fast Gaussian" }, },
 						MaskWidth = Input { Value = 1920, },
@@ -149,26 +152,39 @@
 						Width = Input { Value = 0.00417, },
 						Height = Input { Value = 0.06042, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 110, -99 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 50 } },
+				},
+				AccentPathY = BezierSpline {
+					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+					NameSet = true,
+					KeyFrames = {
+						[0] = { 0.39259, RH = { 5, 0.4642 } },
+						[15] = { 0.5, LH = { 10, 0.5 }, RH = { 45, 0.5 } },
+						[105] = { 0.5, LH = { 75, 0.5 }, RH = { 108.333, 0.5 } },
+						[115] = { 0.39259, LH = { 111.667, 0.4642 } },
+					},
 				},
 				AccentPath = XYPath {
+					NameSet = true,
 					ShowKeyPoints = false,
 					DrawMode = "ModifyOnly",
 					Inputs = {
 						X = Input { Value = 0.5, },
-						Y = Input { SourceOp = "AccentY", Source = "Value", },
+						Y = Input { SourceOp = "AccentPathY", Source = "Value", },
 					},
 				},
 				AccentMove = Transform {
+					NameSet = true,
 					Inputs = {
 						Input = Input { SourceOp = "Accent", Source = "Output", },
 						Center = Input { SourceOp = "AccentPath", Source = "Value", },
 						Pivot = Input { Value = { 0.05208, 0.22386 }, },
 						Size = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, -33 } },
+					ViewInfo = OperatorInfo { Pos = { 330, 0 } },
 				},
 				AccentClip = RectangleMask {
+					NameSet = true,
 					Inputs = {
 						Filter = Input { Value = FuID { "Fast Gaussian" }, },
 						MaskWidth = Input { Value = 1920, },
@@ -179,9 +195,10 @@
 						Width = Input { Value = 4, },
 						Height = Input { Value = 0.06042, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 110, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 100 } },
 				},
 				AccentMerge = Merge {
+					NameSet = true,
 					Inputs = {
 						Background = Input { SourceOp = "Canvas", Source = "Output", },
 						Foreground = Input { SourceOp = "AccentMove", Source = "Output", },
@@ -189,15 +206,15 @@
 						Blend = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "AccentClip", Source = "Mask", },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 440, 0 } },
 				},
 				Text = TextPlus {
 					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						Font = Input { Value = "Open Sans", },
 						Style = Input { Value = "Bold", },
 						Size = Input { Value = 0.03385, },
@@ -225,26 +242,39 @@
 						Center = Input { Value = { 0.06771, 0.24747 }, },
 						End = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 440, -99 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 150 } },
+				},
+				TextPathY = BezierSpline {
+					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+					NameSet = true,
+					KeyFrames = {
+						[3] = { 0.40009, RH = { 8, 0.4667 } },
+						[18] = { 0.5, LH = { 13, 0.5 }, RH = { 46.333, 0.5 } },
+						[103] = { 0.5, LH = { 74.667, 0.5 }, RH = { 106.667, 0.5 } },
+						[114] = { 0.40009, LH = { 110.333, 0.4667 } },
+					},
 				},
 				TextPath = XYPath {
+					NameSet = true,
 					ShowKeyPoints = false,
 					DrawMode = "ModifyOnly",
 					Inputs = {
 						X = Input { Value = 0.5, },
-						Y = Input { SourceOp = "TextY", Source = "Value", },
+						Y = Input { SourceOp = "TextPathY", Source = "Value", },
 					},
 				},
 				TextMove = Transform {
+					NameSet = true,
 					Inputs = {
 						Input = Input { SourceOp = "Text", Source = "Output", },
 						Center = Input { SourceOp = "TextPath", Source = "Value", },
 						Pivot = Input { Value = { 0.06771, 0.24747 }, },
 						Size = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 440, -33 } },
+					ViewInfo = OperatorInfo { Pos = { 220, 50 } },
 				},
 				TextClip = RectangleMask {
+					NameSet = true,
 					Inputs = {
 						Filter = Input { Value = FuID { "Fast Gaussian" }, },
 						MaskWidth = Input { Value = 1920, },
@@ -255,9 +285,10 @@
 						Width = Input { Value = 4, },
 						Height = Input { Value = 0.0562, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 330, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 200 } },
 				},
 				TextMerge = Merge {
+					NameSet = true,
 					Inputs = {
 						Background = Input { SourceOp = "AccentMerge", Source = "Output", },
 						Foreground = Input { SourceOp = "TextMove", Source = "Output", },
@@ -265,15 +296,15 @@
 						Blend = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "TextClip", Source = "Mask", },
 					},
-					ViewInfo = OperatorInfo { Pos = { 440, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 550, 0 } },
 				},
 				Subtitle = TextPlus {
 					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						Font = Input { Value = "Open Sans", },
 						Style = Input { Value = "Bold", },
 						Size = Input { Value = 0.02135, },
@@ -301,26 +332,39 @@
 						Center = Input { Value = { 0.06771, 0.18913 }, },
 						End = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 660, -99 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 250 } },
+				},
+				SubtitlePathY = BezierSpline {
+					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+					NameSet = true,
+					KeyFrames = {
+						[6] = { 0.43698, RH = { 11, 0.47899 } },
+						[21] = { 0.5, LH = { 16, 0.5 }, RH = { 48, 0.5 } },
+						[102] = { 0.5, LH = { 75, 0.5 }, RH = { 105.333, 0.5 } },
+						[112] = { 0.43698, LH = { 108.667, 0.47899 } },
+					},
 				},
 				SubtitlePath = XYPath {
+					NameSet = true,
 					ShowKeyPoints = false,
 					DrawMode = "ModifyOnly",
 					Inputs = {
 						X = Input { Value = 0.5, },
-						Y = Input { SourceOp = "SubtitleY", Source = "Value", },
+						Y = Input { SourceOp = "SubtitlePathY", Source = "Value", },
 					},
 				},
 				SubtitleMove = Transform {
+					NameSet = true,
 					Inputs = {
 						Input = Input { SourceOp = "Subtitle", Source = "Output", },
 						Center = Input { SourceOp = "SubtitlePath", Source = "Value", },
 						Pivot = Input { Value = { 0.06771, 0.18913 }, },
 						Size = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 660, -33 } },
+					ViewInfo = OperatorInfo { Pos = { 220, 100 } },
 				},
 				SubtitleClip = RectangleMask {
+					NameSet = true,
 					Inputs = {
 						Filter = Input { Value = FuID { "Fast Gaussian" }, },
 						MaskWidth = Input { Value = 1920, },
@@ -331,9 +375,10 @@
 						Width = Input { Value = 4, },
 						Height = Input { Value = 0.03545, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 550, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 300 } },
 				},
 				SubtitleMerge = Merge {
+					NameSet = true,
 					Inputs = {
 						Background = Input { SourceOp = "TextMerge", Source = "Output", },
 						Foreground = Input { SourceOp = "SubtitleMove", Source = "Output", },
@@ -341,46 +386,17 @@
 						Blend = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "SubtitleClip", Source = "Mask", },
 					},
-					ViewInfo = OperatorInfo { Pos = { 660, 33 } },
+					ViewInfo = OperatorInfo { Pos = { 660, 0 } },
 				},
 				Stretcher = KeyStretcher {
+					NameSet = true,
 					Inputs = {
 						Keyframes = Input { SourceOp = "SubtitleMerge", Source = "Output", },
 						SourceEnd = Input { Value = 115, },
 						StretchStart = Input { Value = 21, },
 						StretchEnd = Input { Value = 102, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 880, 33 } },
-				},
-				AccentY = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 0.39259, RH = { 5, 0.4642 } },
-						[15] = { 0.5, LH = { 10, 0.5 }, RH = { 45, 0.5 } },
-						[105] = { 0.5, LH = { 75, 0.5 }, RH = { 108.333, 0.5 } },
-						[115] = { 0.39259, LH = { 111.667, 0.4642 } },
-					},
-				},
-				TextY = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[3] = { 0.40009, RH = { 8, 0.4667 } },
-						[18] = { 0.5, LH = { 13, 0.5 }, RH = { 46.333, 0.5 } },
-						[103] = { 0.5, LH = { 74.667, 0.5 }, RH = { 106.667, 0.5 } },
-						[114] = { 0.40009, LH = { 110.333, 0.4667 } },
-					},
-				},
-				SubtitleY = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[6] = { 0.43698, RH = { 11, 0.47899 } },
-						[21] = { 0.5, LH = { 16, 0.5 }, RH = { 48, 0.5 } },
-						[102] = { 0.5, LH = { 75, 0.5 }, RH = { 105.333, 0.5 } },
-						[112] = { 0.43698, LH = { 108.667, 0.47899 } },
-					},
+					ViewInfo = OperatorInfo { Pos = { 770, 0 } },
 				},
 			},
 		},

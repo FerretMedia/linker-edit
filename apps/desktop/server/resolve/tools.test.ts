@@ -383,7 +383,7 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json).toMatchObject({ design: "Northwind Card", lines: ["DAY ONE"] });
       const [setting] = pasted(calls());
       expect(setting).toContain('Font = Input { Value = "Poppins", },');
-      expect(setting).toContain("TextSize = BezierSpline");
+      expect(setting).toContain("TextMoveSize = BezierSpline");
       // Changing it keeps what it had and changes what is passed.
       const changed = await tool<{ design: Record<string, unknown> }>("save_design", { name: "Northwind Card", size: 0.07 });
       expect(changed.json.design).toMatchObject({ font: "Poppins", size: 0.07, accent: "#1E90FF" });
@@ -418,6 +418,17 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(calls().map((call) => call[0])).not.toContain("Delete");
     });
 
+    it("says which of the design's tools and inputs the Fusion it went into doesn't have", async () => {
+      const { tool } = setup({ ...STATE, unknown_types: ["KeyStretcher"], lacking: { TextPlus: ["ExtendHorizontal4", "Level4"] } });
+      const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
+      expect(result.json).toMatchObject({
+        missing_tools: ["Stretcher"],
+        unknown_inputs: { Text: ["Level4", "ExtendHorizontal4"], Subtitle: ["Level4", "ExtendHorizontal4"] },
+      });
+      const { tool: whole } = setup();
+      expect(Object.keys((await whole<Record<string, unknown>>("add_animated_title", lowerThird)).json)).not.toContain("missing_tools");
+    });
+
     it("refuses before adding or saving anything what it can't make, and says why", async () => {
       const { tool, dir, calls } = setup();
       expect(await refusal(tool("add_animated_title", { ...lowerThird, timeline: "Edit" }))).toMatch(/^"Edit" isn't an AI timeline/);
@@ -433,6 +444,155 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(await refusal(tool("save_design", { name: "Mine", enter: { motion: "spin" } }))).toMatch(/^enter motion is one of/);
       expect(calls().filter((call) => call[0] !== "SetCurrentTimeline")).toEqual([]);
       expect(fs.existsSync(path.join(dir, "Titles"))).toBe(false);
+    });
+  });
+
+  describe("Fusion graphs", () => {
+    // A card that grows in over a background, on a clip of its own.
+    const card = {
+      tools: {
+        Back: { type: "Background", inputs: { TopLeftRed: 0.1, TopLeftGreen: 0.1, TopLeftBlue: 0.2 } },
+        Box: { type: "sRectangle", inputs: { Width: { keys: [[0, 0], [12, 0.6]], ease: "ease_out" }, Height: 0.2, Red: 1 } },
+        Shape: { type: "sRender", inputs: { Input: { from: "Box" } } },
+        Over: { type: "Merge", inputs: { Background: { from: "Back" }, Foreground: { from: "Shape" } } },
+      },
+      output: "Over",
+      controls: [{ tool: "Box", input: "Red", name: "Box red" }],
+    };
+    // A zoom into a clip's own picture.
+    const punchIn = {
+      tools: { Zoom: { type: "Transform", inputs: { Input: { from: "MediaIn1" }, Size: { keys: [[0, 1], [12, 1.2]] } } } },
+      output: "Zoom",
+      controls: [{ tool: "Zoom", input: "Angle", name: "Tilt" }],
+    };
+    const pasted = (calls: unknown[][]) => calls.filter((call) => call[0] === "Paste").map((call) => String(call[3]));
+
+    it("puts a graph on a Fusion clip of its own, at the frame and length asked for, on a new Graphics track on top", async () => {
+      const { tool, calls } = setup();
+      const result = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: card, target: { frame: 90010, duration: 60 } });
+      expect(result.json).toEqual({
+        timeline: "AI - Cut",
+        id: "title-1",
+        track: 2,
+        start: 90010,
+        end: 90070,
+        check: "Look with view_frames at 90010, 90022, 90069: the first frame, the keyframes and the last.",
+      });
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
+        ["AddTrack", "AI - Cut", "video"],
+        ["SetTrackName", "video", 2, "Graphics"],
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["SetCurrentTimecode", "AI - Cut", "01:00:00:10"],
+        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:00:10"],
+        ["SetRightOffset", "title-1", 10065],
+        ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90010 }],
+        ["Paste", "title-1", "LinkerFusion"],
+        ["ConnectInput", "title-1", "MediaOut1", "Input", "LinkerFusion"],
+        ["Delete", "title-1", "Template"],
+      ]);
+      expect(pasted(calls())[0]).toContain("Box = sRectangle {");
+    });
+
+    it("puts a graph into a clip's own comp between its picture and MediaOut1", async () => {
+      const { tool, calls } = setup();
+      const added = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: punchIn, values: { Tilt: 4 }, target: { clip: "i2" } });
+      expect(added.json).toEqual({
+        timeline: "AI - Cut",
+        id: "i2",
+        effect: "added",
+        start: 90000,
+        end: 90025,
+        check: "Look with view_frames at 90000, 90012, 90024: the first frame, the keyframes and the last.",
+      });
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["AddFusionComp", "i2"],
+        ["Paste", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "LinkerFusion"],
+        ["ConnectInput", "i2", "LinkerFusion", "MainInput1", "MediaIn1"],
+      ]);
+      expect(pasted(calls())[0]).toContain("Angle = Input { Value = 4, },");
+      // A graph that doesn't read the picture covers it, and says so.
+      const covering = await tool<{ notes: string[] }>("add_fusion", { timeline: "AI - Cut", graph: card, target: { clip: "i3" } });
+      expect(covering.json.notes).toEqual(["The graph doesn't read MediaIn1, so the clip's own picture doesn't show."]);
+    });
+
+    it("replaces the clip's earlier effect where it was, after the user's own tools", async () => {
+      const state = structuredClone(STATE);
+      Object.assign(state.project.timelines[1]!.video[0]![0]!, {
+        fusion: true,
+        comp: [["MediaIn1", "MediaIn"], ["Grade", "ColorCorrector"], ["LinkerFusion", "GroupOperator"], ["Zoom", "Transform"], ["MediaOut1", "MediaOut"]],
+        links: { "Grade.Input": "MediaIn1", "LinkerFusion.MainInput1": "Grade", "MediaOut1.Input": "LinkerFusion" },
+        children: { LinkerFusion: ["Zoom"] },
+      });
+      const { tool, calls } = setup(state);
+      const again = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } });
+      expect(again.json).toMatchObject({ effect: "replaced the clip's earlier add_fusion effect" });
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["Delete", "i2", "LinkerFusion"],
+        ["Paste", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "LinkerFusion"],
+        ["ConnectInput", "i2", "LinkerFusion", "MainInput1", "Grade"],
+      ]);
+      // When Fusion doesn't take the new one, the picture goes back to MediaOut1 rather than leaving the clip black.
+      const { tool: failing, calls: failed } = setup({ ...state, no_paste: true });
+      expect(await refusal(failing("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } }))).toBe(
+        "Resolve didn't take the graph into clip i2's Fusion composition. Its earlier add_fusion effect is gone; the clip shows its picture as it was before that.",
+      );
+      expect(failed().filter((call) => call[0] !== "Execute")).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["Delete", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "Grade"],
+      ]);
+    });
+
+    it("says which tools Fusion didn't make and which inputs it doesn't have", async () => {
+      const { tool } = setup({ ...STATE, unknown_types: ["Fuse.Glitchy"], lacking: { Transform: ["Sizee"] } });
+      const graph = {
+        tools: {
+          Glitch: { type: "Fuse.Glitchy", inputs: { Input: { from: "MediaIn1" } } },
+          Move: { type: "Transform", inputs: { Input: { from: "Glitch" }, Sizee: 1.2, Angle: 3 } },
+        },
+        output: "Move",
+      };
+      const result = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph, target: { clip: "i2" } });
+      expect(result.json).toMatchObject({ missing_tools: ["Glitch"], unknown_inputs: { Move: ["Sizee"] } });
+    });
+
+    it("saves a graph as a design, in Resolve's effects when it reads a clip's picture, and places it by name with values", async () => {
+      const { tool, dir, calls } = setup();
+      const saved = await tool<Record<string, unknown>>("save_design", { name: "Punch In", graph: punchIn });
+      expect(saved.json).toMatchObject({
+        design: "Punch In",
+        kind: "graph",
+        controls: ["Tilt"],
+        files: { json: path.join(dir, "Titles", "Linker AI", "Punch In.json"), setting: path.join(dir, "Effects", "Linker AI", "Punch In.setting") },
+      });
+      expect(calls()).toEqual([]);
+      const placed = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", design: "punch in", values: { tilt: -6 }, target: { clip: "i3" } });
+      expect(placed.json).toMatchObject({ id: "i3", design: "Punch In", effect: "added" });
+      expect(pasted(calls())[0]).toContain("Angle = Input { Value = -6, },");
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", design: "Punch In", values: { Spin: 1 }, target: { clip: "i3" } }))).toBe("values.Spin isn't a control; they are Tilt.");
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", design: "title", target: { clip: "i3" } }))).toMatch(/^"title" is a design for add_animated_title/);
+      expect(await refusal(tool("save_design", { name: "Punch In", graph: punchIn, font: "Poppins" }))).toBe("A graph design is its name and graph, without font.");
+      expect(await refusal(tool("save_design", { name: "Punch Out", based_on: "Punch In" }))).toBe('"Punch In" is a graph design: pass graph to save one.');
+    });
+
+    it("refuses before changing anything what it can't place, and timelines that aren't AI timelines", async () => {
+      const { tool, calls } = setup();
+      const on = (target: object, extra: object = {}) => refusal(tool("add_fusion", { timeline: "AI - Cut", graph: punchIn, target, ...extra }));
+      expect(await refusal(tool("add_fusion", { timeline: "Edit", graph: punchIn, target: { clip: "i1" } }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(await refusal(tool("add_fusion", { timeline: "Edit", graph: card, target: { frame: 90000, duration: 10 } }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(await on({ frame: 90000, duration: 30 })).toMatch(/^The graph reads MediaIn1, a clip's picture, so it is a clip's effect/);
+      expect(await on({ clip: "nope" })).toBe('There is no video clip nope on "AI - Cut". get_timeline lists its clips.');
+      expect(await on({ clip: "i2", frame: 90000 })).toMatch(/^target is/);
+      expect(await on({ clip: "i2" }, { design: "Punch In" })).toBe("Pass graph, or design: a graph design saved with save_design.");
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", graph: card, target: { frame: 10, duration: 30 } }))).toBe("frame counts on the timeline, which starts at frame 90000.");
+      const late = { ...punchIn, tools: { Zoom: { ...punchIn.tools.Zoom, inputs: { Input: { from: "MediaIn1" }, Size: { keys: [[0, 1], [30, 1.2]] } } } } };
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", graph: late, target: { clip: "i2" } }))).toMatch(/^Keyframes past the clip's end, frame 25: Zoom\.Size at 30/);
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", graph: { tools: {}, output: "X" }, target: { clip: "i2" } }))).toMatch(/^The graph isn't one/);
+      expect(calls()).toEqual([]);
     });
   });
 
