@@ -20,6 +20,7 @@ import type {
   ModelChoice,
   PlayableTimeline,
   Provider,
+  ResolveLibrary,
   ResolveStatus,
   ServerMessage,
   VideoBrief,
@@ -1516,15 +1517,22 @@ describe("app projects", () => {
   });
 
   describe("with another project open in Resolve", () => {
-    /** Interview's thread while Resolve has Promo open; what Resolve has moves with what Linker-Edit opens. */
-    function twoProjects(projects: SavedProject[], script: (call: App["resolveTool"], sink: TurnSink) => Promise<void> = async () => {}) {
-      const ids: Record<string, string> = { Interview: "int-id", Promo: "promo-id", Doc: "doc-id" };
+    /**
+     * Interview's thread while Resolve has Promo open; what Resolve has moves with what Linker-Edit opens. A project
+     * opened from a Project Manager folder is recorded, and known, by its path.
+     */
+    function twoProjects(
+      projects: SavedProject[],
+      script: (call: App["resolveTool"], sink: TurnSink) => Promise<void> = async () => {},
+      library: ResolveLibrary = { database: null, databases: [], projects: [] },
+    ) {
+      const ids: Record<string, string> = { Interview: "int-id", Promo: "promo-id", Doc: "doc-id", "Clients/Old promo": "old-id", "2025/Reel": "reel-25", "2026/Reel": "reel-26" };
       const current: { status: ResolveCheck } = { status: { ...connected("Promo", "promo-id"), activity: "a" } };
       const opens: string[] = [];
       const ran: string[] = [];
       const history = fakeHistory();
       let call: App["resolveTool"] = () => Promise.reject(new Error("No app yet"));
-      const open = (name: string) => (current.status = { ...connected(name, ids[name]!), activity: "a" });
+      const open = (name: string, id = ids[name] ?? null) => (current.status = { ...connected(name, id), activity: "a" });
       const harness = setupWith(
         {
           store: memoryProjectStore(projects.map((project) => ({ project }))),
@@ -1533,15 +1541,17 @@ describe("app projects", () => {
           resolveTools: async (tool) => (ran.push(`${tool} in ${(current.status as { project?: string }).project}`), { text: tool }),
           backupProject: async () => "backup.drp",
           resolveProjects: {
-            library: async () => ({ database: null, databases: [], projects: [] }),
+            library: async () => library,
             exportProject: neverCreates,
             relinkMedia: neverCreates,
             create: neverCreates,
-            start: async () => false,
-            open: async (link) => {
-              opens.push(link.name);
-              open(link.name);
-              return { project: { name: link.name, id: ids[link.name]! }, database: { type: "Disk", name: "Local Database" }, folder: null };
+            // At its Project Manager, with no project open.
+            start: async () => current.status.state === "not_running" && ((current.status = { state: "blocked", hint: "Project Manager" }), true),
+            open: async (link, local) => {
+              const at = [...(local.folder ?? []), link.name].join("/");
+              opens.push(at);
+              open(link.name, ids[at]);
+              return { project: { name: link.name, id: ids[at] ?? null }, database: { type: "Disk", name: "Local Database" }, folder: null };
             },
           },
         },
@@ -1637,7 +1647,7 @@ describe("app projects", () => {
       send({ type: "send", text: "same intro as Promo" });
       await client.until((state) => state.items.length > 0);
       await turnDone();
-      expect(JSON.parse(results[0]!.text)).toEqual({ projects: [{ name: "Interview", open: true }, { name: "Promo" }] });
+      expect(JSON.parse(results[0]!.text)).toEqual({ projects: [{ name: "Interview", open: true }, { name: "Promo" }], resolve: { database: "the local database", projects: [] } });
       expect(results.map((result) => result.isError)).toEqual([false, true, false, false, true, true, true, false, false, false]);
       expect(ran).toEqual(["list_timelines in Promo", "list_timelines in Interview"]);
       // The last visit was left open by the agent.
@@ -1710,6 +1720,127 @@ describe("app projects", () => {
       await from.turnDone();
       expect(results).toEqual(Array(2).fill({ text: expect.stringContaining("Blackmagic Cloud"), isError: true }));
       expect([...to.opens, ...from.opens]).toEqual([]);
+    });
+
+    describe("a project only in Resolve's library", () => {
+      const brand: SavedProject = { ...workspaceProject, id: "brand", kind: "setup", collection: { id: "c", name: "Ferret" } };
+      const database = { type: "Disk", name: "Local Database" };
+      const reels = Array.from({ length: 55 }, (_, i) => ({ name: `Reel ${i + 1}`, folder: ["Shorts"] }));
+      const library: ResolveLibrary = {
+        database,
+        databases: [database],
+        projects: [{ name: "Promo", folder: [] }, { name: "Interview", folder: ["Clients"] }, { name: "Old promo", folder: ["Clients"] }, ...reels],
+      };
+
+      /** The brand's setup thread, whose turn makes these calls and keeps what they answer. */
+      function setupTurn(calls: [string, Record<string, unknown>][], resolveLibrary = library, more: (call: App["resolveTool"], sink: TurnSink) => Promise<void> = async () => {}) {
+        const results: { text: string; isError: boolean }[] = [];
+        const harness = twoProjects(
+          [interview, promo, brand],
+          async (call, sink) => {
+            for (const [tool, input] of calls) results.push(await call(tool, input));
+            await more(call, sink);
+          },
+          resolveLibrary,
+        );
+        const start = async () => {
+          await harness.app.refreshResolve();
+          harness.send({ type: "new_thread", projectId: "brand" });
+          harness.send({ type: "send", text: "learn from the old promo" });
+        };
+        return { ...harness, results, start };
+      }
+
+      it("lists them after Linker-Edit's, filtered by name and at most 50, once start_resolve has started Resolve", async () => {
+        const { client, current, turnDone, opens, results, start } = setupTurn([
+          ["list_projects", {}],
+          ["start_resolve", {}],
+          ["list_projects", {}],
+          ["list_projects", { name: "PROMO" }],
+        ]);
+        current.status = { state: "not_running" };
+        await start();
+        await client.until((state) => state.items.length > 0);
+        await turnDone();
+        const [notRunning, all, promos] = [results[0]!, results[2]!, results[3]!].map((result) => JSON.parse(result.text));
+        expect(notRunning).toEqual({ projects: [{ name: "Interview" }, { name: "Promo" }], resolve: { problem: expect.stringContaining("start_resolve") } });
+        expect(results[1]).toEqual({ text: expect.stringContaining("Resolve is running"), isError: false });
+        expect(all.projects).toEqual([{ name: "Interview" }, { name: "Promo" }]);
+        // Promo and Interview are Linker-Edit's.
+        expect(all.resolve.database).toBe('the local database "Local Database"');
+        expect(all.resolve.projects).toEqual([{ name: "Old promo", folder: ["Clients"] }, ...reels.slice(0, 49)]);
+        expect(all.resolve.more).toMatch(/^6 more/);
+        expect(promos).toEqual({ projects: [{ name: "Promo" }], resolve: { database: 'the local database "Local Database"', projects: [{ name: "Old promo", folder: ["Clients"] }] } });
+        expect(opens).toEqual([]);
+      });
+
+      it.each(["auto", "ask"] as const)("visits one read only and goes back when the turn ends, linking and adding nothing (%s)", async (mode) => {
+        const scripts: string[] = [];
+        const { client, send, turnDone, opens, ran, results, start, store } = setupTurn(
+          [
+            ["visit_project", { project: "Old promo" }],
+            ["list_timelines", {}],
+            ["create_timeline", { name: "X" }],
+            ["set_current_timeline", {}],
+            ["start_resolve", {}],
+          ],
+          library,
+          // Resolve's own run_script backs the project up first, which a visit refuses.
+          (_call, sink) => sink.backup!().catch((error: Error) => void scripts.push(error.message)),
+        );
+        send({ type: "set_approval_mode", mode });
+        await start();
+        await client.until((state) => state.approvals.length > 0);
+        expect(client.state.approvals[0]).toMatchObject({ tool: "mcp__linker__switch_project", input: { open: "Promo", wants: "Old promo (only to look, then back)" } });
+        send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+        await turnDone();
+        expect(results.map((result) => result.isError)).toEqual([false, false, true, true, true]);
+        expect(results.slice(2)).toEqual(Array(3).fill({ text: expect.stringContaining("You're visiting this project"), isError: true }));
+        expect(scripts).toEqual([expect.stringContaining("You're visiting this project")]);
+        expect(ran).toEqual(["list_timelines in Old promo"]);
+        expect(opens).toEqual(["Clients/Old promo", "Promo"]);
+        expect(client.state.resolve).toMatchObject({ project: "Promo" });
+        expect(store.load().map(({ project }) => project.link?.name ?? null)).toEqual(["Interview", "Promo", null]);
+      });
+
+      it("needs the folder of one of two with a name, and opens that one even when a project with its name is open", async () => {
+        const two: ResolveLibrary = { ...library, projects: [{ name: "Reel", folder: ["2025"] }, { name: "Reel", folder: ["2026"] }] };
+        const { client, send, turnDone, open, opens, ran, results, start } = setupTurn(
+          [
+            ["visit_project", { project: "Reel" }],
+            ["visit_project", { project: "Reel", folder: ["2026"] }],
+            ["list_timelines", {}],
+          ],
+          two,
+        );
+        open("Reel", "reel-25");
+        await start();
+        await client.until((state) => state.approvals.length > 0);
+        send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+        await turnDone();
+        expect(results[0]).toEqual({ text: expect.stringContaining('one of ["2025"], ["2026"]'), isError: true });
+        expect(results.slice(1).map((result) => result.isError)).toEqual([false, false]);
+        expect(ran).toEqual(["list_timelines in Reel"]);
+        // And back to the Reel the user had open.
+        expect(opens).toEqual(["2026/Reel", "Reel"]);
+      });
+
+      it("lists and opens nothing in a Blackmagic Cloud library", async () => {
+        const cloud: ResolveLibrary = { database: { type: "Cloud", name: "Studio" }, databases: [], projects: [{ name: "Launch", folder: [] }] };
+        const { client, turnDone, opens, results, start } = setupTurn(
+          [
+            ["list_projects", {}],
+            ["visit_project", { project: "Launch" }],
+          ],
+          cloud,
+        );
+        await start();
+        await client.until((state) => state.items.length > 0);
+        await turnDone();
+        expect(JSON.parse(results[0]!.text).resolve).toEqual({ problem: expect.stringContaining("only the user can open those") });
+        expect(results[1]).toEqual({ text: expect.stringContaining("only the user can open those"), isError: true });
+        expect(opens).toEqual([]);
+      });
     });
   });
 

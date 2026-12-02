@@ -140,8 +140,8 @@ Three things keep full access safe:
 Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server. Each tool either reads the project or changes it:
 
 - **Reads** run straight away:
-  - `start_resolve`, which starts Resolve when it isn't running and opens the thread's own project; see [Starting Resolve](#projects-and-threads);
-  - `list_projects`, `visit_project` and `end_visit`, to look at your other projects;
+  - `start_resolve`, which starts Resolve when it isn't running and opens the thread's own project (a setup thread's opens none); see [Starting Resolve](#projects-and-threads);
+  - `list_projects`, `visit_project` and `end_visit`, to look at your other projects, in Linker-Edit or in the library Resolve has open;
   - looking at the project: `resolve_context`, `list_timelines`, `get_timeline`, `list_media`, `get_clip_properties`, `get_transcription`, `render_options`;
   - looking at footage: `view_frames`, which moves Resolve's playhead and puts it back, and `find_silences`;
   - `export_timeline`, which only writes a file into the project folder;
@@ -192,11 +192,12 @@ Resolve doesn't have to be running when you send a message. When the task needs 
 
 - With another project open, the same questions are asked as when you send a message.
 - A Blackmagic Cloud project, or a project not linked to Resolve yet, you open in Resolve yourself after it has started.
+- A setup thread has no project of its own, so it only starts Resolve, to list the projects in its library.
 - If you stop the turn, Resolve still finishes starting.
 
 **Open in Resolve** starts Resolve too.
 
-**Looking at another project:** say "use the same intro as in Promo", and the agent visits that project: Resolve saves yours, opens the other, and the agent reads its timelines, media and frames. Every change is refused there, including scripts. After that, or when the turn ends or you stop it, Resolve goes back to your project. It only visits projects you've added to Linker-Edit, and neither to nor from a Blackmagic Cloud project. To take something along, it exports a timeline there and imports it in your project.
+**Looking at another project:** say "use the same intro as in Promo", and the agent visits that project: Resolve saves yours, opens the other, and the agent reads its timelines, media and frames. Every change is refused there, including scripts. After that, or when the turn ends or you stop it, Resolve goes back to your project. It visits projects you've added to Linker-Edit and the other projects in the local or network library Resolve has open, without adding or linking them, and neither to nor from a Blackmagic Cloud project: Linker-Edit doesn't list or open those. To take something along, it exports a timeline there and imports it in your project.
 
 **Adding a project** (**Add project** in the folder button's menu). With more than one computer, first choose the one the project is on: its threads run there, with that computer's Resolve. Then:
 
@@ -315,7 +316,7 @@ The **Brands** button next to Settings, at the foot of the sidebar, opens every 
 **Set up with AI** on a brand, sub-brand or series opens a setup thread. It runs on your own Claude, Codex or Antigravity, and it changes nothing in Resolve.
 
 1. Point it at your **finished Resolve projects**, a folder of **finished videos**, or both, and if you have them the **raw footage** some were cut from and the brand's **assets**.
-2. It visits the projects one by one, read only, and looks at what a rendered video can't show: how the tracks are used, shot lengths, titles, where music starts and stops. They have to be [added to Linker-Edit](#projects-and-threads) first. You're asked before Resolve leaves a project you're working in, and it goes back to that one afterwards.
+2. It visits the projects one by one, read only, and looks at what a rendered video can't show: how the tracks are used, shot lengths, titles, where music starts and stops. They can be projects you've [added to Linker-Edit](#projects-and-threads) or any other in the library Resolve has open; it starts Resolve to list them when it isn't running. You're asked before Resolve leaves a project you're working in, and it goes back to that one afterwards.
 3. It measures each video with the ffmpeg Linker-Edit comes with: length, aspect ratio, shot lengths, how quiet it gets, loudness, how fast people talk and how it opens. It looks at a contact sheet of its frames and reads the transcript. Measurements are kept in `~/LinkerEdit/cache/study` until a file changes.
 4. With raw footage, it lines up what is said in the finished video with what is said in the raw files. That shows what the editor kept and cut, which take they used, and whether they reordered.
 5. It tells you what it found, with the numbers, and asks only what it can't see: who watches, where the music comes from, where the examples disagree.

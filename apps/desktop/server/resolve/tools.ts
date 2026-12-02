@@ -59,22 +59,29 @@ const tools: ResolveTool[] = [
     name: "start_resolve",
     kind: "view",
     description:
-      "Starts DaVinci Resolve when it isn't running, and opens this folder's project in it. Use it when a tool says Resolve isn't running or sits at its Project Manager. Takes up to a few minutes. When the user may be working in another project, they are asked first.",
+      "Starts DaVinci Resolve when it isn't running, and opens this folder's project in it; in a setup thread it opens none, so list_projects can list Resolve's own projects. Use it when a tool says Resolve isn't running or sits at its Project Manager. Takes up to a few minutes. When the user may be working in another project, they are asked first.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "list_projects",
     kind: "read",
     description:
-      "The user's projects in Linker-Edit that have a Resolve project: name, workspace, series, and whether it's open in Resolve now. Those are the projects visit_project can open.",
-    inputSchema: { type: "object", properties: {} },
+      "The projects visit_project can open. First the user's projects in Linker-Edit that have a Resolve project: name, brand, sub-brand, series, and whether it's open in Resolve now. Then, under resolve, the other projects in the library Resolve has open, each with its Project Manager folder, at most 50. Blackmagic Cloud projects aren't listed: only the user opens those. When Resolve isn't running, it says so: start_resolve, then list again.",
+    inputSchema: { type: "object", properties: { name: { type: "string", description: "Lists only projects whose name contains this, ignoring case." } } },
   },
   {
     name: "visit_project",
     kind: "view",
     description:
-      "Opens another of the user's projects in Resolve to look at it, read only: until end_visit, the reading tools (list_timelines, get_timeline, list_media, get_clip_properties, get_transcription, view_frames, export_timeline) work on that project and every change is refused. The open project is saved first. Visit one after the other without going back in between.",
-    inputSchema: { type: "object", properties: { project: { type: "string", description: "The project's name, as list_projects gives it." } }, required: ["project"] },
+      "Opens another project in Resolve to look at it, read only: one of the user's projects in Linker-Edit, or one in Resolve's library that list_projects lists. Until end_visit, the reading tools (list_timelines, get_timeline, list_media, get_clip_properties, get_transcription, view_frames, export_timeline) work on that project and every change is refused. The open project is saved first. Visit one after the other without going back in between.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string", description: "The project's name, as list_projects gives it." },
+        folder: { type: "array", items: { type: "string" }, description: "A project in Resolve's library: its folder, as list_projects gives it. Needed when two there share a name." },
+      },
+      required: ["project"],
+    },
   },
   {
     name: "end_visit",
