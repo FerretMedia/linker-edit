@@ -44,6 +44,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # The tests that read Fusion macros back as Lua, the way Fusion does, need LuaJIT; without it they skip.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y luajit
       - run: npm ci
       - run: npm test
 
