@@ -6,6 +6,11 @@ const LINKER_PREFIX = "mcp__linker__";
 
 export const PROVIDER_LABEL: Record<Provider, string> = { claude: "Claude", codex: "Codex" };
 
+const EFFORT_LABEL: Record<string, string> = { xhigh: "Extra High" };
+
+/** "xhigh" → "Extra High", "low" → "Low", as T3 Code names them. */
+export const effortLabel = (effort: string) => EFFORT_LABEL[effort] ?? `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`;
+
 export const isResolveTool = (name: string) =>
   name.startsWith(RESOLVE_PREFIX) || (name.startsWith(LINKER_PREFIX) && name !== `${LINKER_PREFIX}transcribe`);
 

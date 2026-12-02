@@ -8,6 +8,9 @@ export interface SavedThread {
   id: string;
   title: string;
   provider: Provider;
+  /** As in AgentChoice; threads saved before there was a choice have none. */
+  model: string | null;
+  effort: string | null;
   /** The provider's conversation id; null before the first turn. */
   resumeId: string | null;
   items: ChatItem[];
@@ -195,6 +198,8 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       const now = new Date().toISOString();
       const thread: SavedThread = {
         ...saved.chat,
+        model: null,
+        effort: null,
         id: randomUUID(),
         title: threadTitle(saved.chat.items),
         createdAt: now,
@@ -222,7 +227,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     for (const name of names) {
       try {
         const saved = readJson<{ version?: unknown; thread?: SavedThread }>(path.join(threadsDir(dir), name));
-        if (saved?.version === VERSION && saved.thread) threads.push(saved.thread);
+        if (saved?.version === VERSION && saved.thread) threads.push({ ...saved.thread, model: saved.thread.model ?? null, effort: saved.thread.effort ?? null });
       } catch (error) {
         onError(error);
       }

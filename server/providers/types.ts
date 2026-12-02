@@ -1,4 +1,7 @@
-import type { ChatItem, ContextUsage, ToolStatus } from "../../shared/protocol.ts";
+import type { AgentChoice, ChatItem, ContextUsage, ToolStatus } from "../../shared/protocol.ts";
+
+/** The model and effort for a session's next turn; null for the default. */
+export type ModelPick = Pick<AgentChoice, "model" | "effort">;
 
 /** Partial update for a chat item; the server merges it into the stored item by id. */
 export interface ItemPatch {

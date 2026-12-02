@@ -1,11 +1,11 @@
-import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type EffortLevel, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ApprovalMode } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
 import { EDITING_RULES, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
 import { linkerMcpCommand } from "../agents/commands.ts";
 import { shortenToolOutput } from "./shorten.ts";
-import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
+import { truncate, type ModelPick, type ProviderSession, type TurnSink } from "./types.ts";
 
 function toolResultText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -24,6 +24,8 @@ export interface ClaudeSessionOptions {
   runQuery?: RunQuery;
   /** A session id from an earlier run, to continue that conversation. */
   resumeId?: string;
+  /** Read for every query: Claude takes a model and effort per query. */
+  pick?: () => ModelPick;
   now?: () => number;
 }
 
@@ -59,7 +61,7 @@ export function claudePermissionMode(mode: ApprovalMode): "bypassPermissions" | 
 export function createClaudeSession(
   config: AppConfig,
   approvalMode: () => ApprovalMode,
-  { runQuery = query, resumeId, now = Date.now }: ClaudeSessionOptions = {},
+  { runQuery = query, resumeId, pick = () => ({ model: null, effort: null }), now = Date.now }: ClaudeSessionOptions = {},
 ): ProviderSession {
   let sessionId = resumeId;
   let maxTokens: number | null = null;
@@ -149,11 +151,15 @@ export function createClaudeSession(
     if (signal.aborted) stop();
     signal.addEventListener("abort", stop, { once: true });
 
+    const picked = pick();
     const run = runQuery({
       prompt: text,
       options: {
         cwd: config.workspaceDir,
         resume: sessionId,
+        ...(picked.model ? { model: picked.model } : {}),
+        // One of the model's own levels: the app only accepts those.
+        ...(picked.effort ? { effort: picked.effort as EffortLevel } : {}),
         abortController,
         systemPrompt: { type: "preset", preset: "claude_code", append: EDITING_RULES },
         mcpServers: {

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
 import type {
+  AgentChoice,
   AppMeta,
   ApprovalMode,
   ComputerSetup,
@@ -9,6 +10,7 @@ import type {
   ClientMessage,
   CloudSyncMode,
   LocalLink,
+  ModelOption,
   PreviewState,
   ProjectSource,
   ProjectSummary,
@@ -24,10 +26,10 @@ import type { LinkerService } from "./linker.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
 import type { ProjectStore, SavedProject, SavedThread } from "./projects/store.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
-import type { ProviderSession } from "./providers/types.ts";
+import type { ModelPick, ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
 import type { ResolveProjects } from "./resolveProjects.ts";
-import type { SettingsStore } from "./settings.ts";
+import { readAgentChoice, type SettingsStore } from "./settings.ts";
 import { findResolveTool } from "./resolve/tools.ts";
 import { readOrigins, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME } from "./rules.ts";
@@ -38,7 +40,9 @@ export interface AppOptions {
   version: string;
   store: ProjectStore;
   /** resumeId continues a conversation from before a restart; dir is the project's working folder. */
-  createSession: (provider: Provider, approvalMode: () => ApprovalMode, dir: string, resumeId?: string) => ProviderSession;
+  createSession: (provider: Provider, approvalMode: () => ApprovalMode, pick: () => ModelPick, dir: string, resumeId?: string) => ProviderSession;
+  /** Each provider's models, listed once when the app starts. */
+  listModels: Record<Provider, () => Promise<ModelOption[]>>;
   checkResolve: () => Promise<ResolveStatus>;
   /** Each project's edit history in its folder; saving is off without it. */
   createHistory?: (dir: string, checkProject: ProjectCheck) => History;
@@ -109,8 +113,17 @@ export function createApp(options: AppOptions) {
   // Agents' Resolve tool calls still running. A stopped turn ends before a render it started has wound
   // down, and Resolve stays taken until it has.
   let toolCalls = 0;
-  // New threads start with the agent picked last.
-  let lastProvider: Provider = options.settings?.load().defaultProvider ?? "claude";
+  // New threads start with the agent, model and effort picked last.
+  let defaultAgent: AgentChoice = options.settings?.load().defaultAgent ?? { provider: "claude", model: null, effort: null };
+  let favoriteModels = options.settings?.load().favoriteModels ?? [];
+  const models: AppMeta["models"] = { claude: null, codex: null };
+  for (const provider of Object.keys(PROVIDER_NAME) as Provider[]) {
+    // A provider that can't list its models still runs chats, with its default model.
+    options.listModels[provider]().then(
+      (list) => (models[provider] = list),
+      (error: unknown) => (models[provider] = { error: errorText(error) }),
+    ).finally(sendMeta);
+  }
   const projects = new Map<string, ProjectState>();
   const threads = new Map<string, { thread: Thread; projectId: string }>();
   const clients = new Map<Client, { threadId: string | null }>();
@@ -141,7 +154,7 @@ export function createApp(options: AppOptions) {
     const project = projects.get(projectId)!;
     const thread = createThread(saved, {
       approvalMode: () => approvalMode,
-      createSession: (provider, resumeId) => options.createSession(provider, () => approvalMode, project.saved.dir, resumeId),
+      createSession: (provider, pick, resumeId) => options.createSession(provider, () => approvalMode, pick, project.saved.dir, resumeId),
       history: () => project.history,
       backup: () => (options.backupProject ? options.backupProject(project.saved.dir) : Promise.resolve(null)),
       claim() {
@@ -184,7 +197,7 @@ export function createApp(options: AppOptions) {
     return addThread(projectId, {
       id: randomUUID(),
       title: DEFAULT_TITLE,
-      provider: lastProvider,
+      ...defaultAgent,
       resumeId: null,
       items: [],
       context: null,
@@ -275,7 +288,7 @@ export function createApp(options: AppOptions) {
     if (owner) {
       const where = owner.projectId === projectId ? "" : ` (${projectName(projects.get(owner.projectId)!.saved)})`;
       return {
-        message: `${PROVIDER_NAME[owner.thread.provider]} is working in "${owner.thread.title}"${where}. One thread works in Resolve at a time.`,
+        message: `${PROVIDER_NAME[owner.thread.agent.provider]} is working in "${owner.thread.title}"${where}. One thread works in Resolve at a time.`,
         canOpen: false,
       };
     }
@@ -292,8 +305,10 @@ export function createApp(options: AppOptions) {
       projects: summaries(),
       threadId: entry ? threadId : null,
       projectId: entry?.projectId ?? null,
-      provider: entry?.thread.provider ?? lastProvider,
-      defaultProvider: lastProvider,
+      agent: entry?.thread.agent ?? defaultAgent,
+      defaultAgent,
+      models,
+      favoriteModels,
       approvalMode,
       busy: entry?.thread.busy ?? false,
       approvals: entry?.thread.approvals() ?? [],
@@ -648,6 +663,16 @@ export function createApp(options: AppOptions) {
     }
   }
 
+  /** A client's choice, when its provider offers that model and effort; anything goes while the models are unknown. */
+  function offeredChoice(value: unknown): AgentChoice | null {
+    const agent = readAgentChoice(value);
+    const list = agent && models[agent.provider];
+    if (!agent || !Array.isArray(list)) return agent;
+    const model = agent.model === null ? list[0] : list.find((option) => option.id === agent.model);
+    if (agent.model !== null && !model) return null;
+    return agent.effort === null || model?.efforts.includes(agent.effort) ? agent : null;
+  }
+
   function handleMessage(client: Client, message: ClientMessage) {
     const view = clients.get(client);
     const current = view?.threadId ? threads.get(view.threadId) : undefined;
@@ -661,19 +686,25 @@ export function createApp(options: AppOptions) {
       case "stop":
         current?.thread.stop();
         break;
-      case "set_provider":
-        if (!(message.provider in PROVIDER_NAME)) break;
-        lastProvider = message.provider;
-        options.settings?.save({ defaultProvider: lastProvider });
-        current?.thread.setProvider(message.provider);
+      case "set_agent":
+      case "set_default_agent": {
+        const agent = offeredChoice(message.agent);
+        if (!agent) break;
+        defaultAgent = agent;
+        options.settings?.save({ defaultAgent });
+        if (message.type === "set_agent") current?.thread.setAgent(agent);
         sendMeta();
         break;
-      case "set_default_provider":
-        if (!(message.provider in PROVIDER_NAME)) break;
-        lastProvider = message.provider;
-        options.settings?.save({ defaultProvider: lastProvider });
+      }
+      case "toggle_favorite_model": {
+        const { key } = message;
+        const provider = typeof key === "string" ? /^(\w+):./.exec(key)?.[1] : undefined;
+        if (!provider || !Object.hasOwn(PROVIDER_NAME, provider)) break;
+        favoriteModels = favoriteModels.includes(key) ? favoriteModels.filter((favorite) => favorite !== key) : [...favoriteModels, key];
+        options.settings?.save({ favoriteModels });
         sendMeta();
         break;
+      }
       case "set_approval_mode":
         // Anything but "ask" would let every call run.
         if (message.mode !== "ask" && message.mode !== "auto") break;

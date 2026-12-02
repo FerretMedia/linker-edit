@@ -16,9 +16,9 @@
   } from "@lucide/svelte";
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
-  import { PROVIDER_LABEL } from "#lib/labels.ts";
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
+  import ModelPicker from "./ModelPicker.svelte";
   import RemoteAccessSettings from "./RemoteAccessSettings.svelte";
   import Segmented from "./Segmented.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
@@ -214,16 +214,17 @@
                 onChange={(mode) => send({ type: "set_approval_mode", mode })}
               />
             </SettingsRow>
-            <SettingsRow label="New threads start with" description="You can switch agents in any thread, even mid-chat.">
-              <Segmented
-                label="New threads start with"
-                options={[
-                  { value: "claude", label: PROVIDER_LABEL.claude },
-                  { value: "codex", label: PROVIDER_LABEL.codex },
-                ]}
-                value={app.defaultProvider}
-                onChange={(provider) => send({ type: "set_default_provider", provider })}
-              />
+            <SettingsRow label="New threads start with" description="You can switch agents, models and effort in any thread, even mid-chat.">
+              <div class="rounded-lg border bg-muted p-0.5">
+                <ModelPicker
+                  agent={app.defaultAgent}
+                  models={app.models}
+                  favorites={app.favoriteModels}
+                  side="bottom"
+                  onPick={(agent) => send({ type: "set_default_agent", agent })}
+                  onToggleFavorite={(key) => send({ type: "toggle_favorite_model", key })}
+                />
+              </div>
             </SettingsRow>
           </SettingsGroup>
 

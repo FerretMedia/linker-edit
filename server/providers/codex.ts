@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { Codex, type CodexOptions, type Thread, type ThreadItem, type ThreadOptions } from "@openai/codex-sdk";
+import { Codex, type CodexOptions, type ModelReasoningEffort, type Thread, type ThreadItem, type ThreadOptions } from "@openai/codex-sdk";
 import type { ApprovalMode } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CODEX_DISABLED_RESOLVE_TOOLS } from "../policy.ts";
 import { LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
 import { linkerMcpCommand } from "../agents/commands.ts";
-import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
+import { truncate, type ModelPick, type ProviderSession, type TurnSink } from "./types.ts";
 
 function mcpResultText(item: Extract<ThreadItem, { type: "mcp_tool_call" }>): string | undefined {
   if (item.error) return item.error.message;
@@ -101,30 +101,38 @@ export function codexOptions(config: AppConfig): CodexOptions {
  * Codex never asks here; Resolve changes wait for the user in the Linker-Edit server in supervised mode.
  * Like T3 Code, full access runs without a sandbox; supervised keeps writes in the project's folder.
  */
-export function codexThreadOptions(config: AppConfig, mode: ApprovalMode = "auto"): ThreadOptions {
+export function codexThreadOptions(config: AppConfig, mode: ApprovalMode = "auto", pick: ModelPick = { model: null, effort: null }): ThreadOptions {
   return {
     workingDirectory: config.workspaceDir,
     skipGitRepoCheck: true,
     sandboxMode: mode === "auto" ? "danger-full-access" : "workspace-write",
     approvalPolicy: "never",
+    ...(pick.model ? { model: pick.model } : {}),
+    // One of the model's own levels: the app only accepts those.
+    ...(pick.effort ? { modelReasoningEffort: pick.effort as ModelReasoningEffort } : {}),
   };
 }
 
 // No context meter or compaction: the SDK reports tokens summed over a turn, not the context size,
 // and runs no slash commands.
-export function createCodexSession(config: AppConfig, approvalMode: () => ApprovalMode = () => "auto", resumeId?: string): ProviderSession {
+export function createCodexSession(
+  config: AppConfig,
+  approvalMode: () => ApprovalMode = () => "auto",
+  resumeId?: string,
+  pick: () => ModelPick = () => ({ model: null, effort: null }),
+): ProviderSession {
   const codex = new Codex(codexOptions(config));
-  // The sandbox is set per thread, so a thread is picked up again with the other one when the mode changes.
-  let threadMode = approvalMode();
-  let thread: Thread | undefined = resumeId ? codex.resumeThread(resumeId, codexThreadOptions(config, threadMode)) : undefined;
+  // The sandbox, model and effort are set per thread, so a thread is picked up again with new ones when they change.
+  let options = codexThreadOptions(config, approvalMode(), pick());
+  let thread: Thread | undefined = resumeId ? codex.resumeThread(resumeId, options) : undefined;
 
   return {
     resumeId: () => thread?.id ?? null,
     async send(text, sink, signal) {
-      const mode = approvalMode();
-      if (thread?.id && mode !== threadMode) thread = codex.resumeThread(thread.id, codexThreadOptions(config, mode));
-      threadMode = mode;
-      thread ??= codex.startThread(codexThreadOptions(config, mode));
+      const next = codexThreadOptions(config, approvalMode(), pick());
+      if (thread?.id && JSON.stringify(next) !== JSON.stringify(options)) thread = codex.resumeThread(thread.id, next);
+      options = next;
+      thread ??= codex.startThread(options);
       const turn = randomUUID();
       const { events } = await thread.runStreamed(text, { signal });
       for await (const event of events) {

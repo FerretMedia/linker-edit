@@ -11,7 +11,9 @@ import { createLinker } from "./linker.ts";
 import { createPreviewRenderer } from "./preview/preview.ts";
 import { fileProjectStore } from "./projects/store.ts";
 import { createClaudeSession } from "./providers/claude.ts";
+import { listClaudeModels } from "./providers/claudeModels.ts";
 import { createCodexSession } from "./providers/codex.ts";
+import { listCodexModels } from "./providers/codexModels.ts";
 import { applyTimeline, backupProject } from "./resolve/versions.ts";
 import { replayQuery } from "./providers/replay.ts";
 import { createRemoteAccess } from "./remote.ts";
@@ -49,12 +51,13 @@ if (appUpdates) process.on("message", (message: DesktopToServer) => appUpdates.r
 const app = createApp({
   version: VERSION,
   store: fileProjectStore({ root: config.projectsDir, legacyDir: config.workspaceDir }),
-  createSession: (provider, approvalMode, dir, resumeId) => {
+  createSession: (provider, approvalMode, pick, dir, resumeId) => {
     const projectConfig = { ...config, workspaceDir: dir };
     return provider === "codex"
-      ? createCodexSession(projectConfig, approvalMode, resumeId)
-      : createClaudeSession(projectConfig, approvalMode, { runQuery: replay ? replayQuery(replay) : query, resumeId });
+      ? createCodexSession(projectConfig, approvalMode, resumeId, pick)
+      : createClaudeSession(projectConfig, approvalMode, { runQuery: replay ? replayQuery(replay) : query, resumeId, pick });
   },
+  listModels: { claude: listClaudeModels, codex: () => listCodexModels() },
   checkResolve: () => checkResolve(resolve),
   // A replayed turn never touched Resolve, so there is nothing to save.
   createHistory: replay

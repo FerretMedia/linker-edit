@@ -83,6 +83,7 @@ describe("server", () => {
       version: "0.0.0",
       store: memoryProjectStore([{ project: { ...workspaceProject, dir: root } }]),
       createSession: () => ({ send: async () => {}, resumeId: () => null }),
+      listModels: { claude: async () => [], codex: async () => [] },
       checkResolve: async () => ({ state: "not_running" }),
     });
     const linker = {

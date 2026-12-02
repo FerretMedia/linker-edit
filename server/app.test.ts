@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { applyServerMessage } from "../src/lib/appState.ts";
-import type { AppState, ClientMessage, HistoryEntry, PlayableTimeline, Provider, ResolveStatus, ServerMessage } from "../shared/protocol.ts";
+import type { AgentChoice, AppState, ClientMessage, HistoryEntry, ModelOption, PlayableTimeline, Provider, ResolveStatus, ServerMessage } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import type { SavedProject, SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import type { PreviewEvent, PreviewRenderer } from "./preview/preview.ts";
-import type { ProviderSession, TurnSink } from "./providers/types.ts";
+import type { ModelPick, ProviderSession, TurnSink } from "./providers/types.ts";
 import type { Settings } from "./settings.ts";
 import { createTranscriber } from "./transcribe/transcriber.ts";
 
@@ -65,7 +65,24 @@ function connected(project: string | null, projectId: string | null = null): Res
   };
 }
 
-type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber">> & {
+const MODELS: Record<Provider, ModelOption[]> = {
+  claude: [
+    { id: "default", name: "Default (recommended)", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high" },
+    { id: "sonnet", name: "Sonnet 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high" },
+    { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", efforts: [], defaultEffort: null },
+  ],
+  codex: [
+    { id: "gpt-6-luna", name: "GPT-6-Luna", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium" },
+    { id: "gpt-5.6-terra", name: "GPT-5.6-Terra", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"], defaultEffort: "medium" },
+  ],
+};
+
+const agent = (provider: Provider, model: string | null = null, effort: string | null = null): AgentChoice => ({ provider, model, effort });
+
+/** Both providers have listed their models, or failed to. */
+const listed = (state: AppState) => state.models.claude !== null && state.models.codex !== null;
+
+type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "resolveProjects" | "resolveTools" | "backupProject" | "applyTimeline" | "settings" | "transcriber" | "listModels">> & {
   store?: ReturnType<typeof memoryProjectStore>;
   history?: History;
 };
@@ -76,6 +93,8 @@ type HarnessOptions = Partial<Pick<AppOptions, "checkResolve" | "preview" | "res
  */
 function setupWith(options: HarnessOptions, ...scripts: Script[]) {
   const sessions: Provider[] = [];
+  /** The model and effort of each send, as its session read them. */
+  const picks: ModelPick[] = [];
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
   const dirs: string[] = [];
@@ -83,7 +102,7 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
   const app = createApp({
     version: "0.0.0",
     store,
-    createSession: (provider, _approvalMode, dir, resumeId): ProviderSession => {
+    createSession: (provider, _approvalMode, pick, dir, resumeId): ProviderSession => {
       sessions.push(provider);
       resumeIds.push(resumeId);
       dirs.push(dir);
@@ -91,6 +110,8 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
       const name = `${provider}-${sessions.length}`;
       const send: ProviderSession["send"] = (text, sink, signal) => {
         prompts.push(text);
+        const { model, effort } = pick();
+        picks.push({ model, effort });
         id ??= name;
         const script = scripts.shift();
         if (!script) throw new Error("No script left for this send");
@@ -102,6 +123,7 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
         resumeId: () => id,
       };
     },
+    listModels: options.listModels ?? { claude: async () => MODELS.claude, codex: async () => MODELS.codex },
     checkResolve: options.checkResolve ?? (async () => ({ state: "not_running" })),
     createHistory: options.history ? () => options.history! : undefined,
     preview: options.preview,
@@ -118,7 +140,7 @@ function setupWith(options: HarnessOptions, ...scripts: Script[]) {
   const turnDone = () => client.until((state) => !state.busy);
   /** Every turn is over, including one in a thread the client moved away from or deleted. */
   const allDone = () => client.until(() => !app.busy());
-  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, dirs, store };
+  return { app, client, disconnect, send, turnDone, allDone, sessions, picks, resumeIds, prompts, dirs, store };
 }
 
 /** A history that records what it was asked to save. */
@@ -146,6 +168,8 @@ function savedThread(fields: Partial<SavedThread> = {}): SavedThread {
     id: "thread-1",
     title: "cut it",
     provider: "claude",
+    model: null,
+    effort: null,
     resumeId: null,
     items: [],
     context: null,
@@ -338,19 +362,20 @@ describe("app approvals", () => {
     expect(setupWith({ settings }).client.state.approvalMode).toBe("ask");
   });
 
-  it("starts new threads with the agent picked last, also after a restart", () => {
+  it("starts new threads with the agent picked last, also after a restart", async () => {
     const saved: Settings = {};
     const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
     const first = setupWith({ settings });
-    expect(first.client.state.defaultProvider).toBe("claude");
-    first.send({ type: "set_default_provider", provider: "codex" });
-    expect(saved).toEqual({ defaultProvider: "codex" });
+    await first.client.until(listed);
+    expect(first.client.state.defaultAgent).toEqual(agent("claude"));
+    first.send({ type: "set_default_agent", agent: agent("codex", "gpt-5.6-terra", "ultra") });
+    expect(saved).toEqual({ defaultAgent: agent("codex", "gpt-5.6-terra", "ultra") });
     // The open thread keeps its own agent; only new threads start with Codex.
-    expect(first.client.state.provider).toBe("claude");
-    first.send({ type: "set_default_provider", provider: "nonsense" as "codex" });
-    expect(first.client.state.defaultProvider).toBe("codex");
+    expect(first.client.state.agent).toEqual(agent("claude"));
+    first.send({ type: "set_default_agent", agent: agent("nonsense" as "codex") });
+    expect(first.client.state.defaultAgent).toEqual(agent("codex", "gpt-5.6-terra", "ultra"));
     first.disconnect();
-    expect(setupWith({ settings }).client.state.defaultProvider).toBe("codex");
+    expect(setupWith({ settings }).client.state.defaultAgent).toEqual(agent("codex", "gpt-5.6-terra", "ultra"));
   });
 
   it("downloads the speech engine by itself, but not on a computer said to have no Resolve", async () => {
@@ -489,7 +514,7 @@ describe("app approvals", () => {
 
   it.each<[string, (threadId: string) => ClientMessage]>([
     ["stop", () => ({ type: "stop" })],
-    ["set_provider", () => ({ type: "set_provider", provider: "codex" })],
+    ["set_agent", () => ({ type: "set_agent", agent: agent("codex") })],
     ["archive_thread", (threadId) => ({ type: "archive_thread", threadId, archived: true })],
     ["delete_thread", (threadId) => ({ type: "delete_thread", threadId })],
   ])("denies pending approvals on %s", async (_name, message) => {
@@ -524,10 +549,85 @@ describe("app chats", () => {
 
   it("starts a fresh session when the provider changes, and only then", async () => {
     const { client, send, sessions } = setup();
-    send({ type: "set_provider", provider: "claude" });
-    send({ type: "set_provider", provider: "codex" });
+    send({ type: "set_agent", agent: agent("claude", "sonnet") });
+    send({ type: "set_agent", agent: agent("codex") });
     expect(sessions).toEqual(["claude", "codex"]);
-    expect(client.state.provider).toBe("codex");
+    expect(client.state.agent).toEqual(agent("codex"));
+  });
+
+  it("runs the next turn with a new model and effort in the same conversation", async () => {
+    const { client, send, turnDone, sessions, picks, prompts, store } = setup(async () => {}, async () => {});
+    send({ type: "send", text: "one" });
+    await turnDone();
+    send({ type: "set_agent", agent: agent("claude", "sonnet", "max") });
+    send({ type: "send", text: "two" });
+    await turnDone();
+    expect(sessions).toEqual(["claude"]);
+    expect(prompts).toEqual(["one", "two"]);
+    expect(picks).toEqual([
+      { model: null, effort: null },
+      { model: "sonnet", effort: "max" },
+    ]);
+    expect(client.state.agent).toEqual(agent("claude", "sonnet", "max"));
+    expect(client.state.items.map((item) => item.kind)).toEqual(["user", "user"]);
+    expect([...store.threads.get("workspace")!.values()]).toMatchObject([{ provider: "claude", model: "sonnet", effort: "max" }]);
+    // New threads start with it too.
+    send({ type: "new_thread", projectId: "workspace" });
+    expect(client.state.agent).toEqual(agent("claude", "sonnet", "max"));
+  });
+
+  it("takes only a model and effort the provider offers", async () => {
+    const { client, send } = setup();
+    await client.until(listed);
+    for (const choice of [
+      agent("claude", "gpt-6-luna"),
+      agent("claude", "claude-haiku-4-5-20251001", "high"),
+      agent("codex", null, "ultra"),
+      agent("toString" as "codex"),
+      { provider: "codex", model: 5, effort: null } as unknown as AgentChoice,
+    ]) {
+      send({ type: "set_agent", agent: choice });
+    }
+    expect(client.state.agent).toEqual(agent("claude"));
+    send({ type: "set_agent", agent: agent("codex", "gpt-5.6-terra", "ultra") });
+    expect(client.state.agent).toEqual(agent("codex", "gpt-5.6-terra", "ultra"));
+  });
+
+  it("shows each provider's models once listed, and why a list failed, while chats go on", async () => {
+    const { client, send, turnDone } = setupWith(
+      {
+        listModels: {
+          claude: async () => MODELS.claude,
+          codex: async () => {
+            throw new Error("Codex isn't installed.");
+          },
+        },
+      },
+      async (sink) => sink.upsert({ id: "a", kind: "assistant", text: "Done" }),
+    );
+    expect(client.state.models).toEqual({ claude: null, codex: null });
+    await client.until(listed);
+    expect(client.state.models).toEqual({ claude: MODELS.claude, codex: { error: "Codex isn't installed." } });
+    // Without its list, any model goes: it can't be checked.
+    send({ type: "set_agent", agent: agent("codex", "gpt-7") });
+    send({ type: "send", text: "go" });
+    await turnDone();
+    expect(client.state.items.at(-1)).toMatchObject({ kind: "assistant", text: "Done" });
+  });
+
+  it("stars and unstars models, also across a restart", () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const first = setupWith({ settings });
+    expect(first.client.state.favoriteModels).toEqual([]);
+    for (const key of ["codex:gpt-6-luna", "claude:sonnet", "claude:default", "gemini:pro", "claude", "claude:", 7 as unknown as string]) {
+      first.send({ type: "toggle_favorite_model", key });
+    }
+    first.send({ type: "toggle_favorite_model", key: "claude:sonnet" });
+    expect(first.client.state.favoriteModels).toEqual(["codex:gpt-6-luna", "claude:default"]);
+    expect(saved).toEqual({ favoriteModels: ["codex:gpt-6-luna", "claude:default"] });
+    first.disconnect();
+    expect(setupWith({ settings }).client.state.favoriteModels).toEqual(["codex:gpt-6-luna", "claude:default"]);
   });
 
   it("keeps the chat going when the provider changes, giving the new agent a summary", async () => {
@@ -540,7 +640,7 @@ describe("app chats", () => {
     );
     send({ type: "send", text: "cut it" });
     await turnDone();
-    send({ type: "set_provider", provider: "codex" });
+    send({ type: "set_agent", agent: agent("codex") });
     expect(client.state.context).toBeNull();
     expect(client.state.items.at(-1)).toMatchObject({ kind: "notice", text: expect.stringContaining("Switched to Codex") });
 
@@ -591,15 +691,18 @@ describe("app chats", () => {
 describe("app restarts", () => {
   it("keeps the thread and continues the provider's conversation", async () => {
     const store = memoryProjectStore([{ project: workspaceProject }]);
-    const first = setupWith({ store }, async (sink) => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const first = setupWith({ store, settings }, async (sink) => {
       sink.upsert({ id: "a", kind: "assistant", text: "Built AI - Cut." });
       sink.context({ usedTokens: 40_000, maxTokens: 1_000_000, cacheExpiresAt: "2026-11-08T12:00:00.000Z" });
     });
-    first.send({ type: "set_provider", provider: "claude" });
+    first.send({ type: "set_agent", agent: agent("claude", "sonnet", "low") });
     first.send({ type: "send", text: "cut it" });
     await first.turnDone();
 
-    const second = setupWith({ store }, async () => {});
+    const second = setupWith({ store, settings }, async () => {});
+    await second.client.until(listed);
     expect(second.client.state).toEqual({ ...first.client.state, resolve: { state: "checking" } });
     expect(second.resumeIds).toEqual(["claude-1"]);
     expect(second.dirs).toEqual(["/work"]);
