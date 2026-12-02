@@ -47,10 +47,11 @@ describe("turnStages", () => {
     expect(turnStages(tools)?.latest).toBe("Rough cut");
   });
 
-  it("is in Titles while the agent adds animated titles", () => {
-    const tools = [tool("mcp__linker__create_timeline"), tool("mcp__linker__add_clips"), tool("mcp__linker__add_animated_title", { text: "Sam", frame: 90000 })];
+  it("is in Titles while the agent designs and adds animated titles", () => {
+    const tools = [tool("mcp__linker__create_timeline"), tool("mcp__linker__add_clips"), tool("mcp__linker__save_design", { name: "Sam's" })];
     expect(stagesOf(tools)).toEqual(["Rough cut", "Titles"]);
     expect(turnStages(tools)?.latest).toBe("Titles");
+    expect(turnStages([...tools, tool("mcp__linker__add_animated_title", { text: "Sam", frame: 90000 })])?.steps.at(-1)?.tools).toHaveLength(2);
   });
 
   it("sees the plan written by Codex, also on Windows", () => {

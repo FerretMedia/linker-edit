@@ -42,7 +42,7 @@ Read `cutting-speech` before you cut anything that is said.
 3. Tighten it until the story works without pictures on top.
 4. Cover: B-roll on V2 over jump cuts and where a picture says more than the face. A B-roll shot shows what is being said then, starts on an action, and lasts 2 to 5 seconds.
 5. Sound: read `sound` first.
-6. Titles and the brand's graphics: read `titles-and-captions` first.
+6. Titles and the brand's graphics: read `titles-and-captions` first, and `fusion-animation` for animation a title design can't do.
 7. Color: read `color-grading` first, also when the brief doesn't mention color. Shots next to each other should at least match.
 
 Change one thing at a time on a timeline that works, and read it back. When you change a cut after feedback, copy the timeline first (`duplicate_timeline`), and change only what the feedback is about.

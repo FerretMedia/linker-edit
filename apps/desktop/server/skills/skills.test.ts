@@ -6,6 +6,7 @@ import { BRIEF_TOOLS } from "../collections/tools.ts";
 import { APP_ROOT } from "../config.ts";
 import { GRAPHIC_TOOLS } from "../gimp/tools.ts";
 import { LIBRARY_TOOLS } from "../library/tools.ts";
+import { STOCK_NAMES } from "../resolve/designs.ts";
 import { RESOLVE_TOOLS } from "../resolve/tools.ts";
 import { AUTONOMOUS_RULES } from "../rules.ts";
 import { STUDY_TOOLS } from "../study/study.ts";
@@ -209,8 +210,8 @@ describe("the skills Linker-Edit ships", () => {
       name,
       ...Object.entries(inputSchema.properties ?? {}).flatMap(([argument, schema]) => [argument, ...((schema as { enum?: string[] }).enum ?? [])]),
     ]);
-  // transcribe is linkerMcp.ts's own; list_luts is on Resolve's MCP server.
-  const video = new Set(["transcribe", "list_luts", ...words([...RESOLVE_TOOLS, ...LIBRARY_TOOLS, ...STUDY_TOOLS, ...BRIEF_TOOLS, READ_SKILL_TOOL])]);
+  // transcribe is linkerMcp.ts's own; list_luts is on Resolve's MCP server; a design argument takes a stock design.
+  const video = new Set(["transcribe", "list_luts", ...STOCK_NAMES, ...words([...RESOLVE_TOOLS, ...LIBRARY_TOOLS, ...STUDY_TOOLS, ...BRIEF_TOOLS, READ_SKILL_TOOL])]);
   const graphic = new Set(words([...GRAPHIC_TOOLS, READ_SKILL_TOOL]));
 
   it("have video-editing, which the rules for working alone start from, and say when to read them and for which kind of project", () => {

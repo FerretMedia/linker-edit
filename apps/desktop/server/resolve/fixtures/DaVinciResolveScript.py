@@ -160,10 +160,17 @@ class Item:
         return True
 
     def GetFusionCompCount(self):
-        return 1 if self.data.get("title") else 0
+        return 1 if self.data.get("title") or self.data.get("fusion") else 0
 
     def GetFusionCompByIndex(self, index):
-        return Comp(self.data["id"]) if self.data.get("title") else None
+        return Comp(self.data) if self.GetFusionCompCount() else None
+
+    def AddFusionComp(self):
+        log("AddFusionComp", self.data["id"])
+        if STATE.get("no_fusion_comp"):
+            return None
+        self.data["fusion"] = True
+        return Comp(self.data)
 
     def GetNodeGraph(self, layer=None):
         return Graph(self.data["id"])
@@ -200,30 +207,109 @@ class TextTool:
         return True
 
 
+class FusionInput:
+    def __init__(self, tool, name):
+        self.tool, self.name = tool, name
+
+    def GetAttrs(self):
+        return {"INPS_ID": self.name}
+
+    def GetConnectedOutput(self):
+        source = self.tool.comp.links.get(f"{self.tool.name}.{self.name}")
+        return FusionOutput(self.tool.comp.FindTool(source)) if source and self.tool.comp.FindTool(source) else None
+
+
+class FusionOutput:
+    def __init__(self, tool):
+        self.tool = tool
+
+    def GetTool(self):
+        return self.tool
+
+
 class FusionTool:
-    """A tool or spline found by name in a title's comp."""
+    """A tool in a clip's comp."""
 
-    def __init__(self, item_id, name):
-        self.item_id, self.name = item_id, name
+    def __init__(self, comp, name, kind):
+        self.comp, self.name, self.kind = comp, name, kind
 
-    def SetInput(self, key, value):
-        log("SetInput", self.item_id, self.name, key, value)
+    def GetAttrs(self):
+        return {"TOOLS_Name": self.name, "TOOLS_RegID": self.kind}
+
+    def Delete(self):
+        log("Delete", self.comp.data["id"], self.name)
+        gone = [self.name] + self.comp.children.pop(self.name, [])
+        self.comp.tools[:] = [tool for tool in self.comp.tools if tool[0] not in gone]
+
+    def ConnectInput(self, name, target):
+        source = target.GetTool() if isinstance(target, FusionOutput) else target
+        log("ConnectInput", self.comp.data["id"], self.name, name, source.name)
+        self.comp.links[f"{self.name}.{name}"] = source.name
         return True
 
-    def SetKeyFrames(self, keys, replace=False):
-        log("SetKeyFrames", self.item_id, self.name, keys, replace)
-        return True
+    def FindMainInput(self, index):
+        return FusionInput(self, "MainInput1" if self.kind == "GroupOperator" else "Input")
+
+    # A tool's inputs are the ones its .setting gave it, less those Fusion's tool of that RegID lacks (STATE "lacking").
+    def GetInputList(self):
+        names = self.comp.inputs.get(self.name, ["Input"])
+        return {i + 1: FusionInput(self, name) for i, name in enumerate(names)}
 
 
 class Comp:
-    def __init__(self, item_id):
-        self.item_id = item_id
+    """A clip's comp: MediaIn1 into MediaOut1, or for a Text+ title a TextPlus named Template into MediaOut1."""
 
-    def GetToolList(self, selected, kind):
-        return {1: TextTool(self.item_id)} if kind == "TextPlus" else {}
+    def __init__(self, data):
+        self.data = data
+        first = ["Template", "TextPlus"] if data.get("title") else ["MediaIn1", "MediaIn"]
+        self.tools = data.setdefault("comp", [first, ["MediaOut1", "MediaOut"]])
+        self.links = data.setdefault("links", {"MediaOut1.Input": first[0]})
+        self.inputs = data.setdefault("inputs", {})
+        self.children = data.setdefault("children", {})
+
+    def GetToolList(self, selected, kind=None):
+        if kind == "TextPlus":
+            return {1: TextTool(self.data["id"])}
+        tools = [FusionTool(self, name, regid) for name, regid in self.tools if kind is None or regid == kind]
+        return {i + 1: tool for i, tool in enumerate(tools)}
 
     def FindTool(self, name):
-        return None if name in STATE.get("missing_tools", []) else FusionTool(self.item_id, name)
+        return next((FusionTool(self, n, regid) for n, regid in self.tools if n == name), None)
+
+    def Execute(self, script):
+        """Only the paste Linker-Edit runs: a macro from a .setting file. Fusion makes the tools whose RegID it has
+        (all but STATE "unknown_types"), each with the inputs it set."""
+        import re
+
+        found = re.fullmatch(r"comp:Paste\(bmd\.readfile\(\[==\[(.*)\]==\]\)\)", script)
+        if not found or STATE.get("no_paste"):
+            log("Execute", self.data["id"], script)
+            return
+        text = open(found.group(1), encoding="utf8").read()
+        macro = re.search(r"^\t\t(\w+) = GroupOperator", text, re.M).group(1)
+        self.tools.append([macro, "GroupOperator"])
+        self.children[macro] = []
+        tool = None
+        for line in text.split("\n"):
+            made = re.fullmatch(r"\t{4}(\w+) = ([\w.]+) \{", line)
+            if made:
+                tool = made.group(1) if made.group(2) not in STATE.get("unknown_types", []) else None
+                if tool:
+                    self.tools.append([tool, made.group(2)])
+                    self.children[macro].append(tool)
+                    lacking = STATE.get("lacking", {}).get(made.group(2), [])
+                    self.inputs[tool] = [i for i in ["Input"] if i not in lacking]
+                continue
+            given = re.match(r'\t{6}(\w+|\["[^"]+"\]) = Input', line)
+            if tool and given:
+                name = given.group(1).strip('[]"')
+                if name not in STATE.get("lacking", {}).get(dict(self.tools)[tool], []) and name not in self.inputs[tool]:
+                    self.inputs[tool].append(name)
+        # A published input is one the tool has too, unless Fusion's tool of that RegID lacks it.
+        for op, name in re.findall(r'\t{5}SourceOp = "(\w+)",\n\t{5}Source = "([\w.]+)",', text):
+            if op in self.inputs and name not in STATE.get("lacking", {}).get(dict(self.tools)[op], []) and name not in self.inputs[op]:
+                self.inputs[op].append(name)
+        log("Paste", self.data["id"], macro, text)
 
 
 class Timeline:
@@ -344,7 +430,7 @@ class Timeline:
     def InsertFusionTitleIntoTimeline(self, name):
         """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track."""
         log("InsertFusionTitleIntoTimeline", self.data["name"], name, self.GetCurrentTimecode())
-        if name not in STATE.get("titles", ["Text+", "Linker Lower Third", "Linker Title Card"]):
+        if name not in STATE.get("titles", ["Text+"]):
             return None
         h, m, s, f = (int(part) for part in self.GetCurrentTimecode().split(":"))
         start = ((h * 60 + m) * 60 + s) * 25 + f

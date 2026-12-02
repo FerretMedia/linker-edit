@@ -73,3 +73,60 @@ export function fakeConnection(fake: FakeResolve = {}, command: string | null = 
   };
   return { connection, scripts };
 }
+
+export const hasLuajit = spawnSync("luajit", ["-v"]).status === 0;
+
+// Reads a .setting file the way Fusion does, as a Lua table, and prints it as JSON: each table keeps its keys, and a
+// table made by a call such as TextPlus { … } or Fuse.Name { … } gets the call's name as __kind. The file sees nothing
+// else, so Lua that got into it fails instead of running.
+const READ_SETTING = String.raw`
+local function kind(name)
+  return setmetatable({}, {
+    __call = function(_, t) if type(t) == "table" then t.__kind = name end; return t end,
+    __index = function(_, part) return kind(name .. "." .. part) end,
+  })
+end
+local env = setmetatable({ ordered = function() return function(t) return t end end }, { __index = function(_, name) return kind(name) end })
+local function str(s) return '"' .. (s:gsub('[%c"\\]', function(c) return string.format("\\u%04x", c:byte()) end)) .. '"' end
+local function enc(v)
+  if type(v) == "table" then
+    local parts = {}
+    for k, x in pairs(v) do parts[#parts + 1] = str(tostring(k)) .. ":" .. enc(x) end
+    return "{" .. table.concat(parts, ",") .. "}"
+  elseif type(v) == "string" then return str(v)
+  elseif type(v) == "boolean" then return tostring(v)
+  else return string.format("%.10g", v) end
+end
+local chunk = assert(loadstring("return " .. io.read("*a")))
+print(enc(setfenv(chunk, env)()))
+`;
+
+type SettingInput = { Value?: unknown; SourceOp?: string; Source?: string; Expression?: string };
+type Handle = { 1: number; 2: number };
+interface SettingTool {
+  __kind: string;
+  Inputs?: Record<string, SettingInput>;
+  KeyFrames?: Record<string, { 1: number; LH?: Handle; RH?: Handle }>;
+}
+
+/** The macro in a .setting file: its tools, published inputs and output. */
+export function readMacro(setting: string) {
+  const run = spawnSync("luajit", ["-e", READ_SETTING], { input: setting, encoding: "utf8" });
+  if (run.stderr) throw new Error(run.stderr);
+  const file = JSON.parse(run.stdout) as { ActiveTool: string; Tools: Record<string, SettingTool & { Tools: Record<string, SettingTool>; Inputs: Record<string, SettingInput>; Outputs: Record<string, SettingInput> }> };
+  const group = file.Tools[file.ActiveTool]!;
+  const tools = group.Tools;
+  /** An input's value, or its spline's keyframes as [frame, value]. */
+  const input = (tool: string, name: string): unknown => {
+    const found = tools[tool]?.Inputs?.[name];
+    if (found?.SourceOp && tools[found.SourceOp]?.__kind === "BezierSpline") return keys(found.SourceOp);
+    return found?.Value;
+  };
+  const keys = (spline: string) =>
+    Object.entries(tools[spline]!.KeyFrames!)
+      .map(([frame, key]) => [Number(frame), key[1]] as [number, number])
+      .sort((a, b) => a[0] - b[0]);
+  /** The spline that animates an input. */
+  const spline = (tool: string, name: string) => tools[tools[tool]!.Inputs![name]!.SourceOp!]!;
+  return { active: file.ActiveTool, group, tools, input, keys, spline };
+}

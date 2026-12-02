@@ -1,6 +1,6 @@
 {
 	Tools = ordered() {
-		LinkerTitleCard = GroupOperator {
+		LinkerTitle = GroupOperator {
 			CtrlWZoom = false,
 			Inputs = ordered() {
 				Input1 = InstanceInput {
@@ -115,115 +115,106 @@
 			ViewInfo = GroupInfo { Pos = { 0, 0 } },
 			Tools = ordered() {
 				Canvas = Background {
+					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						TopLeftAlpha = Input { Value = 0, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 0 } },
 				},
 				Accent = Background {
+					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "AccentShape", Source = "Mask", },
 						TopLeftRed = Input { Value = 1, },
 						TopLeftGreen = Input { Value = 1, },
 						TopLeftBlue = Input { Value = 1, },
 						TopLeftAlpha = Input { Value = 0, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 220, -66 } },
-				},
-				AccentShape = RectangleMask {
-					Inputs = {
-						Filter = Input { Value = FuID { "Fast Gaussian" }, },
-						MaskWidth = Input { Value = 1920, },
-						MaskHeight = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
-						ClippingMode = Input { Value = FuID { "None" }, },
-						Center = Input { SourceOp = "AccentPosition", Source = "Value", },
-						Height = Input { Value = 0.00417, },
-						Width = Input { SourceOp = "AccentShown", Source = "Value", },
-					},
-					ViewInfo = OperatorInfo { Pos = { 110, -66 } },
-				},
-				AccentPosition = XYPath {
-					ShowKeyPoints = false,
-					DrawMode = "ModifyOnly",
-					Inputs = {
-						X = Input { Value = 0.5, },
-						Y = Input { SourceOp = "AccentY", Source = "Value", },
-					},
-				},
-				AccentClip = RectangleMask {
-					Inputs = {
-						Filter = Input { Value = FuID { "Fast Gaussian" }, },
-						MaskWidth = Input { Value = 1920, },
-						MaskHeight = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
-						ClippingMode = Input { Value = FuID { "None" }, },
-						Center = Input { SourceOp = "AccentClipPosition", Source = "Value", },
-						Width = Input { Value = 1.2, },
-						Height = Input { Value = 0.00417, },
-					},
-					ViewInfo = OperatorInfo { Pos = { 220, 66 } },
-				},
-				AccentClipPosition = XYPath {
-					ShowKeyPoints = false,
-					DrawMode = "ModifyOnly",
-					Inputs = {
-						X = Input { Value = 0.5, },
-						Y = Input { Value = 0.41991, },
-					},
-				},
-				AccentMerge = Merge {
-					Inputs = {
-						Background = Input { SourceOp = "Canvas", Source = "Output", },
-						Foreground = Input { SourceOp = "Accent", Source = "Output", },
-						PerformDepthMerge = Input { Value = 0, },
-						Blend = Input { SourceOp = "AccentOpacity", Source = "Value", },
-						EffectMask = Input { SourceOp = "AccentClip", Source = "Mask", },
-					},
 					ViewInfo = OperatorInfo { Pos = { 220, 0 } },
 				},
-				AccentY = BezierSpline {
+				AccentShape = RectangleMask {
+					NameSet = true,
+					Inputs = {
+						Filter = Input { Value = FuID { "Fast Gaussian" }, },
+						MaskWidth = Input { Value = 1920, },
+						MaskHeight = Input { Value = 1080, },
+						UseFrameFormatSettings = Input { Value = 1, },
+						ClippingMode = Input { Value = FuID { "None" }, },
+						Center = Input { Value = { 0.5, 0.41991 }, },
+						Width = Input { Value = 0.06042, },
+						Height = Input { Value = 0.00417, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 110, 50 } },
+				},
+				AccentPathY = BezierSpline {
 					SplineColor = { Red = 240, Green = 105, Blue = 156 },
 					NameSet = true,
 					KeyFrames = {
-						[0] = { 0.4125 },
-						[15] = { 0.41991 },
-						[86] = { 0.41991 },
-						[96] = { 0.4125 },
+						[0] = { 0.49259, RH = { 5, 0.49753 } },
+						[15] = { 0.5, LH = { 10, 0.5 }, RH = { 38.667, 0.5 } },
+						[86] = { 0.5, LH = { 62.333, 0.5 }, RH = { 89.333, 0.5 } },
+						[96] = { 0.49259, LH = { 92.667, 0.49753 } },
 					},
 				},
-				AccentOpacity = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+				AccentPath = XYPath {
 					NameSet = true,
-					KeyFrames = {
-						[0] = { 1, Flags = { Linear = true } },
+					ShowKeyPoints = false,
+					DrawMode = "ModifyOnly",
+					Inputs = {
+						X = Input { Value = 0.5, },
+						Y = Input { SourceOp = "AccentPathY", Source = "Value", },
 					},
 				},
-				AccentShown = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+				AccentMove = Transform {
 					NameSet = true,
-					KeyFrames = {
-						[0] = { 0.06042, Flags = { Linear = true } },
+					Inputs = {
+						Input = Input { SourceOp = "Accent", Source = "Output", },
+						Center = Input { SourceOp = "AccentPath", Source = "Value", },
+						Pivot = Input { Value = { 0.5, 0.41991 }, },
+						Size = Input { Value = 1, },
 					},
+					ViewInfo = OperatorInfo { Pos = { 330, 0 } },
+				},
+				AccentClip = RectangleMask {
+					NameSet = true,
+					Inputs = {
+						Filter = Input { Value = FuID { "Fast Gaussian" }, },
+						MaskWidth = Input { Value = 1920, },
+						MaskHeight = Input { Value = 1080, },
+						UseFrameFormatSettings = Input { Value = 1, },
+						ClippingMode = Input { Value = FuID { "None" }, },
+						Center = Input { Value = { 0.5, 0.41991 }, },
+						Width = Input { Value = 4, },
+						Height = Input { Value = 0.00417, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 110, 100 } },
+				},
+				AccentMerge = Merge {
+					NameSet = true,
+					Inputs = {
+						Background = Input { SourceOp = "Canvas", Source = "Output", },
+						Foreground = Input { SourceOp = "AccentMove", Source = "Output", },
+						PerformDepthMerge = Input { Value = 0, },
+						Blend = Input { Value = 1, },
+						EffectMask = Input { SourceOp = "AccentClip", Source = "Mask", },
+					},
+					ViewInfo = OperatorInfo { Pos = { 440, 0 } },
 				},
 				Text = TextPlus {
 					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
-						Center = Input { SourceOp = "TextPosition", Source = "Value", },
-						End = Input { SourceOp = "TextShown", Source = "Value", },
-						StyledText = Input { Value = "TITLE", },
 						Font = Input { Value = "Open Sans", },
 						Style = Input { Value = "Bold", },
 						Size = Input { Value = 0.05052, },
@@ -247,82 +238,73 @@
 						Green4 = Input { Value = 0, },
 						Blue4 = Input { Value = 0, },
 						Alpha4 = Input { Value = 1, },
+						StyledText = Input { Value = "TITLE", },
+						Center = Input { Value = { 0.5, 0.5 }, },
+						End = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 440, -66 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 150 } },
 				},
-				TextPosition = XYPath {
+				TextPathY = BezierSpline {
+					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+					NameSet = true,
+					KeyFrames = {
+						[0] = { 0.34911, RH = { 5, 0.4497 } },
+						[15] = { 0.5, LH = { 10, 0.5 }, RH = { 38.667, 0.5 } },
+						[86] = { 0.5, LH = { 62.333, 0.5 }, RH = { 89.333, 0.5 } },
+						[96] = { 0.34911, LH = { 92.667, 0.4497 } },
+					},
+				},
+				TextPath = XYPath {
+					NameSet = true,
 					ShowKeyPoints = false,
 					DrawMode = "ModifyOnly",
 					Inputs = {
 						X = Input { Value = 0.5, },
-						Y = Input { SourceOp = "TextY", Source = "Value", },
+						Y = Input { SourceOp = "TextPathY", Source = "Value", },
 					},
 				},
+				TextMove = Transform {
+					NameSet = true,
+					Inputs = {
+						Input = Input { SourceOp = "Text", Source = "Output", },
+						Center = Input { SourceOp = "TextPath", Source = "Value", },
+						Pivot = Input { Value = { 0.5, 0.5 }, },
+						Size = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 220, 50 } },
+				},
 				TextClip = RectangleMask {
+					NameSet = true,
 					Inputs = {
 						Filter = Input { Value = FuID { "Fast Gaussian" }, },
 						MaskWidth = Input { Value = 1920, },
 						MaskHeight = Input { Value = 1080, },
 						UseFrameFormatSettings = Input { Value = 1, },
 						ClippingMode = Input { Value = FuID { "None" }, },
-						Center = Input { SourceOp = "TextClipPosition", Source = "Value", },
-						Width = Input { Value = 1.2, },
+						Center = Input { Value = { 0.5, 0.5 }, },
+						Width = Input { Value = 4, },
 						Height = Input { Value = 0.08488, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 440, 66 } },
-				},
-				TextClipPosition = XYPath {
-					ShowKeyPoints = false,
-					DrawMode = "ModifyOnly",
-					Inputs = {
-						X = Input { Value = 0.5, },
-						Y = Input { Value = 0.5, },
-					},
+					ViewInfo = OperatorInfo { Pos = { 110, 200 } },
 				},
 				TextMerge = Merge {
+					NameSet = true,
 					Inputs = {
 						Background = Input { SourceOp = "AccentMerge", Source = "Output", },
-						Foreground = Input { SourceOp = "Text", Source = "Output", },
+						Foreground = Input { SourceOp = "TextMove", Source = "Output", },
 						PerformDepthMerge = Input { Value = 0, },
-						Blend = Input { SourceOp = "TextOpacity", Source = "Value", },
+						Blend = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "TextClip", Source = "Mask", },
 					},
-					ViewInfo = OperatorInfo { Pos = { 440, 0 } },
-				},
-				TextY = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 0.34911 },
-						[15] = { 0.5 },
-						[86] = { 0.5 },
-						[96] = { 0.34911 },
-					},
-				},
-				TextOpacity = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 1, Flags = { Linear = true } },
-					},
-				},
-				TextShown = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 1, Flags = { Linear = true } },
-					},
+					ViewInfo = OperatorInfo { Pos = { 550, 0 } },
 				},
 				Subtitle = TextPlus {
 					NameSet = true,
 					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
 						GlobalOut = Input { Value = 20000, },
 						Width = Input { Value = 1920, },
 						Height = Input { Value = 1080, },
-						UseFrameFormatSettings = Input { Value = 1, },
-						Center = Input { SourceOp = "SubtitlePosition", Source = "Value", },
-						End = Input { SourceOp = "SubtitleShown", Source = "Value", },
-						StyledText = Input { Value = "", },
 						Font = Input { Value = "Open Sans", },
 						Style = Input { Value = "Bold", },
 						Size = Input { Value = 0.0224, },
@@ -346,83 +328,78 @@
 						Green4 = Input { Value = 0, },
 						Blue4 = Input { Value = 0, },
 						Alpha4 = Input { Value = 1, },
+						StyledText = Input { Value = "", },
+						Center = Input { Value = { 0.5, 0.4213 }, },
+						End = Input { Value = 1, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 660, -66 } },
+					ViewInfo = OperatorInfo { Pos = { 110, 250 } },
 				},
-				SubtitlePosition = XYPath {
+				SubtitlePathY = BezierSpline {
+					SplineColor = { Red = 240, Green = 105, Blue = 156 },
+					NameSet = true,
+					KeyFrames = {
+						[0] = { 0.43311, RH = { 5, 0.4777 } },
+						[15] = { 0.5, LH = { 10, 0.5 }, RH = { 38.667, 0.5 } },
+						[86] = { 0.5, LH = { 62.333, 0.5 }, RH = { 89.333, 0.5 } },
+						[96] = { 0.43311, LH = { 92.667, 0.4777 } },
+					},
+				},
+				SubtitlePath = XYPath {
+					NameSet = true,
 					ShowKeyPoints = false,
 					DrawMode = "ModifyOnly",
 					Inputs = {
 						X = Input { Value = 0.5, },
-						Y = Input { SourceOp = "SubtitleY", Source = "Value", },
+						Y = Input { SourceOp = "SubtitlePathY", Source = "Value", },
 					},
 				},
+				SubtitleMove = Transform {
+					NameSet = true,
+					Inputs = {
+						Input = Input { SourceOp = "Subtitle", Source = "Output", },
+						Center = Input { SourceOp = "SubtitlePath", Source = "Value", },
+						Pivot = Input { Value = { 0.5, 0.4213 }, },
+						Size = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 220, 100 } },
+				},
 				SubtitleClip = RectangleMask {
+					NameSet = true,
 					Inputs = {
 						Filter = Input { Value = FuID { "Fast Gaussian" }, },
 						MaskWidth = Input { Value = 1920, },
 						MaskHeight = Input { Value = 1080, },
 						UseFrameFormatSettings = Input { Value = 1, },
 						ClippingMode = Input { Value = FuID { "None" }, },
-						Center = Input { SourceOp = "SubtitleClipPosition", Source = "Value", },
-						Width = Input { Value = 1.2, },
+						Center = Input { Value = { 0.5, 0.4213 }, },
+						Width = Input { Value = 4, },
 						Height = Input { Value = 0.03763, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 660, 66 } },
-				},
-				SubtitleClipPosition = XYPath {
-					ShowKeyPoints = false,
-					DrawMode = "ModifyOnly",
-					Inputs = {
-						X = Input { Value = 0.5, },
-						Y = Input { Value = 0.4213, },
-					},
+					ViewInfo = OperatorInfo { Pos = { 110, 300 } },
 				},
 				SubtitleMerge = Merge {
+					NameSet = true,
 					Inputs = {
 						Background = Input { SourceOp = "TextMerge", Source = "Output", },
-						Foreground = Input { SourceOp = "Subtitle", Source = "Output", },
+						Foreground = Input { SourceOp = "SubtitleMove", Source = "Output", },
 						PerformDepthMerge = Input { Value = 0, },
-						Blend = Input { SourceOp = "SubtitleOpacity", Source = "Value", },
+						Blend = Input { Value = 1, },
 						EffectMask = Input { SourceOp = "SubtitleClip", Source = "Mask", },
 					},
 					ViewInfo = OperatorInfo { Pos = { 660, 0 } },
 				},
-				SubtitleY = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 0.35441 },
-						[15] = { 0.4213 },
-						[86] = { 0.4213 },
-						[96] = { 0.35441 },
-					},
-				},
-				SubtitleOpacity = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 1, Flags = { Linear = true } },
-					},
-				},
-				SubtitleShown = BezierSpline {
-					SplineColor = { Red = 240, Green = 105, Blue = 156 },
-					NameSet = true,
-					KeyFrames = {
-						[0] = { 1, Flags = { Linear = true } },
-					},
-				},
 				Stretcher = KeyStretcher {
+					NameSet = true,
 					Inputs = {
 						Keyframes = Input { SourceOp = "SubtitleMerge", Source = "Output", },
 						SourceEnd = Input { Value = 96, },
 						StretchStart = Input { Value = 15, },
 						StretchEnd = Input { Value = 86, },
 					},
-					ViewInfo = OperatorInfo { Pos = { 880, 0 } },
+					ViewInfo = OperatorInfo { Pos = { 770, 0 } },
 				},
 			},
 		},
 	},
-	ActiveTool = "LinkerTitleCard",
+	ActiveTool = "LinkerTitle",
 }

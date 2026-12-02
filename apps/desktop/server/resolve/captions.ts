@@ -1,4 +1,6 @@
-// Captions from word times: the words of each clip on a timeline, grouped into what is on screen at once.
+// Captions are Resolve's own subtitles, and with a design also Fusion titles timed by the words as they are said: the
+// words of each clip on a timeline, matched to the subtitles' text and grouped into what is on screen at once.
+// Corrections fix the words Resolve heard wrong on the subtitle track itself.
 import type { Word as SourceWord } from "../transcribe/whisper.ts";
 
 /** A word on the timeline, in seconds from the timeline's first frame. */

@@ -44,6 +44,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # The tests that read Fusion macros back as Lua, the way Fusion does, need LuaJIT; without it they skip.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y luajit
       - run: npm ci
       - run: npm test
 
@@ -147,7 +150,6 @@ jobs:
           echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ELECTRON_RUN_AS_NODE=1 "$app" release/linux-unpacked/resources/app/dist/linker-mcp.js | grep -q '"create_timeline"'
           test -f release/linux-unpacked/resources/app/server/resolve/scripts/tool_add_clips.py
           test -f release/linux-unpacked/resources/app/server/gimp/bridge.py
-          test -f release/linux-unpacked/resources/app/server/overlay/fonts/Montserrat-Black.ttf
           # No setuid sandbox helper in an unpacked build, and no display without xvfb.
           LINKER_EDIT_CONFIG="$RUNNER_TEMP/config.json" xvfb-run -a "$app" --no-sandbox > "$RUNNER_TEMP/app.log" 2>&1 &
           curl --silent --fail --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:4391/ | grep -q "<html" || {

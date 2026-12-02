@@ -1,0 +1,130 @@
+{
+	Tools = ordered() {
+		LinkerCaption = GroupOperator {
+			CtrlWZoom = false,
+			Inputs = ordered() {
+				Input1 = InstanceInput {
+					SourceOp = "CaptionText",
+					Source = "Value",
+					Name = "Text",
+				},
+				Input2 = InstanceInput {
+					SourceOp = "Base",
+					Source = "Size",
+					Name = "Size",
+				},
+				Input3 = InstanceInput {
+					SourceOp = "Base",
+					Source = "Red1",
+					Name = "Color",
+					ControlGroup = 3,
+				},
+				Input4 = InstanceInput {
+					SourceOp = "Base",
+					Source = "Green1",
+					ControlGroup = 3,
+				},
+				Input5 = InstanceInput {
+					SourceOp = "Base",
+					Source = "Blue1",
+					ControlGroup = 3,
+				},
+				Input6 = InstanceInput {
+					SourceOp = "Base",
+					Source = "Alpha1",
+					ControlGroup = 3,
+				},
+			},
+			Outputs = {
+				MainOutput1 = InstanceOutput { SourceOp = "Stretcher", Source = "Result", },
+			},
+			ViewInfo = GroupInfo { Pos = { 0, 0 } },
+			Tools = ordered() {
+				Canvas = Background {
+					NameSet = true,
+					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
+						GlobalOut = Input { Value = 20000, },
+						Width = Input { Value = 1920, },
+						Height = Input { Value = 1080, },
+						TopLeftAlpha = Input { Value = 0, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 110, 0 } },
+				},
+				CaptionText = PublishText {
+					NameSet = true,
+					Inputs = {
+						Value = Input { Value = "Your caption here", },
+					},
+				},
+				Base = TextPlus {
+					NameSet = true,
+					Inputs = {
+						UseFrameFormatSettings = Input { Value = 1, },
+						GlobalOut = Input { Value = 20000, },
+						Width = Input { Value = 1920, },
+						Height = Input { Value = 1080, },
+						Font = Input { Value = "Open Sans", },
+						Style = Input { Value = "Bold", },
+						Size = Input { Value = 0.03646, },
+						HorizontalLeftCenterRight = Input { Value = 0, },
+						Red1 = Input { Value = 1, },
+						Green1 = Input { Value = 1, },
+						Blue1 = Input { Value = 1, },
+						Alpha1 = Input { Value = 1, },
+						Enabled2 = Input { Value = 0, },
+						Thickness2 = Input { Value = 0.25, },
+						Red2 = Input { Value = 0, },
+						Green2 = Input { Value = 0, },
+						Blue2 = Input { Value = 0, },
+						Alpha2 = Input { Value = 1, },
+						Enabled3 = Input { Value = 0, },
+						Enabled4 = Input { Value = 1, },
+						Level4 = Input { Value = 1, },
+						ExtendHorizontal4 = Input { Value = 0.25, },
+						ExtendVertical4 = Input { Value = 0.25, },
+						Red4 = Input { Value = 0, },
+						Green4 = Input { Value = 0, },
+						Blue4 = Input { Value = 0, },
+						Alpha4 = Input { Value = 0.702, },
+						StyledText = Input { SourceOp = "CaptionText", Source = "Value", },
+						Center = Input { Value = { 0.5, 0.09861 }, },
+						End = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 110, 50 } },
+				},
+				CaptionMove = Transform {
+					NameSet = true,
+					Inputs = {
+						Input = Input { SourceOp = "Base", Source = "Output", },
+						Center = Input { Value = { 0.5, 0.5 }, },
+						Pivot = Input { Value = { 0.5, 0.09861 }, },
+						Size = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 220, 0 } },
+				},
+				CaptionMerge = Merge {
+					NameSet = true,
+					Inputs = {
+						Background = Input { SourceOp = "Canvas", Source = "Output", },
+						Foreground = Input { SourceOp = "CaptionMove", Source = "Output", },
+						PerformDepthMerge = Input { Value = 0, },
+						Blend = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 330, 0 } },
+				},
+				Stretcher = KeyStretcher {
+					NameSet = true,
+					Inputs = {
+						Keyframes = Input { SourceOp = "CaptionMerge", Source = "Output", },
+						SourceEnd = Input { Value = 60, },
+						StretchStart = Input { Value = 0, },
+						StretchEnd = Input { Value = 60, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 440, 0 } },
+				},
+			},
+		},
+	},
+	ActiveTool = "LinkerCaption",
+}

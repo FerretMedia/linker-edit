@@ -1652,6 +1652,8 @@ describe("app projects", () => {
       const { app, client, send, turnDone, opens, ran } = twoProjects([interview, promo, linked("Doc", "doc-id"), brand], async (call) => {
         for (const [tool, input] of [
           ["list_timelines", {}],
+          // A design is saved for every project on this computer, not in Resolve's project.
+          ["save_design", { name: "Ferret lower third" }],
           // Looking at what is open already doesn't make it the visit's to leave.
           ["visit_project", { project: "Promo" }],
           ["visit_project", { project: "Interview" }],
@@ -1668,8 +1670,8 @@ describe("app projects", () => {
       expect(client.state.approvals[0]!.input).toMatchObject({ open: "Promo", wants: expect.stringContaining("Interview") });
       send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
       await turnDone();
-      expect(results.map((result) => result.isError)).toEqual([true, false, false, false, true, false]);
-      expect(ran).toEqual(["list_timelines in Interview"]);
+      expect(results.map((result) => result.isError)).toEqual([true, false, false, false, false, true, false]);
+      expect(ran).toEqual(["save_design in Promo", "list_timelines in Interview"]);
       expect(opens).toEqual(["Interview", "Doc", "Promo"]);
     });
 

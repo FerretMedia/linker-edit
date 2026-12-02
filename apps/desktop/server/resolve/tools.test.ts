@@ -10,7 +10,6 @@ import { ResolveError } from "./connection.ts";
 import { parseSilences } from "./media.ts";
 import { runResolveTool, type ToolContext } from "./run.ts";
 import { mainTimelineStills } from "./stills.ts";
-import { titleTemplate } from "./titles.ts";
 import { hasPython, pythonConnection } from "./testing.ts";
 import { recordOrigin } from "./versions.ts";
 
@@ -331,10 +330,11 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
 
   describe("animated titles", () => {
     const lowerThird = { timeline: "AI - Cut", text: "Maya Jensen", subtitle: "Founder, Northwind Studio", frame: 90010, duration: 175 };
-    const filled = (calls: unknown[][], kind: string) => calls.filter((call) => call[0] === kind).map((call) => call.slice(2));
+    /** The .setting files pasted into titles' comps. */
+    const pasted = (calls: unknown[][]) => calls.filter((call) => call[0] === "Paste").map((call) => String(call[3]));
 
-    it("adds a lower third from Linker's template at the frame and length asked for, on a new Titles track on top, filled in", async () => {
-      const { tool, dir, calls } = setup();
+    it("adds a lower third as a Text+ title at the frame and length asked for, on a new Titles track on top, with the design pasted in", async () => {
+      const { tool, calls } = setup();
       const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
       expect(result.json).toEqual({
         timeline: "AI - Cut",
@@ -342,32 +342,51 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         track: 2,
         start: 90010,
         end: 90185,
-        template: "Linker Lower Third",
-        style: "lower_third",
-        animation: "slide",
+        design: "lower_third",
         lines: ["Maya Jensen", "Founder, Northwind Studio"],
         check: "Look with view_frames at 90028, 90097, 90173: in place after the way in, the middle, and the last frame before the way out.",
       });
-      expect(fs.readFileSync(path.join(dir, "Titles", "Linker Lower Third.setting"), "utf8")).toBe(titleTemplate("lower_third"));
-      expect(calls().slice(0, 7)).toEqual([
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
         ["AddTrack", "AI - Cut", "video"],
         ["SetTrackName", "video", 2, "Titles"],
         ["SetCurrentTimeline", "AI - Cut"],
         ["SetCurrentTimecode", "AI - Cut", "01:00:00:10"],
-        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Linker Lower Third", "01:00:00:10"],
+        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:00:10"],
         ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90010 }],
         // Resolve made it 125 frames with 10000 to spare; 50 more leave 9950.
         ["SetRightOffset", "title-1", 9950],
+        ["Paste", "title-1", "LinkerTitle"],
+        ["ConnectInput", "title-1", "MediaOut1", "Input", "LinkerTitle"],
+        ["Delete", "title-1", "Template"],
       ]);
-      const inputs = filled(calls(), "SetInput");
-      expect(inputs).toContainEqual(["Text", "StyledText", "Maya Jensen"]);
-      expect(inputs).toContainEqual(["Subtitle", "StyledText", "Founder, Northwind Studio"]);
-      expect(inputs).toContainEqual(["Accent", "TopLeftGreen", 0.8314]);
-      expect(inputs).toContainEqual(["Stretcher", "SourceEnd", 175]);
-      const splines = new Map(filled(calls(), "SetKeyFrames").map(([name, keys, replace]) => [name, { keys, replace }]));
-      expect(splines.size).toBe(9);
-      expect(splines.get("TextOpacity")).toEqual({ keys: { 0: { 1: 1, Flags: { Linear: true } } }, replace: true });
-      expect(Object.keys(splines.get("TextY")!.keys as object)).toEqual(["3", "15", "165", "174"]);
+      const [setting] = pasted(calls());
+      expect(setting).toContain('StyledText = Input { Value = "Maya Jensen", },');
+      expect(setting).toContain('StyledText = Input { Value = "Founder, Northwind Studio", },');
+      expect(setting).toContain("SourceEnd = Input { Value = 175, },");
+    });
+
+    it("uses a design saved a moment before, without Resolve restarting, and keeps it in Resolve's titles for the user", async () => {
+      const { tool, dir, calls } = setup();
+      const saved = await tool<{ design: Record<string, unknown>; files: { json: string; setting: string } }>("save_design", {
+        name: "Northwind Card",
+        based_on: "title",
+        font: "Poppins",
+        accent: "#1E90FF",
+        enter: { motion: "pop" },
+      });
+      expect(saved.json.design).toMatchObject({ kind: "title", name: "Northwind Card", font: "Poppins", align: "center", accent: "#1E90FF", enter: { scale: 0.8 } });
+      expect(saved.json.files).toEqual({ json: path.join(dir, "Titles", "Linker AI", "Northwind Card.json"), setting: path.join(dir, "Titles", "Linker AI", "Northwind Card.setting") });
+      expect(fs.readFileSync(saved.json.files.setting, "utf8")).toContain('Font = Input { Value = "Poppins", },');
+      expect(calls()).toEqual([]);
+
+      const result = await tool<Record<string, unknown>>("add_animated_title", { ...lowerThird, design: "northwind card", text: "Day one", subtitle: undefined });
+      expect(result.json).toMatchObject({ design: "Northwind Card", lines: ["DAY ONE"] });
+      const [setting] = pasted(calls());
+      expect(setting).toContain('Font = Input { Value = "Poppins", },');
+      expect(setting).toContain("TextMoveSize = BezierSpline");
+      // Changing it keeps what it had and changes what is passed.
+      const changed = await tool<{ design: Record<string, unknown> }>("save_design", { name: "Northwind Card", size: 0.07 });
+      expect(changed.json.design).toMatchObject({ font: "Poppins", size: 0.07, accent: "#1E90FF" });
     });
 
     it("shares the Titles track on top with titles at other times, and adds a track for one at the same time", async () => {
@@ -376,49 +395,208 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       cut.video.push([{ id: "earlier", start: 90000, end: 90100, media: "m1" }]);
       cut.track_names = { "video 2": "Titles" };
       const { tool, calls } = setup(state);
-      const later = await tool<{ track: number }>("add_animated_title", { ...lowerThird, frame: 90100, animation: "fade" });
+      const later = await tool<{ track: number }>("add_animated_title", { ...lowerThird, frame: 90100 });
       expect(later.json.track).toBe(2);
       expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([]);
-      const during = await tool<{ track: number; template: string }>("add_animated_title", { ...lowerThird, frame: 90050, style: "title", text: "Day one" });
-      expect(during.json).toMatchObject({ track: 3, template: "Linker Title Card" });
+      const during = await tool<{ track: number; design: string }>("add_animated_title", { ...lowerThird, frame: 90050, design: "title", text: "Day one" });
+      expect(during.json).toMatchObject({ track: 3, design: "title" });
       expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Titles"]);
     });
 
-    it("says when Resolve doesn't know the template yet, so the user restarts it", async () => {
-      const { tool, dir } = setup({ ...STATE, titles: ["Text+"] });
-      const titles = path.join(dir, "Titles");
-      expect(await refusal(tool("add_animated_title", lowerThird))).toBe(
-        `Resolve doesn't know the title "Linker Lower Third" yet: it reads its titles folder (${titles}) when it starts, and Linker-Edit has just put its titles there. Ask the user to save their work and restart Resolve, then add the title again.`,
-      );
-      expect(fs.readdirSync(titles).sort()).toEqual(["Linker Lower Third.setting", "Linker Title Card.setting"]);
-      expect(await refusal(tool("add_animated_title", lowerThird))).not.toMatch(/just put/);
-    });
-
-    it("says what Resolve didn't do: move the title, make it as long as asked, or find a tool of the template", async () => {
-      const { tool } = setup({ ...STATE, title_extends: 0, no_set_position: true, missing_tools: ["SubtitleY"] });
+    it("says what Resolve didn't do: move the title or make it as long as asked, and refuses when the design didn't take", async () => {
+      const { tool } = setup({ ...STATE, title_extends: 0, no_set_position: true });
       const result = await tool<{ notes: string[]; start: number; end: number }>("add_animated_title", lowerThird);
       expect(result.json).toMatchObject({ start: 90010, end: 90135 });
       expect(result.json.notes).toEqual([
-        "Resolve didn't move the title to video track 2 at frame 90010, so it is where Resolve put it. Moving one needs Resolve 21.1.2 or later.",
-        "Resolve made the title 125 frames long, not 175. It still comes in at its start and goes at its end: drag its end in Resolve for another length.",
-        "The title's Fusion comp has no SubtitleY, so its text, look or animation may be off. Was the template changed?",
+        "Resolve didn't move the title at frame 90010 to video track 2, so it is where Resolve put it. Moving one needs Resolve 21.1.2 or later.",
+        "Resolve made the title at frame 90010 125 frames long, not 175. It still comes in at its start and goes at its end: drag its end in Resolve for another length.",
       ]);
+      const { tool: other, calls } = setup({ ...STATE, no_paste: true });
+      expect(await refusal(other("add_animated_title", lowerThird))).toBe(
+        "Resolve added a Text+ title at frame 90010 (id title-1) but didn't take the design into it. Take it off with remove_clips.",
+      );
+      expect(calls().map((call) => call[0])).not.toContain("Delete");
     });
 
-    it("refuses before installing or adding anything what it can't make, and says why", async () => {
+    it("says which of the design's tools and inputs the Fusion it went into doesn't have", async () => {
+      const { tool } = setup({ ...STATE, unknown_types: ["KeyStretcher"], lacking: { TextPlus: ["ExtendHorizontal4", "Level4"] } });
+      const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
+      expect(result.json).toMatchObject({
+        missing_tools: ["Stretcher"],
+        unknown_inputs: { Text: ["Level4", "ExtendHorizontal4"], Subtitle: ["Level4", "ExtendHorizontal4"] },
+      });
+      const { tool: whole } = setup();
+      expect(Object.keys((await whole<Record<string, unknown>>("add_animated_title", lowerThird)).json)).not.toContain("missing_tools");
+    });
+
+    it("refuses before adding or saving anything what it can't make, and says why", async () => {
       const { tool, dir, calls } = setup();
       expect(await refusal(tool("add_animated_title", { ...lowerThird, timeline: "Edit" }))).toMatch(/^"Edit" isn't an AI timeline/);
       expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: undefined }))).toMatch(/^Pass frame/);
       expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: 10 }))).toBe("frame counts on the timeline, which starts at frame 90000.");
       expect(await refusal(tool("add_animated_title", { ...lowerThird, duration: 0 }))).toMatch(/^duration is a whole number/);
-      expect(await refusal(tool("add_animated_title", { ...lowerThird, animation: "spin" }))).toMatch(/^There is no animation "spin"/);
-      expect(await refusal(tool("add_animated_title", { ...lowerThird, overrides: { align: "right" } }))).toMatch(/^align isn't a style field/);
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, design: "spin" }))).toBe('There is no design "spin". Titles: lower_third, title. Captions: clean, highlight, pop, boxed.');
+      expect(await refusal(tool("add_animated_title", { ...lowerThird, position: 2 }))).toBe("position is a number from 0 to 1.");
       expect(await refusal(tool("add_animated_title", { ...lowerThird, text: "word ".repeat(60) }))).toMatch(/^The text doesn't fit/);
+      expect(await refusal(tool("save_design", { name: "Title", font: "Poppins" }))).toBe('Title is a stock design. Give yours its own name, with based_on: "Title".');
+      expect(await refusal(tool("save_design", { name: "a/b" }))).toMatch(/^name is up to 60 characters/);
+      expect(await refusal(tool("save_design", { name: "Mine", based_on: "nope" }))).toMatch(/^There is no design "nope"/);
+      expect(await refusal(tool("save_design", { name: "Mine", enter: { motion: "spin" } }))).toMatch(/^enter motion is one of/);
+      expect(calls().filter((call) => call[0] !== "SetCurrentTimeline")).toEqual([]);
       expect(fs.existsSync(path.join(dir, "Titles"))).toBe(false);
     });
   });
 
-  describe.skipIf(!ffmpeg)("captions", () => {
+  describe("Fusion graphs", () => {
+    // A card that grows in over a background, on a clip of its own.
+    const card = {
+      tools: {
+        Back: { type: "Background", inputs: { TopLeftRed: 0.1, TopLeftGreen: 0.1, TopLeftBlue: 0.2 } },
+        Box: { type: "sRectangle", inputs: { Width: { keys: [[0, 0], [12, 0.6]], ease: "ease_out" }, Height: 0.2, Red: 1 } },
+        Shape: { type: "sRender", inputs: { Input: { from: "Box" } } },
+        Over: { type: "Merge", inputs: { Background: { from: "Back" }, Foreground: { from: "Shape" } } },
+      },
+      output: "Over",
+      controls: [{ tool: "Box", input: "Red", name: "Box red" }],
+    };
+    // A zoom into a clip's own picture.
+    const punchIn = {
+      tools: { Zoom: { type: "Transform", inputs: { Input: { from: "MediaIn1" }, Size: { keys: [[0, 1], [12, 1.2]] } } } },
+      output: "Zoom",
+      controls: [{ tool: "Zoom", input: "Angle", name: "Tilt" }],
+    };
+    const pasted = (calls: unknown[][]) => calls.filter((call) => call[0] === "Paste").map((call) => String(call[3]));
+
+    it("puts a graph on a Fusion clip of its own, at the frame and length asked for, on a new Graphics track on top", async () => {
+      const { tool, calls } = setup();
+      const result = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: card, target: { frame: 90010, duration: 60 } });
+      expect(result.json).toEqual({
+        timeline: "AI - Cut",
+        id: "title-1",
+        track: 2,
+        start: 90010,
+        end: 90070,
+        check: "Look with view_frames at 90010, 90022, 90069: the first frame, the keyframes and the last.",
+      });
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
+        ["AddTrack", "AI - Cut", "video"],
+        ["SetTrackName", "video", 2, "Graphics"],
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["SetCurrentTimecode", "AI - Cut", "01:00:00:10"],
+        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:00:10"],
+        ["SetRightOffset", "title-1", 10065],
+        ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90010 }],
+        ["Paste", "title-1", "LinkerFusion"],
+        ["ConnectInput", "title-1", "MediaOut1", "Input", "LinkerFusion"],
+        ["Delete", "title-1", "Template"],
+      ]);
+      expect(pasted(calls())[0]).toContain("Box = sRectangle {");
+    });
+
+    it("puts a graph into a clip's own comp between its picture and MediaOut1", async () => {
+      const { tool, calls } = setup();
+      const added = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: punchIn, values: { Tilt: 4 }, target: { clip: "i2" } });
+      expect(added.json).toEqual({
+        timeline: "AI - Cut",
+        id: "i2",
+        effect: "added",
+        start: 90000,
+        end: 90025,
+        check: "Look with view_frames at 90000, 90012, 90024: the first frame, the keyframes and the last.",
+      });
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["AddFusionComp", "i2"],
+        ["Paste", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "LinkerFusion"],
+        ["ConnectInput", "i2", "LinkerFusion", "MainInput1", "MediaIn1"],
+      ]);
+      expect(pasted(calls())[0]).toContain("Angle = Input { Value = 4, },");
+      // A graph that doesn't read the picture covers it, and says so.
+      const covering = await tool<{ notes: string[] }>("add_fusion", { timeline: "AI - Cut", graph: card, target: { clip: "i3" } });
+      expect(covering.json.notes).toEqual(["The graph doesn't read MediaIn1, so the clip's own picture doesn't show."]);
+    });
+
+    it("replaces the clip's earlier effect where it was, after the user's own tools", async () => {
+      const state = structuredClone(STATE);
+      Object.assign(state.project.timelines[1]!.video[0]![0]!, {
+        fusion: true,
+        comp: [["MediaIn1", "MediaIn"], ["Grade", "ColorCorrector"], ["LinkerFusion", "GroupOperator"], ["Zoom", "Transform"], ["MediaOut1", "MediaOut"]],
+        links: { "Grade.Input": "MediaIn1", "LinkerFusion.MainInput1": "Grade", "MediaOut1.Input": "LinkerFusion" },
+        children: { LinkerFusion: ["Zoom"] },
+      });
+      const { tool, calls } = setup(state);
+      const again = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } });
+      expect(again.json).toMatchObject({ effect: "replaced the clip's earlier add_fusion effect" });
+      expect(calls().map((call) => (call[0] === "Paste" ? call.slice(0, 3) : call))).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["Delete", "i2", "LinkerFusion"],
+        ["Paste", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "LinkerFusion"],
+        ["ConnectInput", "i2", "LinkerFusion", "MainInput1", "Grade"],
+      ]);
+      // When Fusion doesn't take the new one, the picture goes back to MediaOut1 rather than leaving the clip black.
+      const { tool: failing, calls: failed } = setup({ ...state, no_paste: true });
+      expect(await refusal(failing("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } }))).toBe(
+        "Resolve didn't take the graph into clip i2's Fusion composition. Its earlier add_fusion effect is gone; the clip shows its picture as it was before that.",
+      );
+      expect(failed().filter((call) => call[0] !== "Execute")).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
+        ["Delete", "i2", "LinkerFusion"],
+        ["ConnectInput", "i2", "MediaOut1", "Input", "Grade"],
+      ]);
+    });
+
+    it("says which tools Fusion didn't make and which inputs it doesn't have", async () => {
+      const { tool } = setup({ ...STATE, unknown_types: ["Fuse.Glitchy"], lacking: { Transform: ["Sizee"] } });
+      const graph = {
+        tools: {
+          Glitch: { type: "Fuse.Glitchy", inputs: { Input: { from: "MediaIn1" } } },
+          Move: { type: "Transform", inputs: { Input: { from: "Glitch" }, Sizee: 1.2, Angle: 3 } },
+        },
+        output: "Move",
+      };
+      const result = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph, target: { clip: "i2" } });
+      expect(result.json).toMatchObject({ missing_tools: ["Glitch"], unknown_inputs: { Move: ["Sizee"] } });
+    });
+
+    it("saves a graph as a design, in Resolve's effects when it reads a clip's picture, and places it by name with values", async () => {
+      const { tool, dir, calls } = setup();
+      const saved = await tool<Record<string, unknown>>("save_design", { name: "Punch In", graph: punchIn });
+      expect(saved.json).toMatchObject({
+        design: "Punch In",
+        kind: "graph",
+        controls: ["Tilt"],
+        files: { json: path.join(dir, "Titles", "Linker AI", "Punch In.json"), setting: path.join(dir, "Effects", "Linker AI", "Punch In.setting") },
+      });
+      expect(calls()).toEqual([]);
+      const placed = await tool<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", design: "punch in", values: { tilt: -6 }, target: { clip: "i3" } });
+      expect(placed.json).toMatchObject({ id: "i3", design: "Punch In", effect: "added" });
+      expect(pasted(calls())[0]).toContain("Angle = Input { Value = -6, },");
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", design: "Punch In", values: { Spin: 1 }, target: { clip: "i3" } }))).toBe("values.Spin isn't a control; they are Tilt.");
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", design: "title", target: { clip: "i3" } }))).toMatch(/^"title" is a design for add_animated_title/);
+      expect(await refusal(tool("save_design", { name: "Punch In", graph: punchIn, font: "Poppins" }))).toBe("A graph design is its name and graph, without font.");
+      expect(await refusal(tool("save_design", { name: "Punch Out", based_on: "Punch In" }))).toBe('"Punch In" is a graph design: pass graph to save one.');
+    });
+
+    it("refuses before changing anything what it can't place, and timelines that aren't AI timelines", async () => {
+      const { tool, calls } = setup();
+      const on = (target: object, extra: object = {}) => refusal(tool("add_fusion", { timeline: "AI - Cut", graph: punchIn, target, ...extra }));
+      expect(await refusal(tool("add_fusion", { timeline: "Edit", graph: punchIn, target: { clip: "i1" } }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(await refusal(tool("add_fusion", { timeline: "Edit", graph: card, target: { frame: 90000, duration: 10 } }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(await on({ frame: 90000, duration: 30 })).toMatch(/^The graph reads MediaIn1, a clip's picture, so it is a clip's effect/);
+      expect(await on({ clip: "nope" })).toBe('There is no video clip nope on "AI - Cut". get_timeline lists its clips.');
+      expect(await on({ clip: "i2", frame: 90000 })).toMatch(/^target is/);
+      expect(await on({ clip: "i2" }, { design: "Punch In" })).toBe("Pass graph, or design: a graph design saved with save_design.");
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", graph: card, target: { frame: 10, duration: 30 } }))).toBe("frame counts on the timeline, which starts at frame 90000.");
+      const late = { ...punchIn, tools: { Zoom: { ...punchIn.tools.Zoom, inputs: { Input: { from: "MediaIn1" }, Size: { keys: [[0, 1], [30, 1.2]] } } } } };
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", graph: late, target: { clip: "i2" } }))).toMatch(/^Keyframes past the clip's end, frame 25: Zoom\.Size at 30/);
+      expect(await refusal(tool("add_fusion", { timeline: "AI - Cut", graph: { tools: {}, output: "X" }, target: { clip: "i2" } }))).toMatch(/^The graph isn't one/);
+      expect(calls()).toEqual([]);
+    });
+  });
+
+  describe("captions", () => {
     // Two cuts from one talk: seconds 1 to 3 and 8 to 10 of the file, with an empty "Captions" track left on top. Resolve
     // makes the subtitles in auto_captions from the audio.
     const state = {
@@ -454,83 +632,122 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       { text: " welcome.", start: 8.6, end: 9.3 },
     ];
     const transcribed: string[][] = [];
-    const transcribe: ToolContext["transcribe"] = async (files) => {
-      transcribed.push(files);
-      return files.map((file) => ({
-        file,
-        textFile: "",
-        jsonFile: "",
-        transcript: { file, size: 0, modified: 0, engine: "test", language: "en", duration: 12, segments: [{ start: 0, end: 12, text: "", words }] },
-      }));
-    };
+    const transcriber =
+      (heard = words): ToolContext["transcribe"] =>
+      async (files) => {
+        transcribed.push(files);
+        return files.map((file) => ({
+          file,
+          textFile: "",
+          jsonFile: "",
+          transcript: { file, size: 0, modified: 0, engine: "test", language: "en", duration: 999, segments: [{ start: 0, end: 999, text: "", words: heard }] },
+        }));
+      };
+    const transcribe = transcriber();
+    /** The .setting files pasted into caption clips' comps. */
+    const pasted = (calls: unknown[][]) => calls.filter((call) => call[0] === "Paste").map((call) => String(call[3]));
 
-    it("makes Resolve's subtitles, corrects them there, and burns them in time with the words over the subtitle track, turned off", async () => {
+    it("makes Resolve's subtitles, corrects them there, and adds them as Fusion titles in a design, in time with the words, over the subtitle track, turned off", async () => {
       const { tool, project, calls } = setup(state);
-      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "highlight", corrections: { farret: "Ferret" } }, { transcribe });
+      transcribed.length = 0;
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", design: "highlight", corrections: { farret: "Ferret" } }, { transcribe });
       expect(transcribed).toEqual([["D:/talk.mov"]]);
       expect(result.json).toMatchObject({
         timeline: "AI - Talk",
-        bin: "Linker - Captions",
+        design: "highlight",
         track: 2,
-        start: 90005,
-        style: "highlight",
+        ids: ["title-1", "title-2"],
         subtitle_track: 1,
-        subtitles_off: true,
-        fonts: ["Montserrat Black → Montserrat-Black"],
         // The first caption ends with its subtitle.
         captions: ["90005-90032: Hello Ferret.", "90055-90090: And welcome."],
       });
       expect(result.json.subtitles).toMatch(/^made from the audio by Resolve\./);
-      const file = result.json.file as string;
-      expect(path.dirname(file)).toBe(path.join(project, "captions"));
-      expect(path.basename(file)).toMatch(/^Talk captions-[0-9a-f]{12}\.mov$/);
-      expect(fs.readFileSync(file.replace(/\.mov$/, ".ass"), "utf8")).toContain("FERRET.");
-      // Resolve makes the subtitles in the language heard, at the style's line length. The empty "Captions" track on
-      // top is used again rather than adding another.
-      expect(calls()).toEqual([
-        ["SetCurrentTimeline", "AI - Talk"],
-        ["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_ENGLISH", SUBTITLE_CHARS_PER_LINE: 38, SUBTITLE_LINE_BREAK: "AUTO_CAPTION_LINE_SINGLE" }],
-        ["SetName", "s1", "Hello Ferret."],
-        ["AddSubFolder", "Master", "Linker - Captions"],
-        ["SetCurrentFolder", "Linker - Captions"],
-        ["AddItemListToMediaPool", "Linker - Captions", [file]],
-        ["SetCurrentFolder", "Master"],
-        ["SetCurrentTimeline", "AI - Talk"],
-        ["AppendToTimeline", "AI - Talk", [{ mediaPoolItem: "imported-0", recordFrame: 90005, trackIndex: 2, mediaType: 1 }]],
-        ["SetTrackEnable", "subtitle", 1, false],
+      // Resolve makes the subtitles in the language heard, at the design's line length. The empty "Captions" track on top
+      // is used again rather than adding another, and the subtitles go off once the captions are there.
+      expect(calls()[1]).toEqual(["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_ENGLISH", SUBTITLE_CHARS_PER_LINE: 27, SUBTITLE_LINE_BREAK: "AUTO_CAPTION_LINE_SINGLE" }]);
+      expect(calls()).toContainEqual(["SetName", "s1", "Hello Ferret."]);
+      expect(calls().filter((call) => call[0] === "SetPosition")).toEqual([
+        ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90005 }],
+        ["SetPosition", "title-2", { trackIndex: 2, startFrame: 90055 }],
       ]);
+      expect(calls().filter((call) => call[0] === "InsertFusionTitleIntoTimeline").map((call) => call[2])).toEqual(["Text+", "Text+"]);
+      expect(calls().map((call) => call[0])).not.toContain("AddTrack");
+      expect(calls().at(-1)).toEqual(["SetTrackEnable", "subtitle", 1, false]);
+      const [first, second] = pasted(calls());
+      expect(first).toContain('Value = "HELLO FERRET.",');
+      expect(second).toContain('Value = "AND WELCOME.",');
+      expect(first).toContain("HighlightStart = BezierSpline");
+      expect(fs.readdirSync(project)).toEqual([]);
     });
 
-    it("adds a track when the top one is in use, reads the subtitles it made when run again, and renders the same captions only once", async () => {
-      const busy = structuredClone(state);
-      delete busy.project.timelines[1]!.track_names;
-      const { tool, calls } = setup(busy);
-      const first = await tool<{ file: string; track: number; subtitles: string }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
-      const again = await tool<{ file: string; fonts?: string[]; subtitles: string }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
+    it("uses a caption design saved a moment before", async () => {
+      const { tool, calls } = setup(state);
+      await tool("save_design", { name: "Northwind captions", based_on: "pop", highlight: "#1E90FF", reveal: true });
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", design: "northwind captions" }, { transcribe });
+      expect(result.json).toMatchObject({ design: "Northwind captions", ids: ["title-1", "title-2"] });
+      const [setting] = pasted(calls());
+      expect(setting).toContain("BaseEnd = BezierSpline");
+      // #1E90FF
+      expect(setting).toMatch(/Green1 = Input \{ Value = 0\.5647, \}/);
+    });
+
+    it("places a long video's captions over several scripts, all on one new track when the top one is in use, and reads the subtitles it made when run again", async () => {
+      // 45 one-word sentences, a subtitle each, 10 frames apart.
+      const long = structuredClone(state);
+      const talk = long.project.timelines[1] as { audio: object[][]; video: object[][]; track_names?: object };
+      talk.audio = [[{ id: "a1", start: 90000, end: 90500, source_start: 0, source_end: 500, media: "m1" }]];
+      talk.video = [[{ id: "v1", start: 90000, end: 90500, media: "m1" }]];
+      delete talk.track_names;
+      long.auto_captions = Array.from({ length: 45 }, (_, i) => ({ id: `s${i}`, start: 90000 + 10 * i, end: 90008 + 10 * i, name: `Word${i}.` }));
+      const heard = Array.from({ length: 45 }, (_, i) => ({ text: ` Word${i}.`, start: (10 * i + 1) / 25, end: (10 * i + 6) / 25 }));
+      const { tool, calls } = setup(long);
+      const first = await tool<{ ids: string[]; subtitles: string }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe: transcriber(heard) });
+      expect(first.json.ids).toHaveLength(45);
       expect(first.json.subtitles).toMatch(/^made/);
+      expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([["AddTrack", "AI - Talk", "video"]]);
+      expect(new Set(calls().flatMap((call) => (call[0] === "SetPosition" ? [(call[2] as { trackIndex: number }).trackIndex] : [])))).toEqual(new Set([2]));
+      const again = await tool<{ subtitles: string }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe: transcriber(heard) });
       expect(again.json.subtitles).toMatch(/^kept/);
-      expect(again.json.file).toBe(first.json.file);
-      expect(again.json.fonts).toBeUndefined();
       expect(calls().filter((call) => call[0] === "CreateSubtitlesFromAudio")).toHaveLength(1);
-      expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([
-        ["AddTrack", "AI - Talk", "video"],
-        ["AddTrack", "AI - Talk", "video"],
-      ]);
-      expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Captions"]);
     });
 
-    it("burns in the user's edits to the subtitles, timed by the words they kept", async () => {
+    it("shows the user's edits to the subtitles, timed by the words they kept", async () => {
       const edited = structuredClone(state);
       edited.project.timelines[1]!.subtitle = [[{ id: "s1", start: 90004, end: 90032, name: "Hello, Ferret!" }, { id: "s2", start: 90054, end: 90090, name: "And welcome." }]];
       const { tool, calls } = setup(edited);
-      const result = await tool<{ captions: string[]; subtitles: string; file: string }>("add_captions", { timeline: "AI - Talk", style: "clean" }, { transcribe });
+      const result = await tool<{ captions: string[]; subtitles: string }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe });
       expect(result.json.captions).toEqual(["90005-90032: Hello, Ferret!", "90055-90090: And welcome."]);
       expect(result.json.subtitles).toMatch(/^kept, with any edits the user made\./);
-      expect(fs.readFileSync(result.json.file.replace(/\.mov$/, ".ass"), "utf8")).toContain("Hello, Ferret!");
+      expect(pasted(calls())[0]).toContain('Value = "Hello, Ferret!",');
       expect(calls().map((call) => call[0])).not.toContain("CreateSubtitlesFromAudio");
     });
 
-    it("with no style, stops at Resolve's own subtitles, corrected and turned on, and says how to animate them", async () => {
+    it("without Resolve's subtitles, makes captions in a design from the transcript alone", async () => {
+      const noSubtitles = structuredClone(state);
+      delete noSubtitles.auto_captions;
+      const { tool, calls } = setup(noSubtitles);
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", design: "clean", corrections: { farret: "Ferret" } }, { transcribe });
+      expect(result.json.captions).toEqual(["90005-90038: Hello Ferret.", "90055-90090: And welcome."]);
+      expect(result.json.subtitles).toMatch(/^none: Resolve didn't make subtitles from the audio\. These captions come from Linker-Edit's transcript/);
+      expect(calls().map((call) => call[0])).not.toContain("SetTrackEnable");
+    });
+
+    it("refuses before transcribing or adding anything what it can't make, and says why", async () => {
+      const { tool, calls } = setup(state);
+      transcribed.length = 0;
+      expect(await refusal(tool("add_captions", { timeline: "Edit", design: "clean" }, { transcribe }))).toMatch(/^"Edit" isn't an AI timeline/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", design: "lower_third" }, { transcribe }))).toMatch(/^"lower_third" is a design for add_animated_title\. Titles: lower_third, title\. Captions: clean/);
+      expect(await refusal(tool("add_animated_title", { timeline: "AI - Talk", text: "Sam", frame: 90000, design: "pop" }))).toMatch(/^"pop" is a design for add_captions\./);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", design: "clean" }))).toMatch(/Transcription is off/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", design: "clean", track: 2 }, { transcribe }))).toMatch(/^Audio track 2 of "AI - Talk" has no clips/);
+      expect(transcribed).toEqual([]);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", design: "clean", from_frame: 90030, to_frame: 90040 }, { transcribe }))).toMatch(
+        /^There is no speech on audio track 1 of "AI - Talk" there\./,
+      );
+      expect(calls().map((call) => call[0])).not.toContain("InsertFusionTitleIntoTimeline");
+    });
+
+    it("makes Resolve's own subtitles, corrected and turned on, and says how to animate them", async () => {
       const { tool, project, calls } = setup(state);
       const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", language: "nl", corrections: { farret: "Ferret" } });
       expect(result.json).toMatchObject({
@@ -542,49 +759,36 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json.tell_user).toMatch(/drag one of Resolve's animated subtitle styles, such as Word Highlight/);
       expect(calls()).toContainEqual(["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_DUTCH" }]);
       expect(calls()).toContainEqual(["SetName", "s1", "Hello Ferret."]);
-      expect(calls()).toContainEqual(["SetTrackEnable", "subtitle", 1, true]);
+      expect(calls().at(-1)).toEqual(["SetTrackEnable", "subtitle", 1, true]);
       expect(calls().map((call) => call[0])).not.toContain("AppendToTimeline");
-      expect(fs.existsSync(path.join(project, "captions"))).toBe(false);
+      expect(fs.readdirSync(project)).toEqual([]);
     });
 
-    it("says when Resolve keeps a subtitle's old spelling, and still burns in the correction", async () => {
+    it("keeps the subtitles the user edited, and lists only those in the frames asked for", async () => {
+      const edited = structuredClone(state);
+      edited.project.timelines[1]!.subtitle = [[{ id: "s1", start: 90004, end: 90032, name: "Hello, Ferret!" }, { id: "s2", start: 90054, end: 90090, name: "And welcome." }]];
+      const { tool, calls } = setup(edited);
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", from_frame: 90050 });
+      expect(result.json).toMatchObject({ subtitles: "kept: they were on the timeline already, with any edits the user made", captions: ["90054-90090: And welcome."] });
+      expect(calls().map((call) => call[0])).not.toContain("CreateSubtitlesFromAudio");
+    });
+
+    it("says when Resolve keeps a subtitle's old spelling", async () => {
       const { tool } = setup({ ...structuredClone(state), refuse_rename: ["s1"] });
-      const plain = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", corrections: { farret: "Ferret" } });
-      expect(plain.json).toMatchObject({
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", corrections: { farret: "Ferret" } });
+      expect(result.json).toMatchObject({
         not_corrected: "1 of the subtitles kept their old spelling: Resolve didn't take the corrections.",
         captions: ["90004-90032: Hello farret.", "90054-90090: And welcome."],
       });
-      const styled = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "clean", corrections: { farret: "Ferret" } }, { transcribe });
-      expect(styled.json.captions).toEqual(["90005-90032: Hello Ferret.", "90055-90090: And welcome."]);
-      expect(styled.json.not_corrected).toMatch(/^1 of the subtitles kept their old spelling/);
     });
 
-    it("without Resolve's subtitles, refuses plain captions but still burns styled ones from the transcript", async () => {
+    it("refuses when Resolve makes no subtitles, on timelines that aren't AI timelines, and corrections of more than a word", async () => {
       const noSubtitles = structuredClone(state);
       delete noSubtitles.auto_captions;
-      const { tool, calls } = setup(noSubtitles);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/^Resolve didn't make subtitles from the audio\. Making subtitles from speech needs/);
-      const styled = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", style: "clean", corrections: { farret: "Ferret" } }, { transcribe });
-      expect(styled.json.captions).toEqual(["90005-90038: Hello Ferret.", "90055-90090: And welcome."]);
-      expect(styled.json.subtitles).toMatch(/^none: Resolve didn't make subtitles from the audio\. These captions come from Linker-Edit's transcript/);
-      expect(styled.json.subtitles_off).toBeUndefined();
-      expect(calls().map((call) => call[0])).not.toContain("SetTrackEnable");
-    });
-
-    it("refuses timelines that aren't AI timelines before transcribing, and says when there is no speech", async () => {
-      const { tool, project } = setup(state);
-      transcribed.length = 0;
-      expect(await refusal(tool("add_captions", { timeline: "Edit", style: "clean" }, { transcribe }))).toMatch(/^"Edit" isn't an AI timeline/);
-      expect(transcribed).toEqual([]);
+      expect(await refusal(setup(noSubtitles).tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/^Resolve didn't make subtitles from the audio\. Making subtitles from speech needs/);
+      const { tool } = setup(state);
       expect(await refusal(tool("add_captions", { timeline: "Edit" }))).toMatch(/^refused: "Edit" isn't an AI timeline/);
-      expect(fs.existsSync(path.join(project, "captions"))).toBe(false);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", style: "clean", from_frame: 90030, to_frame: 90040 }, { transcribe }))).toMatch(
-        /^There is no speech on audio track 1 of "AI - Talk" there\./,
-      );
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", style: "clean", track: 2 }, { transcribe }))).toMatch(/^Audio track 2 of "AI - Talk" has no clips/);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", overrides: { color: "red" } }, { transcribe }))).toMatch(/^color is a color/);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", corrections: { "two words": "x" } }, { transcribe }))).toMatch(/one word each/);
-      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", style: "clean" }))).toMatch(/Transcription is off/);
+      expect(await refusal(tool("add_captions", { timeline: "AI - Talk", corrections: { "two words": "x" } }))).toMatch(/one word each/);
     });
   });
 
@@ -655,26 +859,6 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json.clips.map((clip) => clip.placed)).toEqual(["middle", "middle"]);
       expect(result.json.note).toContain("no Smart Reframe");
       expect(calls().filter((call) => call[0] === "SmartReframe")).toEqual([["SmartReframe", "v1"]]);
-    });
-
-    // add_captions renders its overlays into the project's captions folder, at the timeline's size.
-    it("leaves caption overlays out, and says to make again those made for another frame", async () => {
-      const project = path.join(os.tmpdir(), "Talk");
-      const overlay = (id: string, resolution: string) => ({ id, name: `${id}.mov`, path: path.join(project, "captions", `${id}.mov`), props: { Resolution: resolution } });
-      const captions = (id: string, track: number) => [{ id, name: `${id}.mov`, start: 90000 + 10 * track, end: 90050, media: id }];
-      const { tool, calls } = setup({
-        ...short(),
-        project: {
-          ...STATE.project,
-          timelines: [{ ...short().project.timelines[0]!, video: [[shot("v1", 90000)], captions("tall", 1), captions("wide", 2)] }],
-        },
-        media: { name: "Master", clips: [...short().media.clips, overlay("tall", "1080x1920"), overlay("wide", "1920x1080")] },
-      });
-      const result = await tool<Result & { captions?: string[] }>("reframe", { timeline: "AI - Short" }, { dir: project });
-      expect(result.json.clips.map((clip) => clip.id)).toEqual(["v1"]);
-      expect(changes(calls()).filter((call) => call[1] !== "v1")).toEqual([]);
-      expect(result.json.captions).toEqual(["wide.mov (video track 3 at frame 90020), id wide"]);
-      expect(result.json.note).toContain("Captions made for another frame size: take them off with remove_clips and call add_captions again on this timeline.");
     });
 
     it("refuses points outside the picture and shapes it doesn't make", async () => {

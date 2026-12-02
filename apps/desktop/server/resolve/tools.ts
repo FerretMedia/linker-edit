@@ -2,8 +2,9 @@
 // server/resolve/scripts through Resolve's own MCP server. The rules are in the scripts, not only in the
 // prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
 // another project.
-import { ANIMATION_NAMES, TITLE_CHANGES_SCHEMA, TITLE_STYLE_NAMES } from "./titles.ts";
-import { CAPTION_STYLE_NAMES, STYLE_CHANGES_SCHEMA } from "../overlay/style.ts";
+import { DESIGN_SCHEMA, DESIGNS_FOLDER, MOTIONS, STOCK, STOCK_NAMES } from "./designs.ts";
+
+const stock = (kind: "title" | "caption") => STOCK_NAMES.filter((name) => STOCK[name].kind === kind).join(", ");
 
 /**
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
@@ -188,7 +189,7 @@ const tools: ResolveTool[] = [
     name: "reframe",
     kind: "write",
     description:
-      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are, and so do captions from add_captions: the result lists those to make again for the new frame.',
+      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are.',
     inputSchema: {
       type: "object",
       properties: {
@@ -421,38 +422,84 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description:
-      'Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length. It is a Fusion title from Linker-Edit\'s own templates, so the user can change its text, font and colors in Resolve\'s Inspector, and its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone\'s buttons don\'t cover. Styles: lower_third (left, low in the frame, a yellow bar beside it), title (big capitals in the middle). Animations: slide (each part rises into place from behind its own edge and drops away at the end), fade, typewriter (types in letter by letter, fades out). The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.',
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
         text: { type: "string", description: "The name on a lower third, or the title's words." },
         subtitle: { type: "string", description: "The smaller line under it: a lower third's role, or a line under a title." },
-        style: { type: "string", enum: TITLE_STYLE_NAMES, description: 'Defaults to "lower_third".' },
-        animation: { type: "string", enum: ANIMATION_NAMES, description: 'Defaults to "slide".' },
+        design: { type: "string", description: 'A stock design or a saved one, by name. Defaults to "lower_third".' },
         frame: { type: "integer", description: "The timeline frame it starts at." },
         duration: {
           type: "integer",
           description: "In frames, the way in and out included. Defaults to enough to read it twice: about 2 seconds plus a third of a second per word, plus the animations.",
         },
-        overrides: TITLE_CHANGES_SCHEMA,
+        position: { type: "number", description: "Where it sits for this title only, in the part of the frame safe for text: 0 its top, 1 its bottom. Defaults to the design's." },
       },
       required: ["text", "frame"],
     },
   },
   {
-    name: "add_captions",
+    name: "add_fusion",
     kind: "write",
-    description:
-      'Adds captions to an AI timeline. First as Resolve\'s own subtitles, which Resolve Studio makes from the timeline\'s audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no style and no overrides that is all, and tell_user in the result says what to tell the user. With a style or overrides, it also transcribes the speech on an audio track (cached), times the subtitles\' words by it, renders them in that look as a transparent overlay on a new top video track named "Captions", and turns the subtitle track off so they don\'t show twice. Overlay captions keep to the part of the frame a phone\'s buttons don\'t cover and never run across a cut. Styles: clean (two lines in sentence case, no animation), highlight (a few words in capitals, the word being said in yellow), pop (three big words in capitals, the word being said in green, each caption popping in), boxed (sentence case on a dark box). Only when the user or the rules ask for captions. The result lists each caption at its timeline frame, and fonts says which font each one became: a font that isn\'t installed falls back to another. To change an overlay, take the old clip off with remove_clips and call this again: it reads the subtitles as they are now.',
+    description: `Adds any Fusion animation to an AI timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls publish inputs to the Inspector. Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
-        style: { type: "string", enum: CAPTION_STYLE_NAMES, description: "The overlay's look. Leave out, with overrides, for Resolve's own subtitles only." },
-        overrides: STYLE_CHANGES_SCHEMA,
-        track: { type: "integer", description: "The audio track with the speech, for timing an overlay. Defaults to 1." },
+        graph: {
+          type: "object",
+          description: 'The animation: {"tools": {name: {"type": RegID, "inputs": {id: value}}}, "output": a tool\'s name, "controls": [{"tool", "input", "name"}]}. The fusion-animation skill has the format.',
+          properties: {
+            tools: { type: "object", additionalProperties: { type: "object", properties: { type: { type: "string" }, inputs: { type: "object" } }, required: ["type"] } },
+            output: { type: "string" },
+            controls: {
+              type: "array",
+              items: { type: "object" },
+              description: 'Inputs in the Inspector: {"tool", "input": an input id or a list of them for a row, "name"}.',
+            },
+            ease: { type: "string" },
+          },
+          required: ["tools", "output"],
+        },
+        design: { type: "string", description: "A graph design saved with save_design, by name, in place of graph." },
+        values: { type: "object", description: "Values for the graph's controls by name, for this placement only: a number, text, a point [x, y], or a list for a control that sets several inputs." },
+        target: {
+          type: "object",
+          description: 'Where it goes: {"clip": a video clip\'s id from get_timeline} for an effect on that clip, or {"frame": the timeline frame it starts at, "duration": frames, "track": a video track\'s name, "Graphics" by default}.',
+          properties: { clip: { type: "string" }, frame: { type: "integer" }, duration: { type: "integer" }, track: { type: "string" } },
+        },
+      },
+      required: ["target"],
+    },
+    timeout: 60,
+  },
+  {
+    name: "save_design",
+    kind: "view",
+    description: `Saves a design of your own for add_animated_title (a title design), add_captions (a caption design) or add_fusion (a graph design: pass its graph, as add_fusion takes one, and nothing else), or changes one you saved: its look and how it comes in and goes out. It starts from based_on, which also sets its kind, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), and for titles write_on (letter by letter), each part taking seconds at a pace (easing), and for titles stagger seconds apart. A caption design also sets the words and lines on screen at once, the color of the word being said, and whether words appear as they are said. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Its name, up to 60 characters: the user sees it in Resolve's Effects library. Not a stock design's." },
+        based_on: { type: "string", description: `A stock design or a saved one to start from. Titles: ${stock("title")}. Captions: ${stock("caption")}.` },
+        graph: { type: "object", description: "A graph design's whole graph, as add_fusion takes it. Its controls become the design's values." },
+        ...DESIGN_SCHEMA,
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "add_captions",
+    kind: "write",
+    description: `Adds captions to an AI timeline. First as Resolve's own subtitles, which Resolve Studio makes from the timeline's audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no design that is all, and tell_user in the result says what to tell the user. With a design, it also transcribes the speech on an audio track (cached), times the subtitles' words by it, and adds each caption as a Fusion title in that design on a top video track named "Captions": the word being said in the design's highlight color, words appearing as they are said if the design says so. The subtitle track is then turned off so they don't show twice. Captions keep to the part of the frame a phone's buttons don't cover and never run across a cut. Stock designs: ${stock("caption")}; or one saved with save_design. Only when the user or the rules ask for captions. The result lists each caption at its timeline frames, and the ids of the caption clips.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeline: timelineRef,
+        design: { type: "string", description: "A caption design, stock or saved, by name. Leave out for Resolve's own subtitles only." },
+        track: { type: "integer", description: "The audio track with the speech, for timing captions in a design. Defaults to 1." },
         language: { type: "string", description: 'Spoken language as a Whisper code such as "en" or "nl", for the subtitles and the transcript. Leave out to detect it.' },
         corrections: {
           type: "object",

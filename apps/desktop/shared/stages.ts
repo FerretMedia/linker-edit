@@ -15,6 +15,7 @@ const SKILL_STAGE: Record<string, Stage> = {
   "cutting-speech": "Rough cut",
   sound: "Sound",
   "titles-and-captions": "Titles",
+  "fusion-animation": "Titles",
   "color-grading": "Color",
 };
 
@@ -54,8 +55,10 @@ const TOOL_STAGE: Record<string, Stage | ((input: Input) => Stage | null)> = {
   library_search: (input) => LIBRARY_STAGE[String(input.kind)] ?? null,
   set_clip_properties: (input) => (input.properties && typeof input.properties === "object" && "AudioVolume" in input.properties ? "Sound" : null),
   add_title: "Titles",
+  save_design: "Titles",
   add_animated_title: "Titles",
   add_captions: "Titles",
+  add_fusion: "Titles",
   set_color: "Color",
   render_options: "Check",
   render_timeline: "Check",
