@@ -454,7 +454,11 @@ const tools: ResolveTool[] = [
           properties: {
             tools: { type: "object", additionalProperties: { type: "object", properties: { type: { type: "string" }, inputs: { type: "object" } }, required: ["type"] } },
             output: { type: "string" },
-            controls: { type: "array", items: { type: "object", properties: { tool: { type: "string" }, input: {}, name: { type: "string" } }, required: ["tool", "input", "name"] } },
+            controls: {
+              type: "array",
+              items: { type: "object" },
+              description: 'Inputs in the Inspector: {"tool", "input": an input id or a list of them for a row, "name"}.',
+            },
             ease: { type: "string" },
           },
           required: ["tools", "output"],
