@@ -356,13 +356,14 @@ What it can't do: it sees still frames, not motion, and it can't hear. It knows 
 
 ### Skills
 
-A skill says how one kind of work is done, such as color grading. The agent sees a list of them and reads one when the work needs it, so they don't fill every chat. Linker-Edit brings five, for every project, with or without a brand:
+A skill says how one kind of work is done, such as color grading. The agent sees a list of them and reads one when the work needs it, so they don't fill every chat. Linker-Edit brings six, for every project, with or without a brand:
 
 - `video-editing`: from a brief or footage to a checked first cut. It has a file for a talking head, an interview, a scripted video and a short vertical one.
 - `cutting-speech`: retakes, silences, filler words.
 - `color-grading`: correct, match, then a look.
 - `sound`: choosing music, levels, loudness.
 - `titles-and-captions`: what to put on screen, and where.
+- `fusion-animation`: any animation as a Fusion comp, with Fusion's tools and worked examples.
 
 Bring your own skills by dropping them on the **Skills** card, or with **Import**: your own, for every project, in **Settings → Skills**; a brand's, sub-brand's or series' on the Brands page. Drop one `SKILL.md`, a skill's folder, a folder of many skills, or a `.zip` or `.skill` export, such as Claude's. Every `SKILL.md` makes its folder a skill, with its `references/`, `scripts/` and other text files; a loose `.md` file becomes a skill by itself. A skill of the same name is replaced whole. Hidden files, binaries and files over 256 KB are left out, and the app says which and why. One drop can be up to 8 MB.
 

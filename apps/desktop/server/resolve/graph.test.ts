@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkKeys, parseGraph, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { hasLuajit, readMacro } from "./testing.ts";
@@ -236,5 +238,21 @@ describe.skipIf(!hasLuajit)("a graph as a macro", () => {
     const clash: FusionGraph = parsed(graph({ Glow: { type: "SoftGlow", inputs: { Gain: { keys: [[0, 0], [9, 1]] } } }, GlowGain: { type: "Blur" } }, "Glow"));
     expect(() => serialize(clash, "LinkerFusion")).toThrow("Rename the tools whose names make GlowGain");
     expect(() => serialize(parsed(graph({ LinkerFusion: { type: "Blur" } })), "LinkerFusion")).toThrow("make LinkerFusion");
+  });
+});
+
+describe.skipIf(!hasLuajit)("the fusion-animation skill's graphs", () => {
+  const skill = path.join(import.meta.dirname, "..", "..", "skills", "fusion-animation");
+  const cheatSheet = fs.readFileSync(path.join(skill, "tools.md"), "utf8");
+  const graphs = fs
+    .readdirSync(skill)
+    .flatMap((file) => [...fs.readFileSync(path.join(skill, file), "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map((block, i) => [`${file} #${i + 1}`, block[1]!] as const));
+
+  it.each(graphs)("%s is a macro Fusion can read, wired whole, with ids from tools.md", (_, json) => {
+    const got = parseGraph(JSON.parse(json));
+    expectWhole(serialize(got, "LinkerFusion").setting);
+    const listed = (id: string) => new RegExp(`(^|[^\\w.])${id.replace(/\./g, "\\.")}($|[^\\w])`, "m").test(cheatSheet) || id === "MediaIn1";
+    const ids = Object.values(got.tools).flatMap((tool) => [tool.type, ...Object.keys(tool.inputs)]);
+    expect(ids.filter((id) => !listed(id))).toEqual([]);
   });
 });

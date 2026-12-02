@@ -26,6 +26,7 @@ Text in the picture competes with the face and the voice. Add it when it says so
 - It is a Fusion title: the user changes its words, font, size and colors in Resolve's Inspector. To change it yourself, take it off with `remove_clips` and add it again.
 - `add_title` only when the rules name the brand's own Fusion title. It gets Resolve's standard length, which you can't change, and no animation: place it where that length works and read where it went with `get_timeline`. Its size is 0 to 0.5, and a phone needs at least Resolve's default of 0.08. Move it with Pan and Tilt (`set_clip_properties`).
 - Two titles at the same time need two places. Better: don't.
+- Animation a design can't do, such as a logo reveal, text per letter, shapes or a zoom on a clip: `add_fusion`, after `fusion-animation`.
 
 ## Where
 
