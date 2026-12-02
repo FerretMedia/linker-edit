@@ -54,6 +54,17 @@ describe("turnStages", () => {
     expect(turnStages([...tools, tool("mcp__linker__add_animated_title", { text: "Sam", frame: 90000 })])?.steps.at(-1)?.tools).toHaveLength(2);
   });
 
+  it("follows a training through what it learns from: projects, videos, raw footage, its notes, then the rules", async () => {
+    const tools = await replayedTools("claude-training-turn.jsonl");
+    expect(turnStages(tools, "setup")?.steps.map(({ stage, tools }) => [stage, tools.map(({ name }) => name.replace("mcp__linker__", ""))])).toEqual([
+      ["Projects", ["list_projects", "visit_project", "list_timelines", "study_timeline", "view_frames", "end_visit"]],
+      ["Videos", ["study_media", "view_frames", "transcribe"]],
+      ["Raw footage", ["compare_cut"]],
+      ["Notes", ["save_example", "save_example"]],
+    ]);
+    expect(turnStages([...tools, tool("mcp__linker__save_brief", { rules: "# Must" })], "setup")?.latest).toBe("Rules");
+  });
+
   it("sees the plan written by Codex, also on Windows", () => {
     const tools = [tool("edit files", [{ path: "C:\\work\\plan.md", kind: "add" }]), tool("shell"), tool("mcp__linker__create_timeline")];
     expect(stagesOf(tools)).toEqual(["Plan", "Rough cut"]);

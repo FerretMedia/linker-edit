@@ -11,7 +11,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 ## What works today
 
 - **Chat with Claude, Codex or Antigravity** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
-- **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. Brand setup threads keep their tool rows.
+- **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. A training thread shows what it learns from instead: Projects, Videos, Raw footage, Notes, Rules.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
 - **Graphic designs in Figma.** A project can also work in a Figma file, through Linker-Edit's own plugin in your Figma: no MCP quota, and the whole file.
@@ -309,18 +309,26 @@ Keys: Space play or pause, ← → one frame (Shift: one second), ↑ ↓ previo
 
 ## Teaching it a brand
 
-A **brand** is an org you're in on Linker: sign in with Linker and each of your orgs shows as a brand. Inside a brand you make **sub-brands**, such as a channel with its own audience, and **series**, the formats, such as a weekly vlog or reels. A series goes in the brand or in one of its sub-brands. Each has rules, kept in a `SKILL.md` file, that the agent follows in every project in it, brand first. You can write them yourself, or have the agent work them out from videos and Resolve projects you've finished. The aim: you give it footage, it makes the first cut, and you only give feedback on the video.
+A **brand** is an org you're in on Linker: sign in with Linker and each of your orgs shows as a brand. Inside a brand you make **sub-brands**, such as a channel with its own audience, and **series**, the formats, such as a weekly vlog or reels. A series goes in the brand or in one of its sub-brands. Each has rules, kept in a `SKILL.md` file, that the agent follows in every project in it, brand first. You can write them yourself, or train the agent on videos and Resolve projects you've finished, and it proposes them. The aim: you give it footage, it makes the first cut, and you only give feedback on the video.
 
-The **Brands** button next to Settings, at the foot of the sidebar, opens every brand with its sub-brands, series and projects, where you make, rename, move and delete sub-brands and series and write their rules. **Add project** asks for a brand, then a sub-brand or series in it. Workspaces from an earlier version are listed under **Not in a brand** until you move them into one. A brand whose org you left on Linker is greyed and takes nothing new.
+The **Brands** button next to Settings, at the foot of the sidebar, opens every brand with its sub-brands, series and projects, where you make, rename, move and delete sub-brands and series and write their rules. **Add project** asks for a brand, then a sub-brand or series in it. Each one says how far it is trained: not trained, in training, or trained on how many examples. Workspaces from an earlier version are listed under **Not in a brand** until you move them into one. A brand whose org you left on Linker is greyed and takes nothing new.
 
-**Set up with AI** on a brand, sub-brand or series opens a setup thread. It runs on your own Claude, Codex or Antigravity, and it changes nothing in Resolve.
+**Train**, in the Training card at the top of a brand, sub-brand or series, opens a training thread. It runs on your own Claude, Codex or Antigravity, and it changes nothing in Resolve. Its first page writes the first message for you:
 
-1. Point it at your **finished Resolve projects**, a folder of **finished videos**, or both, and if you have them the **raw footage** some were cut from and the brand's **assets**.
+- **What to learn from**: tick **finished Resolve projects** in a list of Linker-Edit's projects and the projects in Resolve's library. Those in what you train are ticked already. Then a folder of **finished videos**, and if you have them the **raw footage** some were cut from and the brand's **assets**. Pick nothing, and the agent looks in Resolve itself and asks.
+- **What to study**: cutting and pacing, structure, sound and music, titles and captions, color and framing. All are on; turn some off to train it again on just the rest. Cutting gets the most detail.
+- **What it can't see**: anything else it should know, such as who watches.
+
+Then it trains:
+
+1. It works through what you picked in depth, cutting in the most detail.
 2. It visits the projects one by one, read only, and looks at what a rendered video can't show: how the tracks are used, shot lengths, titles, where music starts and stops. They can be projects you've [added to Linker-Edit](#projects-and-threads) or any other in the library Resolve has open; it starts Resolve to list them when it isn't running. You're asked before Resolve leaves a project you're working in, and it goes back to that one afterwards.
 3. It measures each video with the ffmpeg Linker-Edit comes with: length, aspect ratio, loudness and how much it swings, how quiet it gets, shot lengths and how the pace changes, hard cuts and jump cuts counted apart, how fast people talk and how long they pause, whether cuts fall between sentences or between words, and how the first 10 seconds go. It looks at two contact sheets, the whole video and its opening, and reads the transcript. A jump cut that leaves the picture nearly the same, such as a short pause cut from a still speaker, can go unseen here; the raw footage shows it. Measurements are kept in `~/LinkerEdit/cache/study` until a file changes.
 4. With raw footage, it lines up what is said in the finished video with what is said in the raw files. That shows what the editor kept and cut, which take they used, whether they reordered, and how they tightened what they kept: pauses shortened, fillers trimmed, the footage sped up.
 5. It tells you what it found, with the numbers, and asks only what it can't see: who watches, where the music comes from, where the examples disagree.
-6. It proposes rules for what it sets up and for each series. You see what changes and **Accept** or **Decline**. Nothing is saved without that.
+6. It proposes rules for what it trains and for each series. You see what changes and **Accept** or **Decline**. Nothing is saved without that.
+
+While it works, the turn shows where it is: Projects, Videos, Raw footage, Notes, Rules. Once it has kept notes on an example, the Training card says what it learned from, and points at **Works on its own**. **Continue training** opens the thread again; **Train again** starts a new one, on newer videos or on one part.
 
 `SKILL.md` is in the Agent Skills format, so you can use the same folder as a skill in Claude Code, Codex or Antigravity. A `RULES.md` from an earlier version becomes the `SKILL.md` the first time something in the brand, sub-brand or series is saved.
 
@@ -340,7 +348,7 @@ Its notes on each example are kept as files next to the rules, in `~/LinkerEdit/
   AGENTS.md                              written by Linker-Edit: everything above in one file, for the agent
 ```
 
-The agent reads these files from the most general to the most specific, and the later one wins. It keeps `PROJECT.md` itself, so a new thread knows what the video is about, what is in the footage and what you already said. You can read and edit it under **Project file**, next to Preview and History, and each change is saved in the project's edit history. Rules set up with AI use the same headings for every brand. **Must** holds what can be measured, such as length and aspect ratio, and the agent checks its cut against it before it shows you.
+The agent reads these files from the most general to the most specific, and the later one wins. It keeps `PROJECT.md` itself, so a new thread knows what the video is about, what is in the footage and what you already said. You can read and edit it under **Project file**, next to Preview and History, and each change is saved in the project's edit history. Rules from a training use the same headings for every brand. **Must** holds what can be measured, such as length and aspect ratio, and the agent checks its cut against it before it shows you.
 
 **New video**, in an empty thread of a project that has no `PROJECT.md` yet, takes a title, the footage folder and, if you have them, a concept and a script. A project without a brand can start this way too. Linker-Edit writes them to `PROJECT.md` and `SCRIPT.md` in the project's folder, which are in its edit history, and the agent starts. It never changes your script.
 

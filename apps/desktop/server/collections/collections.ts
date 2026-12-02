@@ -438,7 +438,7 @@ export function createCollections(host: CollectionsHost) {
   function move(projectId: string, collectionId: string | null): string | null {
     const project = host.projects().find((candidate) => candidate.id === projectId);
     if (!project) return null;
-    if (project.kind === "setup") return "Setup threads stay with what they set up.";
+    if (project.kind === "setup") return "Training threads stay with what they train.";
     if (collectionId === null) {
       if (project.collection) host.setCollection(projectId, null, `Take the project out of "${project.collection.name}"`);
       return null;

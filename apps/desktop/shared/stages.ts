@@ -1,12 +1,15 @@
-// The stages of an edit, as skills/video-editing walks through them, and which of the agent's tool calls belong to
-// which. The chat shows a long turn as these stages instead of its tool rows; nothing about them is stored.
-import type { ChatItem } from "./protocol.ts";
+// The stages of a turn, and which of the agent's tool calls belong to which: an edit's, as skills/video-editing walks
+// through them, and a training's, by what it learns from. The chat shows a long turn as these stages instead of its
+// tool rows; nothing about them is stored.
+import type { ChatItem, ProjectKind } from "./protocol.ts";
 
-export const STAGES = ["Take stock", "Plan", "Rough cut", "Cover", "Sound", "Titles", "Color", "Check"] as const;
-export type Stage = (typeof STAGES)[number];
+const EDIT_STAGES = ["Take stock", "Plan", "Rough cut", "Cover", "Sound", "Titles", "Color", "Check"] as const;
+const TRAINING_STAGES = ["Projects", "Videos", "Raw footage", "Notes", "Rules"] as const;
+export type Stage = (typeof EDIT_STAGES)[number] | (typeof TRAINING_STAGES)[number];
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 type Input = Record<string, unknown>;
+type ToolStages = Record<string, Stage | ((input: Input) => Stage | null)>;
 
 const LINKER_PREFIX = "mcp__linker__";
 
@@ -27,7 +30,7 @@ const writesPlan = (path: unknown) => typeof path === "string" && /(^|[\\/])plan
  * Linker-Edit's tools by bare name, and the agent's own file tools. A tool used in every stage, such as get_timeline
  * or list_media, is in no stage. Some tools are listed before they exist (find_retakes, add_captions, reframe).
  */
-const TOOL_STAGE: Record<string, Stage | ((input: Input) => Stage | null)> = {
+const EDIT_TOOL_STAGE: ToolStages = {
   import_media: "Take stock",
   organize_media: "Take stock",
   transcribe: "Take stock",
@@ -66,16 +69,42 @@ const TOOL_STAGE: Record<string, Stage | ((input: Input) => Stage | null)> = {
   study_timeline: "Check",
 };
 
+/** A training's tools: it studies finished projects and videos, keeps notes on each, and proposes the rules. */
+const TRAINING_TOOL_STAGE: ToolStages = {
+  list_projects: "Projects",
+  visit_project: "Projects",
+  end_visit: "Projects",
+  list_timelines: "Projects",
+  get_timeline: "Projects",
+  study_timeline: "Projects",
+  list_media: "Projects",
+  export_timeline: "Projects",
+  // Frames of a video file are a video being looked at; frames of a timeline are a project being studied.
+  view_frames: (input) => (input.file ? "Videos" : "Projects"),
+  study_media: "Videos",
+  transcribe: "Videos",
+  compare_cut: "Raw footage",
+  find_retakes: "Raw footage",
+  save_example: "Notes",
+  save_brief: "Rules",
+};
+
+const EDIT = { order: EDIT_STAGES, tools: EDIT_TOOL_STAGE };
+const TRAINING = { order: TRAINING_STAGES, tools: TRAINING_TOOL_STAGE };
+
+/** The stages a turn goes through, by the kind of project its thread is in: a setup project's threads train. */
+const STAGE_TABLES: Record<ProjectKind, { order: readonly Stage[]; tools: ToolStages }> = { video: EDIT, setup: TRAINING, graphic: EDIT, design: EDIT };
+
 /** The stage a tool call belongs to; null for tools in no stage, Resolve's own run_script among them. */
-function stageOf(tool: Pick<ToolItem, "name" | "input">): Stage | null {
+function stageOf(tool: Pick<ToolItem, "name" | "input">, stages: ToolStages): Stage | null {
   const name = tool.name.startsWith(LINKER_PREFIX) ? tool.name.slice(LINKER_PREFIX.length) : tool.name;
-  const entry = Object.hasOwn(TOOL_STAGE, name) ? TOOL_STAGE[name] : undefined;
+  const entry = Object.hasOwn(stages, name) ? stages[name] : undefined;
   if (typeof entry !== "function") return entry ?? null;
   return entry(tool.input !== null && typeof tool.input === "object" ? (tool.input as Input) : {});
 }
 
 export interface TurnStages {
-  /** The stages the turn touched, in STAGES order, each with its tool calls in the order they ran. */
+  /** The stages the turn touched, in the table's order, each with its tool calls in the order they ran. */
   steps: { stage: Stage; tools: ToolItem[] }[];
   /** The stage of the turn's last call that has one: where a running turn is now. */
   latest: Stage;
@@ -85,12 +114,13 @@ export interface TurnStages {
 const MIN_TOOLS = 3;
 
 /** A turn's stages, from its tool calls in order; null when it is too short or none of its calls has a stage. */
-export function turnStages(tools: readonly ToolItem[]): TurnStages | null {
+export function turnStages(tools: readonly ToolItem[], kind: ProjectKind = "video"): TurnStages | null {
   if (tools.length < MIN_TOOLS) return null;
+  const table = STAGE_TABLES[kind];
   const byStage = new Map<Stage, ToolItem[]>();
   let latest: Stage | null = null;
   for (const tool of tools) {
-    const stage = stageOf(tool);
+    const stage = stageOf(tool, table.tools);
     if (!stage) continue;
     const calls = byStage.get(stage);
     if (calls) calls.push(tool);
@@ -98,5 +128,5 @@ export function turnStages(tools: readonly ToolItem[]): TurnStages | null {
     latest = stage;
   }
   if (!latest) return null;
-  return { steps: STAGES.flatMap((stage) => (byStage.has(stage) ? [{ stage, tools: byStage.get(stage)! }] : [])), latest };
+  return { steps: table.order.flatMap((stage) => (byStage.has(stage) ? [{ stage, tools: byStage.get(stage)! }] : [])), latest };
 }

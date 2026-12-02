@@ -14,11 +14,13 @@
   import { provideHost } from "#lib/hostContext.ts";
   import { COLLECTION_LABEL, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import { rolesOf } from "#lib/roles.ts";
+  import { trainingOf } from "#lib/training.ts";
   import CollectionEditor from "./CollectionEditor.svelte";
   import CollectionIcon from "./CollectionIcon.svelte";
   import LinkerAccountRow from "./LinkerAccount.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import TemplatesList from "./TemplatesList.svelte";
+  import TrainingState from "./TrainingState.svelte";
 
   // Every brand (a Linker org) with its sub-brands, series and projects, and the brief of the one picked. Laid out
   // like the settings page: the brands on the left, the one open on the right. Above them, Your own: what is yours in
@@ -73,6 +75,7 @@
 
   let selectedId = $state<string | null>(null);
   const selected = $derived(rows.find((row) => row.collection.id === selectedId)?.collection ?? brand);
+  const training = $derived(selected ? trainingOf(selected, app.projects) : null);
 
   const projectName = $derived(new Map(app.projects.map((project) => [project.id, project.name])));
   const projectNames = (collection: CollectionSummary) =>
@@ -309,7 +312,10 @@
                         onclick={() => (selectedId = collection.id)}
                       >
                         <CollectionIcon icon={collection.icon} name={collection.name} picture={collection.org?.imageUrl} />
-                        <span class="min-w-0 flex-1 truncate text-sm">{collection.name}</span>
+                        <span class="flex min-w-0 flex-1 flex-col">
+                          <span class="truncate text-sm">{collection.name}</span>
+                          <TrainingState training={trainingOf(collection, app.projects)} />
+                        </span>
                         <span class="shrink-0 text-xs text-muted-foreground">
                           {collectionLabel(collection.kind).one}{names.length ? ` · ${names.length} project${names.length === 1 ? "" : "s"}` : ""}
                         </span>
@@ -379,7 +385,7 @@
           </section>
         {/if}
 
-        {#if selected}
+        {#if selected && training}
           {#key selected.id}
             <CollectionEditor
               collection={selected}
@@ -388,7 +394,16 @@
               childCount={app.collections.filter((collection) => collection.parentId === selected.id).length}
               sharedSkills={[...(app.skills ?? []), ...(app.ownSkills ?? [])]}
               onUpdate={(changes) => send({ type: "update_collection", id: selected.id, ...changes })}
-              onSetup={rolesOf(app).includes("video") ? () => send({ type: "setup_collection", id: selected.id }) : null}
+              {training}
+              onTrain={rolesOf(app).includes("video")
+                ? // Training again starts a thread of its own, with the starter.
+                  () =>
+                    send(
+                      training.state === "trained" && selected.setupProjectId
+                        ? { type: "new_thread", projectId: selected.setupProjectId }
+                        : { type: "setup_collection", id: selected.id },
+                    )
+                : null}
               onRemoveLesson={(lessonId) => send({ type: "remove_lesson", id: selected.id, lessonId })}
               onRemoveExample={(name) => send({ type: "remove_example", id: selected.id, name })}
               onImportSkills={(from) =>
@@ -411,7 +426,7 @@
             {COLLECTION_LABEL.brand.lower}, {COLLECTION_LABEL.subbrand.lower} and {COLLECTION_LABEL.series.lower}.
           </p>
         {:else if rows.length}
-          <p class="-mt-4 px-1 text-xs text-muted-foreground">Pick one to rename it, move it, write its rules or set it up with AI.</p>
+          <p class="-mt-4 px-1 text-xs text-muted-foreground">Pick one to train it, rename it, move it or write its rules.</p>
         {/if}
       </div>
     </div>

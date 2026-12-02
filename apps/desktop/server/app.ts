@@ -367,7 +367,7 @@ export function createApp(options: AppOptions) {
 
   function projectName(saved: SavedProject): string {
     // Follows a rename of what it sets up.
-    if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
+    if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} training`;
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
   const resolveBusy = () =>
@@ -1699,7 +1699,7 @@ export function createApp(options: AppOptions) {
     if (!project || !driveBrands) return;
     const name = projectName(project.saved);
     if (project.saved.drive) return toast(client, `"${name}" is on Google Drive already.`);
-    if (project.saved.kind === "setup") return toast(client, "Setup threads stay on this computer.");
+    if (project.saved.kind === "setup") return toast(client, "Training threads stay on this computer.");
     try {
       await driveBrands.moveToDrive({ dir: project.saved.dir, name, in: project.saved.collection?.id ?? null }, (drive) => {
         project.saved = { ...project.saved, drive, mirrored: true };
@@ -2271,14 +2271,14 @@ export function createApp(options: AppOptions) {
     sendMeta();
   }
 
-  /** A brand's, sub-brand's or series' setup thread: its newest one, in a project made for it on first use. */
+  /** A brand's, sub-brand's or series' training thread: its newest one, in a setup project made for it on first use. */
   function openSetup(client: Client, collectionId: string) {
     const collection = collections.get(collectionId);
     if (!collection) return;
     const existing = [...projects.values()].find((project) => project.saved.kind === "setup" && project.saved.collection?.id === collectionId);
     const project =
       existing ??
-      addProject(store.create({ name: `${collection.name} setup`, kind: "setup", link: null, local: {}, collection: { id: collection.id, name: collection.name } }));
+      addProject(store.create({ name: `${collection.name} training`, kind: "setup", link: null, local: {}, collection: { id: collection.id, name: collection.name } }));
     select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
   }
 

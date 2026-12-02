@@ -748,6 +748,9 @@ class ProjectManager:
     def GetCurrentDatabase(self):
         return {"DbType": "Disk", "DbName": "Local Database"}
 
+    def GetDatabaseList(self):
+        return [self.GetCurrentDatabase()]
+
     def SaveProject(self):
         log("SaveProject")
         return True
