@@ -70,7 +70,7 @@ export interface BriefProposal {
 const MAX_LESSONS = 60;
 const MAX_LESSON = 400;
 const MAX_FEEDBACK = 600;
-const MAX_EXAMPLE = 12_000;
+const MAX_EXAMPLE = 30_000;
 const MAX_EDITS = 30;
 
 export const ICON_COLORS: readonly IconColor[] = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"];

@@ -53,7 +53,7 @@ export const BRIEF_TOOLS = [
   {
     name: SAVE_EXAMPLE,
     description:
-      "Keep your notes on one example of this brand, a video or a finished project, as a Markdown file next to its rules: what it is, its numbers, its structure with times, what stands out. Saving again under the same name replaces them.",
+      "Keep your notes on one example of this brand, a video or a finished project, as a Markdown file next to its rules: what it is, its numbers, its structure with times, what stands out. They can run long, up to 30,000 characters: an editing agent reads them when it needs a reference, not before every edit. Saving again under the same name replaces them.",
     inputSchema: {
       type: "object",
       properties: {

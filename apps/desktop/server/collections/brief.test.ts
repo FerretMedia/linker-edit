@@ -141,7 +141,7 @@ describe("a setup thread", () => {
     expect((await answer(true)).input).toMatchObject({ for: 'New series "Reels"', was: "" });
     await turnDone();
 
-    expect(rules[0]).toMatch(/^You are Linker-Edit's setup assistant\. You are learning how Brand "Ferret Media" is edited/);
+    expect(rules[0]).toMatch(/^You are Linker-Edit's training assistant\. You are learning how Brand "Ferret Media" is edited/);
     expect(rules[0]).not.toContain(EDITING_RULES);
     // Only the frames of a file got through to the Resolve tools.
     expect(resolveCalls).toEqual(["view_frames"]);
