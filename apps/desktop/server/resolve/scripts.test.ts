@@ -138,7 +138,7 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(timeline.audio[0]).toMatchObject({ format: "mono", items: [{ id: "i3", type: "audio", speed: 100, linked: ["i1"] }] });
     expect(timeline.media).toEqual({ m1: { name: "m1.mov", path: "D:/Footage/m1.mov", fps: 25, type: "Video" } });
 
-    // Before 21.1 Resolve has no GetProperties, GetType, GetSpeed or GetEffects: the properties come from GetProperty.
+    // Before 21.1, the properties come from GetProperty.
     const older = await resolve({ ...detailed, resolve_before_21_1: true }).tool<Read>("get_timeline", { properties: true, track_type: "video", track: 1 });
     expect(older.video[0]!.items[0]).toEqual({ ...clip(90000, 90050, "i1"), properties: { ZoomX: 1.2 }, linked: ["i3"], color: "Orange" });
   });

@@ -1,6 +1,5 @@
-# get_timeline: a timeline's clips and markers. Read-only. study_timeline reads timelines with it too.
-# ARGS: timeline, track_type ("video" | "audio"), track, from_frame, to_frame, properties (bool: also each clip's
-# details, each track's state and format, and each media's type and length)
+# get_timeline: a timeline's clips and markers. Read-only.
+# ARGS: timeline, track_type ("video" | "audio"), track, from_frame, to_frame, properties (bool: also clip, track and media details)
 t = find_timeline(ARGS.get("timeline"))
 lo, hi = ARGS.get("from_frame"), ARGS.get("to_frame")
 details = ARGS.get("properties")

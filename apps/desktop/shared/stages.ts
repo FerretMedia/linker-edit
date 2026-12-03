@@ -69,7 +69,7 @@ const EDIT_TOOL_STAGE: ToolStages = {
   study_timeline: "Check",
 };
 
-/** A training's tools: it studies finished projects and videos, keeps notes on each, and proposes the rules. */
+/** A training's tools. */
 const TRAINING_TOOL_STAGE: ToolStages = {
   list_projects: "Projects",
   visit_project: "Projects",

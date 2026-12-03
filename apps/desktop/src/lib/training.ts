@@ -2,7 +2,7 @@ import type { CollectionSummary, LibraryProject, ProjectSummary, ResolveLibrary 
 import { pathName, subtree } from "#lib/brands.ts";
 
 // Training is what the code calls setup: in a brand's, sub-brand's or series' setup threads the agent studies finished
-// projects and videos and proposes the rules. Everything here comes from what the client already has.
+// projects and videos and proposes the rules.
 
 /** How far a brand, sub-brand or series is trained. */
 export type Training =

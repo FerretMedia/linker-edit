@@ -240,7 +240,6 @@
   /** On a web address, signed in to an account with no computers yet. */
   const noComputers = $derived(web.phase.kind === "app" && machines.loaded && machines.list.length === 0);
 
-  /** The first message of a training thread, which its starter writes. */
   function startTraining(text: string) {
     server.send({ type: "send", text });
     stickToBottom = true;

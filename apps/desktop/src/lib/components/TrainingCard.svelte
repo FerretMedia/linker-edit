@@ -24,7 +24,6 @@
 
   const label = $derived(collectionLabel(collection.kind));
   const lessons = $derived(collection.lessons.length);
-  // The badge says the state; this says what it means and what to do.
   const sentence = $derived.by(() => {
     if (training.state === "untrained")
       return `Point it at finished Resolve projects and videos of this ${label.lower}. The agent studies how they are cut, asks what it can't see, and proposes the rules below.`;

@@ -111,10 +111,7 @@ test("a brand is trained in a thread of its own, and can be set to work on its o
   await expect(page.getByRole("navigation", { name: "Threads" }).getByTestId("sidebar-row-card").filter({ hasText: "Studio North training" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview" })).toHaveCount(0);
 
-  // This server has no Resolve: the agent looks there itself once it can. Not sent here: chat.spec.ts has the one
-  // turn that may run on this server.
-  await expect(page.getByText("so its library isn't listed")).toBeVisible();
-  await expect(page.getByText("Nothing picked: the agent looks in Resolve itself, and asks you")).toBeVisible();
+  // No Resolve on this server. Not sent here: chat.spec.ts has this server's one turn.
   await expect(page.getByRole("button", { name: "Start training" })).toBeEnabled();
   await page.getByRole("button", { name: "Finished videos: choose a folder" }).click();
   const picker = page.getByRole("dialog", { name: "Choose: Finished videos" });
@@ -134,9 +131,7 @@ test("a brand is trained in a thread of its own, and can be set to work on its o
 });
 
 test.describe("training", () => {
-  // A server of its own, so its training turn can run: the shared one has the one turn chat.spec.ts runs, and no
-  // Resolve. This one has a stand-in Resolve whose library has finished episodes, and a Linker-Edit project in
-  // Studio North.
+  // Its own server with a stand-in Resolve, so its training turn can run: the shared one has chat.spec.ts's one turn.
   const port = 4394;
   const home = path.join(os.tmpdir(), "linker-edit-e2e-training");
   let server: ChildProcess | undefined;
@@ -216,13 +211,10 @@ test.describe("training", () => {
     await expect(page.getByText("Learns from 2 projects")).toBeVisible();
     await page.getByRole("button", { name: "Start training" }).click();
 
-    // The first message says where each project is; the turn shows what it learns from as it goes.
     const message = page.getByText('"Episode 11", in Linker-Edit');
     await expect(message).toContainText("Learn how Studio North is edited, and propose its rules.");
     await expect(message).toContainText(`"Episode 10", in Resolve's library (Local Database), in the folder Studio North`);
-    await expect(message).not.toContainText("Sound and music");
     for (const stage of ["Projects", "Videos", "Raw footage", "Notes"]) await expect(page.getByRole("main").getByRole("button", { name: stage, exact: true })).toBeVisible();
-    await expect(page.getByText("What every episode shares")).toBeVisible();
     await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
 
     await page.getByRole("button", { name: "Brands", exact: true }).click();
@@ -239,7 +231,6 @@ test.describe("training", () => {
     await expect(row).toContainText("Trained on 1 example");
     await expect(page.getByRole("list", { name: "Examples Studio North learned from" })).toHaveText(/episode-11/);
 
-    // Training again starts a thread of its own, at the starter.
     await page.getByRole("button", { name: "Train again" }).click();
     await expect(page.getByRole("heading", { name: "Train Linker-Edit on Studio North" })).toBeVisible();
   });

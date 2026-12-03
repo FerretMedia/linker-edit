@@ -120,8 +120,7 @@ class Item:
     def GetProperty(self, key=None):
         return self.data.get("properties", {"ZoomX": 1.0})
 
-    # GetProperties, GetType and GetSpeed came in 21.1.0 and GetEffects in 21.1.2: a Resolve before 21.1 (STATE
-    # "resolve_before_21_1") answers None.
+    # Added in 21.1.0, GetEffects in 21.1.2: an older Resolve answers None.
     def GetProperties(self):
         return None if STATE.get("resolve_before_21_1") else self.GetProperty()
 

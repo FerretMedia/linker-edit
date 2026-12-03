@@ -50,7 +50,6 @@
   });
 
   const choices = $derived(trainingChoices(collection, collections, projects, listed));
-  // Those in what it trains are ticked to begin with.
   const picked = new SvelteSet<string>(untrack(() => choices.filter((choice) => choice.inside).map((choice) => choice.key)));
   let query = $state("");
   const where = (source: TrainingSource) =>

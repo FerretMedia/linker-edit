@@ -46,7 +46,7 @@
     sharedSkills: { name: string }[];
     onUpdate: (changes: { name?: string; icon?: Icon; rules?: string; parentId?: string | null; autonomous?: boolean }) => void;
     training: Training;
-    /** Opens its training thread, where the agent studies finished work and proposes the rules; null on a computer not for video. */
+    /** Opens its training thread; null on a computer not for video. */
     onTrain: (() => void) | null;
     onRemoveLesson: (lessonId: string) => void;
     onRemoveExample: (name: string) => void;

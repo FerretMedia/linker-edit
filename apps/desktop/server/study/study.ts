@@ -134,7 +134,7 @@ function spokenWords(transcript: Transcript): Spoken[] {
   return words;
 }
 
-// Gaps from Whisper's word times: it is a few hundredths of a second off, so a gap counts from these.
+// Gaps this long clear Whisper's few-hundredths error.
 const NOTICEABLE_GAP = 0.3;
 const PAUSE = 0.5;
 

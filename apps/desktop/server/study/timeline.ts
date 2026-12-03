@@ -1,6 +1,7 @@
 // study_timeline: how one Resolve timeline is cut, worked out from get_timeline's reading of it with properties. A
-// training agent reads the result cold, so every section says what its terms mean. Pure: tested on timelines built
-// by hand.
+// training agent reads the result cold, so every section says what its terms mean.
+
+import { spread, type Spread } from "./stats.ts";
 
 /** One clip as tool_get_timeline.py reads it: timeline frames (end exclusive) and frames in its media. */
 export interface ReadClip {
@@ -59,18 +60,6 @@ export interface TimelineRead {
   media: Record<string, ReadMedia>;
 }
 
-/** How a set of values is spread out, in seconds or the unit its section names. */
-export interface Spread {
-  min: number;
-  p10: number;
-  p25: number;
-  median: number;
-  p75: number;
-  p90: number;
-  max: number;
-  mean: number;
-}
-
 /** One bar of a histogram: how many of the values fall in range, and their share of them all. */
 export interface Bucket {
   range: string;
@@ -107,18 +96,6 @@ const positive = (value: unknown) => {
   const parsed = Number.parseFloat(String(value));
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
-
-export function spread(values: number[]): Spread | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (q: number) => {
-    const i = (sorted.length - 1) * q;
-    const low = sorted[Math.floor(i)]!;
-    return low + (sorted[Math.ceil(i)]! - low) * (i - Math.floor(i));
-  };
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  return { min: r2(sorted[0]!), p10: r2(at(0.1)), p25: r2(at(0.25)), median: r2(at(0.5)), p75: r2(at(0.75)), p90: r2(at(0.9)), max: r2(sorted.at(-1)!), mean: r2(mean) };
-}
 
 function histogram(values: number[], edges: number[]): Bucket[] {
   return [...edges, Infinity].map((top, i) => {

@@ -55,7 +55,7 @@ export interface ContactSheet {
   step_seconds: number;
 }
 
-/** Where a study's contact sheets go: one of the whole video, one of its opening. */
+/** Where a study's contact sheets go. */
 export interface SheetFiles {
   whole: string;
   opening: string;
@@ -134,7 +134,7 @@ export function parseVideoInfo(log: string): Pick<Study, "duration" | "width" | 
   };
 }
 
-/** Each frame's difference from the frame before, from the cut pass's log. */
+/** The cut pass's log, parsed. */
 export interface FrameDiffs {
   times: number[];
   /** Mean absolute difference from the frame before, 0 to 100, from ffmpeg's scdet on a 320-pixel-wide picture. */
@@ -184,21 +184,14 @@ function nearestFrame(times: number[], time: number): number {
   return low > 0 && time - times[low - 1]! < times[low]! - time ? low - 1 : low;
 }
 
-// The levels below come from real talking-head footage with pieces cut out at known places, the same with 115%
-// punch-ins, cuts between two camera angles, and the same footage untouched and re-encoded with a keyframe every half
-// second; study.test.ts runs them. A punch-in scored at most 12.7 there and a change of camera angle at least 19.8.
+// Tuned on the real footage study.test.ts runs: a punch-in scored at most 12.7, a camera-angle change at least 19.8.
 const HARD_CUT = 16;
-// A jump cut is a frame that differs from the one before at least this many times as much as any of the two frames on
-// either side of it do, and by at least JUMP_MARGIN more. Movement raises several frames in a row, so it doesn't count.
+// A jump cut stands out from the frames on either side by JUMP_RATIO and JUMP_MARGIN; movement raises several in a row.
 const JUMP_RATIO = 2.25;
 const JUMP_MARGIN = 0.5;
 const AROUND = 2;
 
-/**
- * Keyframes an encoder puts in on a schedule. Each one redraws the whole picture, which shows as a small jump in a
- * low-bitrate video. They come at the longest gap after the keyframe before, and that gap is the commonest; keyframes an
- * encoder adds at a cut come sooner.
- */
+/** An encoder's scheduled keyframes, a small jump in low-bitrate video: the longest gap between keyframes, when it is also the commonest. */
 function scheduledKeyframes(keyframes: boolean[]): Set<number> {
   const at = keyframes.flatMap((key, i) => (key ? [i] : []));
   const gaps = new Map<number, number>();
@@ -209,7 +202,6 @@ function scheduledKeyframes(keyframes: boolean[]): Set<number> {
   return new Set(at.filter((frame, i) => i > 0 && frame - at[i - 1]! === longest));
 }
 
-/** Where the picture cuts, and whether to another shot (hard) or within one (jump). */
 export function findCuts({ times, diffs, keyframes }: FrameDiffs): Cut[] {
   const scheduled = scheduledKeyframes(keyframes);
   const cuts: Cut[] = [];
