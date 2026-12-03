@@ -95,7 +95,10 @@ test("a project with no file of its own can start a video from its brief, until 
   await page.getByRole("textbox", { name: "Project file" }).fill("# Promo\n\n## Brief\nThirty seconds, for the launch.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeDisabled();
-  expect(fs.readFileSync(path.join(dir, "workspace", "PROJECT.md"), "utf8")).toBe("# Promo\n\n## Brief\nThirty seconds, for the launch.\n");
+  // "Saved" shows at once. The file is on disk once the server's copy of it is back, its last line ended.
+  const saved = "# Promo\n\n## Brief\nThirty seconds, for the launch.\n";
+  await expect(page.getByRole("textbox", { name: "Project file" })).toHaveValue(saved);
+  expect(fs.readFileSync(path.join(dir, "workspace", "PROJECT.md"), "utf8")).toBe(saved);
 });
 
 test("a brand is trained in a thread of its own, and can be set to work on its own", async ({ page }) => {

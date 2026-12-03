@@ -30,6 +30,8 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await expect(model).toHaveText("Opus 5.5");
   await model.click();
   await page.getByRole("menuitemradio", { name: "Fable 5.2" }).click();
+  // An effort is sent with the model the composer shows, so the pick has to be back from the server first.
+  await expect(model).toHaveText("Fable 5.2");
   await effort.click();
   await page.getByRole("menuitemradio", { name: "Max" }).click();
   await expect(model).toHaveText("Fable 5.2");
