@@ -1,12 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import Sparkles from "@lucide/svelte/icons/sparkles";
   import Trash2 from "@lucide/svelte/icons/trash";
   import X from "@lucide/svelte/icons/x";
   import type { CollectionIcon as Icon, CollectionSummary, GimpStatus, SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import type { Host } from "#lib/host.ts";
   import { childWords, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import type { Training } from "#lib/training.ts";
   import CollectionIcon from "./CollectionIcon.svelte";
   import CollectionIconPicker from "./CollectionIconPicker.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
@@ -14,6 +14,7 @@
   import SkillsList from "./SkillsList.svelte";
   import Switch from "./Switch.svelte";
   import TemplatesList from "./TemplatesList.svelte";
+  import TrainingCard from "./TrainingCard.svelte";
 
   // One brand, sub-brand or series: its name, icon, place and rules. Keyed by id where it's used, so drafts start fresh.
   let {
@@ -23,7 +24,8 @@
     childCount,
     sharedSkills,
     onUpdate,
-    onSetup,
+    training,
+    onTrain,
     onRemoveLesson,
     onRemoveExample,
     onImportSkills,
@@ -43,8 +45,9 @@
     /** The skills every project gets, which this one's can add to. */
     sharedSkills: { name: string }[];
     onUpdate: (changes: { name?: string; icon?: Icon; rules?: string; parentId?: string | null; autonomous?: boolean }) => void;
-    /** Opens its setup thread, where the agent studies example videos and proposes the rules; null on a computer not for video. */
-    onSetup: (() => void) | null;
+    training: Training;
+    /** Opens its training thread; null on a computer not for video. */
+    onTrain: (() => void) | null;
     onRemoveLesson: (lessonId: string) => void;
     onRemoveExample: (name: string) => void;
     onImportSkills: (from: SkillImport) => Promise<SkillImportResult | { error: string }>;
@@ -99,6 +102,8 @@
 </script>
 
 <SettingsGroup title={collection.name} description={label.one}>
+  <TrainingCard {collection} {training} {onTrain} {onRemoveExample} />
+
   {#if brand}
     <SettingsRow label="Linker org" description="Its name and picture come from Linker. Change them there.">
       <CollectionIcon icon={collection.icon} name={collection.name} picture={collection.org?.imageUrl} size="lg" />
@@ -151,18 +156,6 @@
     label="Projects"
     description={projectNames.length ? projectNames.join(", ") : "None yet. Put a project in it from Add project or the project's settings."}
   />
-
-  {#if onSetup}
-    <SettingsRow
-      label="Set up with AI"
-      description="Point the agent at videos and Resolve projects you've finished. It studies them, asks what it can't see, and proposes these rules for you to accept."
-    >
-      <button type="button" class="{button} flex items-center gap-1.5" onclick={onSetup}>
-        <Sparkles class="size-3.5" />
-        {collection.setupProjectId ? "Open setup" : "Set up with AI"}
-      </button>
-    </SettingsRow>
-  {/if}
 
   <SettingsRow
     label="Works on its own"
@@ -262,29 +255,6 @@
       </ul>
     {/if}
   </div>
-
-  {#if collection.examples.length}
-    <div class="flex flex-col gap-2 p-4">
-      <p class="text-sm">Example videos it studied</p>
-      <p class="text-xs text-muted-foreground">The agent's notes on each, kept as files it reads when it needs a reference.</p>
-      <ul class="divide-y rounded-md border">
-        {#each collection.examples as example (example.name)}
-          <li class="flex items-center gap-2 px-2.5 py-1.5">
-            <code class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground" title={example.file}>{example.file}</code>
-            <button
-              type="button"
-              class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
-              aria-label="Remove the notes on {example.name}"
-              title="Remove these notes. The video stays."
-              onclick={() => onRemoveExample(example.name)}
-            >
-              <X class="size-3.5" />
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
 
   {#if !brand}
     <SettingsRow

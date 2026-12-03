@@ -16,6 +16,7 @@ import type {
   GraphicView,
   LibraryClientMessage,
   LibraryFolder,
+  LibraryProject,
   LibraryQuery,
   LibraryScope,
   LibraryView,
@@ -28,6 +29,8 @@ import type {
   ProjectSource,
   ProjectSummary,
   Provider,
+  ResolveDatabase,
+  ResolveLibrary,
   ResolveLink,
   ResolveStatus,
   ServerMessage,
@@ -188,7 +191,7 @@ const LEARN = "Learn from this edit:";
 const usesNoResolve = (tool: string, input: Record<string, unknown>) =>
   tool === "find_silences" || tool === "save_design" || (tool === "view_frames" && typeof input.file === "string");
 const SETUP_REFUSAL =
-  "This is a setup thread: it has no Resolve project of its own, so it only reads in Resolve, in a project you visit. Find one with list_projects and open it with visit_project, or study the videos as files.";
+  "This is a setup thread: it has no Resolve project of its own, so it only reads in Resolve, in a project you visit. Find one with list_projects, which lists Linker-Edit's projects and the others in the library Resolve has open, and open it with visit_project, or study the videos as files.";
 const VISIT_REFUSAL = "You're visiting this project, so you can only read it. Call end_visit to go back first.";
 /** What the approval to leave the project open in Resolve is called. */
 const SWITCH_TOOL = `mcp__${LINKER_MCP_NAME}__switch_project`;
@@ -207,6 +210,11 @@ interface Away {
   local: LocalLink;
 }
 
+/** A Resolve project a turn looks at, read only: one of Linker-Edit's projects, or (null) one only in Resolve's library. */
+interface Visited extends Away {
+  projectId: string | null;
+}
+
 interface ProjectState {
   saved: SavedProject;
   history?: History;
@@ -219,6 +227,11 @@ const THUMBNAIL_STILLS = 6;
 
 /** Your own templates' place in a preview's address, where a brand's, sub-brand's or series' has its id. */
 const OWN_TEMPLATES = "own";
+
+/** How many of the projects only in Resolve's library list_projects lists at once. */
+const RESOLVE_LIST = 50;
+
+const sameFolder = (a: string[], b: string[]) => a.length === b.length && a.every((name, i) => name === b[i]);
 
 /** How many matching files the library page gets at once. */
 const LIBRARY_PAGE = 300;
@@ -292,7 +305,7 @@ export function createApp(options: AppOptions) {
    * The running turn looks at another project, read only; back is where Resolve goes after it, and opened says the
    * visit opened it rather than finding it open.
    */
-  let visit: { projectId: string; back: Away | null; opened: boolean } | null = null;
+  let visit: { target: Visited; back: Away | null; opened: boolean } | null = null;
   /** What a message made Resolve leave, to open again with one click. */
   let previous: Away | null = null;
   const projects = new Map<string, ProjectState>();
@@ -354,7 +367,7 @@ export function createApp(options: AppOptions) {
 
   function projectName(saved: SavedProject): string {
     // Follows a rename of what it sets up.
-    if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} setup`;
+    if (saved.kind === "setup") return `${collections.get(saved.collection?.id ?? "")?.name ?? saved.collection?.name ?? "Brand"} training`;
     return saved.name ?? saved.link?.name ?? path.basename(saved.dir);
   }
   const resolveBusy = () =>
@@ -539,10 +552,13 @@ export function createApp(options: AppOptions) {
     return null;
   }
 
-  const isOpen = (project: ProjectState): boolean => {
+  const placeOf = (saved: SavedProject): Away | null => (saved.link ? { link: saved.link, local: saved.local } : null);
+
+  const isOpenAt = (place: Away | null | undefined): boolean => {
     const open = openProject(resolve);
-    return !!(open && project.saved.link && isLinkedProject(project.saved.link, project.saved.local, open));
+    return !!(open && place && isLinkedProject(place.link, place.local, open));
   };
+  const isOpen = (project: ProjectState): boolean => isOpenAt(placeOf(project.saved));
 
   /** Linker-Edit can open it in Resolve: cloud projects are the user's to open. */
   const canOpen = (project: ProjectState): boolean => !!options.resolveProjects && !!project.saved.link && project.saved.link.kind !== "cloud";
@@ -598,14 +614,13 @@ export function createApp(options: AppOptions) {
     const open = openProject(resolve);
     if (!open || project.saved.link) return { notice: null };
     setLink(project, linkFromOpen(open), `Link to Resolve project "${open.name}"`);
-    return { notice: `Linked this project to the Resolve project "${open.name}" in ${describeLibrary(project.saved.link!, open)}.` };
+    return { notice: `Linked this project to the Resolve project "${open.name}" in ${describeLibrary(open.database)}.` };
   }
 
   async function midTurnRefusal(project: ProjectState): Promise<string | null> {
     if (visit) {
       await refreshResolve();
-      const visited = projects.get(visit.projectId);
-      return visited && isOpen(visited) ? null : "Resolve doesn't have the visited project open any more. Call end_visit.";
+      return isOpenAt(visit.target) ? null : "Resolve doesn't have the visited project open any more. Call end_visit.";
     }
     if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return null;
     if (!openProject(resolve)) await refreshResolve();
@@ -621,10 +636,40 @@ export function createApp(options: AppOptions) {
     return projectRefusal(project);
   }
 
-  function listProjects(): string {
+  /** The projects in the library Resolve has open, or why there are none to visit and what to do. */
+  async function readLibrary(): Promise<{ library: ResolveLibrary } | { problem: string }> {
+    if (!options.resolveProjects) return { problem: "Linker-Edit can't reach Resolve's library here." };
+    await refreshResolve();
+    if (resolve.state === "not_running") return { problem: "Resolve isn't running, so the projects in its own library aren't listed. Start it with start_resolve, then list them again." };
+    let library: ResolveLibrary;
+    try {
+      library = await options.resolveProjects.library();
+    } catch (error) {
+      return { problem: `Resolve's own library couldn't be read (${errorText(error)}). Ask the user to close any dialog in Resolve, then try again.` };
+    }
+    if (linkKind(library.database) === "cloud") {
+      return {
+        problem: `Resolve has the Blackmagic Cloud library "${library.database?.name}" open. Linker-Edit lists and opens no projects there: only the user can open those, in Resolve. To look at another library's projects, ask the user to open it in Resolve's Project Manager.`,
+      };
+    }
+    return { library };
+  }
+
+  /** The Linker-Edit project a project in Resolve's library belongs to, if any. */
+  function libraryOwner(entry: LibraryProject, database: ResolveDatabase | null): ProjectState | undefined {
+    return [...projects.values()].find(
+      ({ saved }) =>
+        saved.link && isLinkedProject(saved.link, saved.local, { name: entry.name, id: null, database }) && (!saved.local.folder || sameFolder(saved.local.folder, entry.folder)),
+    );
+  }
+
+  /** The list_projects tool: Linker-Edit's projects, which carry their brand and series, then the others in Resolve's library. */
+  async function listProjects(input: Record<string, unknown>): Promise<string> {
+    const filter = typeof input.name === "string" ? input.name.trim().toLowerCase() : "";
+    const matches = (name: string) => name.toLowerCase().includes(filter);
     const listed = [...projects.values()].flatMap((project) => {
       const { saved } = project;
-      if (!saved.link || !PROJECT_KINDS[saved.kind].ownsResolveProject) return [];
+      if (!saved.link || !PROJECT_KINDS[saved.kind].ownsResolveProject || !matches(projectName(saved))) return [];
       return [
         {
           name: projectName(saved),
@@ -636,37 +681,91 @@ export function createApp(options: AppOptions) {
         },
       ];
     });
-    return JSON.stringify({ projects: listed });
+    const found = await readLibrary();
+    if ("problem" in found) return JSON.stringify({ projects: listed, resolve: { problem: found.problem } });
+    const { database } = found.library;
+    const others = found.library.projects.filter((entry) => matches(entry.name) && !libraryOwner(entry, database));
+    return JSON.stringify({
+      projects: listed,
+      resolve: {
+        database: describeLibrary(database),
+        projects: others.slice(0, RESOLVE_LIST),
+        ...(others.length > RESOLVE_LIST ? { more: `${others.length - RESOLVE_LIST} more aren't listed. Pass name to narrow the list.` } : {}),
+      },
+    });
+  }
+
+  /**
+   * What visit_project names: one of Linker-Edit's projects first, then one list_projects lists from Resolve's library.
+   * nameShared: another project in that library has its name.
+   */
+  async function findVisited(wanted: string, folder: string[] | null): Promise<{ target: Visited; nameShared: boolean }> {
+    // A folder is only ever a library project's.
+    const matches = folder
+      ? []
+      : [...projects.values()].filter(({ saved }) => saved.link && PROJECT_KINDS[saved.kind].ownsResolveProject && (projectName(saved) === wanted || saved.id === wanted));
+    if (matches.length > 1) throw new Error(`More than one project is called "${wanted}".`);
+    const [project] = matches;
+    if (project?.saved.link) return { target: { link: project.saved.link, local: project.saved.local, projectId: project.saved.id }, nameShared: false };
+    const found = await readLibrary();
+    if ("problem" in found) throw new Error(`There is no project "${wanted}" in Linker-Edit. ${found.problem}`);
+    const { database } = found.library;
+    const named = found.library.projects.filter((entry) => entry.name === wanted);
+    const inFolder = named.filter((entry) => !folder || sameFolder(entry.folder, folder));
+    const free = inFolder.filter((entry) => !libraryOwner(entry, database));
+    if (free.length > 1) {
+      throw new Error(`${free.length} projects are called "${wanted}" in ${describeLibrary(database)}. Pass folder too, one of ${free.map((entry) => JSON.stringify(entry.folder)).join(", ")}.`);
+    }
+    const [entry] = free;
+    if (!entry) {
+      const owner = inFolder.map((candidate) => libraryOwner(candidate, database)).find((candidate) => candidate);
+      throw new Error(
+        owner
+          ? `"${wanted}" in Resolve is the Linker-Edit project "${projectName(owner.saved)}": visit that.`
+          : `There is no project "${wanted}"${folder ? " in that folder" : ""} in Linker-Edit or in ${describeLibrary(database)}. list_projects lists them.`,
+      );
+    }
+    const target: Visited = { link: { kind: linkKind(database), name: entry.name, projectId: null }, local: { ...(database ? { database } : {}), folder: entry.folder }, projectId: null };
+    return { target, nameShared: named.length > 1 };
+  }
+
+  /** Opens what a visit looks at, as Resolve then knows it. A Linker-Edit project's link follows, as on any open; a library project is linked to nothing. */
+  async function openVisited(target: Visited, openOptions: OpenOptions): Promise<Visited> {
+    const project = target.projectId === null ? undefined : projects.get(target.projectId);
+    if (project) {
+      await openLinked(project, target.link, openOptions);
+      return { ...placeOf(project.saved)!, projectId: project.saved.id };
+    }
+    const opened = await options.resolveProjects!.open(target.link, target.local, openOptions);
+    return { ...refreshedLink(target.link, target.local, { name: opened.project.name, id: opened.project.id, database: opened.database }), projectId: null };
   }
 
   /** The visit_project tool: another project in Resolve, read only, until end_visit or the end of the turn. */
   async function visitProject(own: ProjectState, input: Record<string, unknown>, thread: Thread, signal: AbortSignal | undefined): Promise<string> {
     const wanted = typeof input.project === "string" ? input.project.trim() : "";
-    const matches = [...projects.values()].filter(({ saved }) => saved.link && PROJECT_KINDS[saved.kind].ownsResolveProject && (projectName(saved) === wanted || saved.id === wanted));
-    const target = matches[0];
-    if (!target?.saved.link || matches.length > 1) {
-      throw new Error(matches.length > 1 ? `More than one project is called "${wanted}".` : `There is no project "${wanted}" in Linker-Edit. list_projects lists them.`);
-    }
-    if (target === own) throw new Error("That is this thread's own project. Call end_visit to go back to it.");
+    const folder = Array.isArray(input.folder) && input.folder.every((name) => typeof name === "string") ? (input.folder as string[]) : null;
+    const { target, nameShared } = await findVisited(wanted, folder);
+    if (target.projectId === own.saved.id) throw new Error("That is this thread's own project. Call end_visit to go back to it.");
     await refreshResolve();
-    if (!canOpen(target) && !isOpen(target)) throw new Error(`"${wanted}" is a Blackmagic Cloud project: only the user can open it.`);
+    // Resolve doesn't say which folder its open project is in, so one that shares its name with another is opened to be sure.
+    const alreadyOpen = isOpenAt(target) && !nameShared;
+    if (target.link.kind === "cloud" && !alreadyOpen) throw new Error(`"${wanted}" is a Blackmagic Cloud project: only the user can open it.`);
     const open = openProject(resolve);
     // Where Resolve goes after it: the thread's own project, or for a setup thread what the user has open.
-    const back: Away | null = visit ? visit.back : own.saved.link ? { link: own.saved.link, local: own.saved.local } : open ? linkFromOpen(open) : null;
+    const back: Away | null = visit ? visit.back : (placeOf(own.saved) ?? (open ? linkFromOpen(open) : null));
     if (back?.link.kind === "cloud") throw new Error(`Resolve has the Blackmagic Cloud project "${back.link.name}" open, and only the user can open that again, so no other project is visited.`);
     const askUser: Ask = (tool, shown) => thread.requestApproval(tool, shown);
-    if (!isOpen(target)) {
+    if (!alreadyOpen) {
       // Leaving the thread's own project, or one a visit opened, needs no question in full access.
-      const visited = visit?.opened ? projects.get(visit.projectId) : undefined;
-      if (approvalMode === "ask" || !(isOpen(own) || (visited && isOpen(visited)))) await leaveOpenProject(`${target.saved.link.name} (only to look, then back)`, askUser);
-      visit = { projectId: target.saved.id, back, opened: true };
-      await openLinked(target, target.saved.link, { onlyIfIdle: !open, signal });
+      if (approvalMode === "ask" || !(isOpen(own) || (visit?.opened && isOpenAt(visit.target)))) await leaveOpenProject(`${target.link.name} (only to look, then back)`, askUser);
+      visit = { target, back, opened: true };
+      visit.target = await openVisited(target, { onlyIfIdle: !open, signal });
       await refreshResolve();
-      if (!isOpen(target)) throw new Error(`Resolve didn't open "${target.saved.link.name}".`);
-    } else if (visit?.projectId !== target.saved.id) {
-      visit = { projectId: target.saved.id, back, opened: false };
+      if (!isOpenAt(visit.target)) throw new Error(`Resolve didn't open "${target.link.name}".`);
+    } else if (!isOpenAt(visit?.target)) {
+      visit = { target, back, opened: false };
     }
-    return `Resolve has "${target.saved.link.name}" open, read only. Call end_visit when you're done looking.`;
+    return `Resolve has "${target.link.name}" open, read only. Call end_visit when you're done looking.`;
   }
 
   // Agents' calls that use Resolve, so a visit isn't ended underneath one.
@@ -692,7 +791,7 @@ export function createApp(options: AppOptions) {
     const project = projects.get(turn.projectId)!;
     switch (tool) {
       case "list_projects":
-        return listProjects();
+        return holdingResolve(() => listProjects(input));
       case "visit_project":
         return holdingResolve(() => visitProject(project, input, turn.thread, turn.signal));
       case "end_visit": {
@@ -703,7 +802,6 @@ export function createApp(options: AppOptions) {
       }
       default:
         if (visit) throw new Error(VISIT_REFUSAL);
-        if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) throw new Error(SETUP_REFUSAL);
         return holdingResolve(() => startResolve(turn.thread, project, turn.signal));
     }
   }
@@ -727,14 +825,17 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** The start_resolve tool: starts Resolve and opens the thread's own project, never another one. */
+  /** The start_resolve tool: starts Resolve and opens the thread's own project, never another one; a setup thread's opens none. */
   async function startResolve(thread: Thread, project: ProjectState, signal: AbortSignal | undefined): Promise<string> {
     if (!options.resolveProjects) throw new Error("Linker-Edit can't start Resolve here.");
     const { link } = project.saved;
-    if (!link) {
+    const owns = PROJECT_KINDS[project.saved.kind].ownsResolveProject;
+    if (!link || !owns) {
       await options.resolveProjects.start(signal);
       await refreshResolve();
-      return "Resolve is running, but this folder isn't linked to a Resolve project yet. Ask the user to open or create the project in Resolve and send a message: that links it.";
+      return owns
+        ? "Resolve is running, but this folder isn't linked to a Resolve project yet. Ask the user to open or create the project in Resolve and send a message: that links it."
+        : "Resolve is running. A setup thread has no project of its own to open: list_projects lists the projects in Resolve's library now.";
     }
     await refreshResolve();
     await switchTo(project, link, (tool, shown) => thread.requestApproval(tool, shown), signal);
@@ -743,10 +844,10 @@ export function createApp(options: AppOptions) {
     return `Resolve is running with "${project.saved.link?.name}" open.`;
   }
 
-  function describeLibrary(link: ResolveLink, open: OpenProject): string {
-    if (link.kind === "cloud") return "Blackmagic Cloud";
-    const name = open.database?.name;
-    return link.kind === "network" ? `the network database${name ? ` "${name}"` : ""}` : `the local database${name ? ` "${name}"` : ""}`;
+  function describeLibrary(database: ResolveDatabase | null): string {
+    const kind = linkKind(database);
+    if (kind === "cloud") return "Blackmagic Cloud";
+    return `the ${kind === "network" ? "network" : "local"} database${database?.name ? ` "${database.name}"` : ""}`;
   }
 
   function setLink(project: ProjectState, next: { link: ResolveLink | null; local: LocalLink }, commitMessage: string | null) {
@@ -1598,7 +1699,7 @@ export function createApp(options: AppOptions) {
     if (!project || !driveBrands) return;
     const name = projectName(project.saved);
     if (project.saved.drive) return toast(client, `"${name}" is on Google Drive already.`);
-    if (project.saved.kind === "setup") return toast(client, "Setup threads stay on this computer.");
+    if (project.saved.kind === "setup") return toast(client, "Training threads stay on this computer.");
     try {
       await driveBrands.moveToDrive({ dir: project.saved.dir, name, in: project.saved.collection?.id ?? null }, (drive) => {
         project.saved = { ...project.saved, drive, mirrored: true };
@@ -2170,14 +2271,14 @@ export function createApp(options: AppOptions) {
     sendMeta();
   }
 
-  /** A brand's, sub-brand's or series' setup thread: its newest one, in a project made for it on first use. */
+  /** A brand's, sub-brand's or series' training thread: its newest one, in a setup project made for it on first use. */
   function openSetup(client: Client, collectionId: string) {
     const collection = collections.get(collectionId);
     if (!collection) return;
     const existing = [...projects.values()].find((project) => project.saved.kind === "setup" && project.saved.collection?.id === collectionId);
     const project =
       existing ??
-      addProject(store.create({ name: `${collection.name} setup`, kind: "setup", link: null, local: {}, collection: { id: collection.id, name: collection.name } }));
+      addProject(store.create({ name: `${collection.name} training`, kind: "setup", link: null, local: {}, collection: { id: collection.id, name: collection.name } }));
     select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
   }
 

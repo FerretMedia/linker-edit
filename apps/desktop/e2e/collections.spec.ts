@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { FAKE_LINKER_PORT, FAKE_ORGS } from "./fake-linker.ts";
+import { hasPython } from "../server/resolve/testing.ts";
+import { FAKE_LINKER_PORT, FAKE_ORGS, signedInAccount } from "./fake-linker.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server <tmp>/linker-edit-e2e, signed in at a fake Linker that lists two orgs;
@@ -93,36 +95,148 @@ test("a project with no file of its own can start a video from its brief, until 
   await page.getByRole("textbox", { name: "Project file" }).fill("# Promo\n\n## Brief\nThirty seconds, for the launch.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeDisabled();
-  expect(fs.readFileSync(path.join(dir, "workspace", "PROJECT.md"), "utf8")).toBe("# Promo\n\n## Brief\nThirty seconds, for the launch.\n");
+  // "Saved" shows at once. The file is on disk once the server's copy of it is back, its last line ended.
+  const saved = "# Promo\n\n## Brief\nThirty seconds, for the launch.\n";
+  await expect(page.getByRole("textbox", { name: "Project file" })).toHaveValue(saved);
+  expect(fs.readFileSync(path.join(dir, "workspace", "PROJECT.md"), "utf8")).toBe(saved);
 });
 
-test("a brand is set up with AI in a thread of its own, and can be set to work on its own", async ({ page }) => {
+test("a brand is trained in a thread of its own, and can be set to work on its own", async ({ page }) => {
   await openBrands(page);
   await page.getByRole("navigation", { name: "Brands" }).getByRole("button", { name: "Studio North" }).click();
   await expect(page.getByRole("heading", { name: "Studio North", level: 1 })).toBeVisible();
+  const row = page.getByRole("list", { name: /^Studio North:/ }).getByRole("button", { name: /^Studio North/ });
+  await expect(row).toContainText("Not trained");
 
-  // The setup thread opens in place of the Brands page, without the panels that need a Resolve project.
-  await page.getByRole("button", { name: "Set up with AI" }).click();
-  await expect(page.getByRole("heading", { name: "Teach Linker-Edit how Studio North is edited" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Threads" }).getByTestId("sidebar-row-card").filter({ hasText: "Studio North setup" })).toBeVisible();
+  // The training thread opens in place of the Brands page, without the panels that need a Resolve project.
+  await page.getByRole("button", { name: "Train", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Train Linker-Edit on Studio North" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Threads" }).getByTestId("sidebar-row-card").filter({ hasText: "Studio North training" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview" })).toHaveCount(0);
 
-  // It can start from Resolve projects alone. Not sent here: chat.spec.ts has the one turn that may run.
-  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  // No Resolve on this server. Not sent here: chat.spec.ts has this server's one turn.
+  await expect(page.getByRole("button", { name: "Start training" })).toBeEnabled();
   await page.getByRole("button", { name: "Finished videos: choose a folder" }).click();
   const picker = page.getByRole("dialog", { name: "Choose: Finished videos" });
   await expect(picker.getByRole("combobox", { name: "Finished videos" })).not.toHaveValue("");
   await picker.getByRole("button", { name: "Cancel" }).click();
   await expect(picker).toHaveCount(0);
 
-  // The setup thread is found again from the brand, which can be set to work on its own. No project is put in it
-  // here: chat.spec.ts expects the shared "workspace" project to start threads the usual way.
+  // Nothing went to the agent, so it isn't in training. No project is put in it here: chat.spec.ts expects the shared
+  // "workspace" project to start threads the usual way.
   await openBrands(page);
   await page.getByRole("navigation", { name: "Brands" }).getByRole("button", { name: "Studio North" }).click();
-  await expect(page.getByRole("button", { name: "Open setup" })).toBeVisible();
+  await expect(row).toContainText("Not trained");
+  await expect(page.getByRole("button", { name: "Train", exact: true })).toBeVisible();
   const alone = page.getByRole("switch", { name: "Works on its own" });
   await alone.click();
   await expect(alone).toBeChecked();
+});
+
+test.describe("training", () => {
+  // Its own server with a stand-in Resolve, so its training turn can run: the shared one has chat.spec.ts's one turn.
+  const port = 4394;
+  const home = path.join(os.tmpdir(), "linker-edit-e2e-training");
+  let server: ChildProcess | undefined;
+
+  test.skip(!hasPython, "The stand-in Resolve runs its scripts in Python.");
+
+  test.beforeAll(async () => {
+    fs.rmSync(home, { recursive: true, force: true });
+    const episode = path.join(home, "projects", "Episode 11");
+    fs.mkdirSync(episode, { recursive: true });
+    const resolve = { kind: "local", name: "Episode 11", projectId: "ep11-id" };
+    fs.writeFileSync(path.join(episode, "linker-edit.json"), JSON.stringify({ version: 1, name: "Episode 11", resolve, collection: { id: "org_north", name: "Studio North" } }));
+    const edit = { id: "t1", name: "Edit", video: [], audio: [] };
+    const library = { projects: ["Episode 11"], folders: { "Studio North": { projects: ["Episode 9", "Episode 10"] } } };
+    fs.writeFileSync(path.join(home, "resolve.json"), JSON.stringify({ project: { name: "Episode 11", id: "ep11-id", current: "Edit", timelines: [edit] }, media: { name: "Master", clips: [], folders: [] }, library }));
+    // Resolve being found makes this an edit computer, whose speech engine is set up at once: these stand for it.
+    const tools = path.join(home, "tools");
+    fs.mkdirSync(path.join(tools, "models"), { recursive: true });
+    for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(tools, file), "");
+    const configFile = path.join(home, "linker-edit.config.json");
+    fs.writeFileSync(
+      configFile,
+      JSON.stringify({
+        port,
+        workspaceDir: episode,
+        projectsDir: path.join(home, "projects"),
+        previewDir: path.join(home, "previews"),
+        transcriptsDir: path.join(home, "transcripts"),
+        toolsDir: tools,
+        whisperCli: path.join(tools, "whisper-cli"),
+        linkerAuthServer: `http://127.0.0.1:${FAKE_LINKER_PORT}`,
+        linkerAppUrl: `http://127.0.0.1:${FAKE_LINKER_PORT}`,
+      }),
+    );
+    fs.writeFileSync(path.join(home, "linker-account.json"), JSON.stringify(signedInAccount()));
+    server = spawn(process.execPath, ["server/index.ts"], {
+      env: {
+        ...process.env,
+        LINKER_EDIT_CONFIG: configFile,
+        LINKER_EDIT_FAKE_RESOLVE: path.join(home, "resolve.json"),
+        LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-training-turn.jsonl"),
+        // The shared server's agents, signed in.
+        LINKER_EDIT_FAKE_AGENTS: path.join(dir, "agents.json"),
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await new Promise<void>((resolve, reject) => {
+      server!.stdout!.on("data", (chunk: Buffer) => {
+        if (chunk.toString().includes(`on http://127.0.0.1:${port}`)) resolve();
+      });
+      server!.on("exit", (code) => reject(new Error(`The training test's server stopped (exit ${code}).`)));
+    });
+  });
+
+  test.afterAll(() => {
+    server?.kill();
+  });
+
+  test("a brand trains on a project it has and one from Resolve's library, shows its stages, and is trained once it kept notes", async ({ page }) => {
+    await page.goto(`http://127.0.0.1:${port}/#brands`);
+    await page.getByRole("navigation", { name: "Brands" }).getByRole("button", { name: "Studio North" }).click();
+    const row = page.getByRole("list", { name: /^Studio North:/ }).getByRole("button", { name: /^Studio North/ });
+    await expect(row).toContainText("Not trained");
+    await page.getByRole("button", { name: "Train", exact: true }).click();
+
+    // Its own project is ticked; Resolve's library lists the rest, Episode 11 only once.
+    const projects = page.getByRole("list", { name: "Finished Resolve projects" });
+    await expect(projects.getByRole("listitem")).toHaveText([/Episode 11\s*Linker-Edit · Studio North/, /Episode 9\s*Resolve's library · Studio North/, /Episode 10/]);
+    await expect(projects.getByRole("checkbox", { name: /Episode 11/ })).toBeChecked();
+    await page.getByRole("textbox", { name: "Search finished Resolve projects" }).fill("10");
+    await expect(projects.getByRole("listitem")).toHaveCount(1);
+    await projects.getByRole("checkbox", { name: /Episode 10/ }).check();
+    await page.getByRole("textbox", { name: "Search finished Resolve projects" }).fill("");
+    await expect(projects.getByRole("checkbox", { name: /Episode 9/ })).not.toBeChecked();
+    await page.getByRole("button", { name: "Sound and music" }).click();
+    await expect(page.getByRole("button", { name: "Sound and music" })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByText("Learns from 2 projects")).toBeVisible();
+    await page.getByRole("button", { name: "Start training" }).click();
+
+    const message = page.getByText('"Episode 11", in Linker-Edit');
+    await expect(message).toContainText("Learn how Studio North is edited, and propose its rules.");
+    await expect(message).toContainText(`"Episode 10", in Resolve's library (Local Database), in the folder Studio North`);
+    for (const stage of ["Projects", "Videos", "Raw footage", "Notes"]) await expect(page.getByRole("main").getByRole("button", { name: stage, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Brands", exact: true }).click();
+    await page.getByRole("navigation", { name: "Brands" }).getByRole("button", { name: "Studio North" }).click();
+    await expect(row).toContainText("In training");
+    await expect(page.getByRole("button", { name: "Continue training" })).toBeVisible();
+
+    // A replayed turn keeps no notes: these stand for the ones it kept.
+    const examples = path.join(home, "collections", "studio-north", "examples");
+    fs.mkdirSync(examples, { recursive: true });
+    fs.writeFileSync(path.join(examples, "episode-11.md"), "# Episode 11\n");
+    await page.reload();
+    await page.getByRole("navigation", { name: "Brands" }).getByRole("button", { name: "Studio North" }).click();
+    await expect(row).toContainText("Trained on 1 example");
+    await expect(page.getByRole("list", { name: "Examples Studio North learned from" })).toHaveText(/episode-11/);
+
+    await page.getByRole("button", { name: "Train again" }).click();
+    await expect(page.getByRole("heading", { name: "Train Linker-Edit on Studio North" })).toBeVisible();
+  });
 });
 
 test("a brand whose org the person left on Linker is greyed and takes nothing new", async ({ page }) => {

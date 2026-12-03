@@ -1155,7 +1155,7 @@ export interface CollectionSummary {
   skillsSync?: SkillSync;
   /** Its own templates; one of the same name as one above it takes that one's place. Missing from older servers. */
   templates?: TemplateSummary[];
-  /** The project that holds its setup threads; null until "Set up with AI" was used. */
+  /** The project that holds its setup threads, where it is trained; null until it was first trained. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */
   edits: ApprovedEdit[];

@@ -32,7 +32,7 @@
   import SettingsPage from "#lib/components/SettingsPage.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import NewVideoStarter from "#lib/components/NewVideoStarter.svelte";
-  import ThreadStarter from "#lib/components/ThreadStarter.svelte";
+  import TrainingStarter from "#lib/components/TrainingStarter.svelte";
   import ToolRow from "#lib/components/ToolRow.svelte";
   import TurnSteps from "#lib/components/TurnSteps.svelte";
   import UsagePage from "#lib/components/usage/UsagePage.svelte";
@@ -240,9 +240,8 @@
   /** On a web address, signed in to an account with no computers yet. */
   const noComputers = $derived(web.phase.kind === "app" && machines.loaded && machines.list.length === 0);
 
-  /** The first message of a setup thread, from the folders picked. */
-  function start(lines: string[], notes: string) {
-    server.send({ type: "send", text: [...lines, ...(notes ? ["", notes] : [])].join("\n") });
+  function startTraining(text: string) {
+    server.send({ type: "send", text });
     stickToBottom = true;
   }
 
@@ -274,8 +273,7 @@
 
   function turnRows(turn: ChatItem[], running: boolean): Row[] {
     const tools = turn.filter((item): item is ToolItem => item.kind === "tool" && !HIDDEN_TOOLS.has(item.name));
-    // A brand's setup thread studies videos; it doesn't edit one.
-    const stages = project?.kind === "setup" ? null : turnStages(tools);
+    const stages = turnStages(tools, project?.kind);
     const result: Row[] = [];
     let staged: Extract<Row, { kind: "stages" }> | null = null;
     for (const item of turn) {
@@ -487,8 +485,8 @@
     machineId={shown.id}
     onMachine={(id) => (settingsMachineId = id)}
     send={(message) => {
-      // Its setup thread, or the project that edits a template, opens in place of the Brands page.
-      if (message.type === "setup_collection" || message.type === "edit_template") {
+      // Its training thread, or the project that edits a template, opens in place of the Brands page.
+      if (message.type === "setup_collection" || message.type === "new_thread" || message.type === "edit_template") {
         sendAndOpen(shown.id, message);
         closeSettings();
       } else shown.server.send(message);
@@ -699,31 +697,22 @@
           <div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller} onscroll={onScroll}>
             <div class="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-4 px-5 py-6">
               {#if app.items.length === 0 && project?.kind === "setup" && collection}
-                <ThreadStarter
-                  title="Teach Linker-Edit how {collection.name} is edited"
-                  intro="Point at videos and Resolve projects you've finished. The agent studies them, asks what it can't see, and proposes the rules for you to accept. It only looks at projects you've added here, opening them one by one in Resolve."
-                  fields={[
-                    { key: "finished", label: "Finished videos", hint: "A folder of videos as they were published. Leave it empty to learn from your Resolve projects only.", required: false },
-                    { key: "raw", label: "Raw footage", hint: "What some of them were cut from. It shows what an editor leaves out.", required: false },
-                    { key: "assets", label: "Brand assets", hint: "Logo, intro, music, LUTs.", required: false },
-                  ]}
-                  notesPlaceholder="Which finished Resolve projects to look at, which belong to which format, who watches them…"
-                  button="Start"
-                  disabled={startBlocked}
-                  browseFolders={(path) => server.browseFolders(path)}
-                  onStart={(folders, notes) =>
-                    start(
-                      [
-                        `Set up the brief for ${collection.name}.`,
-                        "",
-                        "Finished Resolve projects: look at those of mine that fit, unless I name some below.",
-                        `Finished videos: ${folders.finished || "none"}`,
-                        `Raw footage: ${folders.raw || "none"}`,
-                        `Brand assets: ${folders.assets || "none"}`,
-                      ],
-                      notes,
-                    )}
-                />
+                {#key app.threadId}
+                  <TrainingStarter
+                    {collection}
+                    collections={app.collections}
+                    projects={app.projects}
+                    resolve={app.resolve}
+                    library={server.library}
+                    onLoadLibrary={() => {
+                      server.library = null;
+                      server.send({ type: "load_library" });
+                    }}
+                    disabled={startBlocked}
+                    browseFolders={(path) => server.browseFolders(path)}
+                    onStart={startTraining}
+                  />
+                {/key}
               {:else if app.items.length === 0 && canStartVideo && (startingVideo === app.threadId || project?.autonomous)}
                 <NewVideoStarter
                   disabled={startBlocked}

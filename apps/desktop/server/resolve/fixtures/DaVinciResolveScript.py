@@ -120,6 +120,30 @@ class Item:
     def GetProperty(self, key=None):
         return self.data.get("properties", {"ZoomX": 1.0})
 
+    # Added in 21.1.0, GetEffects in 21.1.2: an older Resolve answers None.
+    def GetProperties(self):
+        return None if STATE.get("resolve_before_21_1") else self.GetProperty()
+
+    def GetType(self):
+        if STATE.get("resolve_before_21_1"):
+            return None
+        return self.data.get("type", "generator" if self.data.get("title") else self.track_type)
+
+    def GetSpeed(self):
+        return None if STATE.get("resolve_before_21_1") else {"Percentage": self.data.get("speed", 100.0), "PitchCorrection": False}
+
+    def GetEffects(self, category):
+        if STATE.get("resolve_before_21_1"):
+            return None
+        return [Effect(e) for e in self.data.get("effects", []) if e["category"] == category]
+
+    def GetLinkedItems(self):
+        ids = self.data.get("linked", [])
+        return [i for kind in ("video", "audio") for n in range(1, self.timeline.GetTrackCount(kind) + 1) for i in self.timeline.GetItemListInTrack(kind, n) if i.GetUniqueId() in ids]
+
+    def GetClipColor(self):
+        return self.data.get("color", "")
+
     def SetProperty(self, key, value):
         log("SetProperty", self.data["id"], key, value)
         return key != "Nonsense"
@@ -187,6 +211,14 @@ class Item:
     def SmartReframe(self):
         log("SmartReframe", self.data["id"])
         return self.data.get("smart_reframe", True)
+
+
+class Effect:
+    def __init__(self, data):
+        self.data = data
+
+    def GetInfo(self):
+        return {"category": self.data["category"], "id": self.data["name"].replace(" ", ""), "name": self.data["name"]}
 
 
 class Graph:
@@ -352,6 +384,13 @@ class Timeline:
 
     def GetTrackName(self, kind, index):
         return self.data.get("track_names", {}).get(f"{kind} {index}", f"{kind.title()} {index}")
+
+    def GetIsTrackEnabled(self, kind, index):
+        return f"{kind} {index}" not in self.data.get("tracks_off", [])
+
+    # An audio track's channel format; blank for other tracks.
+    def GetTrackSubType(self, kind, index):
+        return self.data.get("track_formats", {}).get(f"{kind} {index}", "stereo" if kind == "audio" else "")
 
     def GetItemListInTrack(self, kind, index):
         return [Item(i, kind, index, self.project.pool, self) for i in self.tracks(kind)[index - 1]]
@@ -707,6 +746,9 @@ class ProjectManager:
 
     def GetCurrentDatabase(self):
         return {"DbType": "Disk", "DbName": "Local Database"}
+
+    def GetDatabaseList(self):
+        return [self.GetCurrentDatabase()]
 
     def SaveProject(self):
         log("SaveProject")

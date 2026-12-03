@@ -15,6 +15,7 @@ import { checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, wit
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
+import { analyzeTimeline } from "../study/timeline.ts";
 
 export interface ToolContext {
   /** The project's working folder, for exports and renders. */
@@ -293,6 +294,10 @@ async function smartReframe(connection: ResolveConnection, timeline: string, ite
 
 /** Tools that do part or all of their work in Node, around Resolve's scripts. */
 const HANDLERS: Record<string, Handler> = {
+  // Reads the timeline as get_timeline does, with every clip's details, and works the numbers out here.
+  async study_timeline(connection, input) {
+    return analyzeTimeline(await connection.runScript("tool_get_timeline", { timeline: input.timeline, properties: true }, 60));
+  },
   // Both remember what the new AI timeline is a version of, so the user can make it the main one later.
   async duplicate_timeline(connection, input, context) {
     const result = await connection.runScript<{ id: string; copied_from: TimelineRef }>("tool_duplicate_timeline", input, 30);
@@ -860,5 +865,5 @@ export async function runResolveTool(connection: ResolveConnection, name: string
   const output = handler ? await handler(connection, input, context) : await connection.runScript(`tool_${name}`, input, tool.timeout ?? 30);
   const withImages = output && typeof output === "object" && "images" in output && "result" in output ? (output as { result: unknown; images: string[] }) : null;
   const json = JSON.stringify(withImages ? withImages.result : output);
-  return { text: shortenText(json) ?? json, ...(withImages?.images.length ? { images: withImages.images } : {}) };
+  return { text: shortenText(json, tool.maxChars) ?? json, ...(withImages?.images.length ? { images: withImages.images } : {}) };
 }

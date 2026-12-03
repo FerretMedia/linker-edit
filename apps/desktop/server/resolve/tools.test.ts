@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { TimelineStudy } from "../study/timeline.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import { ResolveError } from "./connection.ts";
 import { parseSilences } from "./media.ts";
@@ -113,6 +114,37 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     fs.writeFileSync(path.join(project, "clip.mp4"), "");
     expect(await refusal(tool("import_timeline", { path: "clip.mp4", name: "X" }))).toMatch(/reads \.otio/);
     expect(await refusal(tool("import_timeline", { path: "missing.otio", name: "X" }))).toMatch(/There is no file missing\.otio/);
+  });
+
+  it("studies how any timeline is cut, reading it once and changing nothing", async () => {
+    // At 25 fps: a 0.2 s pause and then 2 s taken out of one take, the third clip's sound starting 0.4 s early, a title.
+    const take = (id: string, start: number, end: number, from: number, linked: string) => ({ id, name: "m1.mov", start, end, source_start: from, source_end: from + end - start, media: "m1", linked: [linked] });
+    const state = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t1",
+            name: "Edit",
+            video: [[{ ...take("v1", 90000, 90100, 0, "a1"), color: "Orange" }, take("v2", 90100, 90200, 105, "a2"), take("v3", 90200, 90300, 255, "a3")], [{ id: "t", name: "Text+", start: 90000, end: 90050, title: true }]],
+            audio: [[take("a1", 90000, 90100, 0, "v1"), take("a2", 90100, 90190, 105, "v2"), take("a3", 90190, 90300, 245, "v3")]],
+          },
+        ],
+      },
+      media: { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: "D:/m1.mov", props: { FPS: 25, Frames: 1500, Type: "Video + Audio" } }] },
+    };
+    const { tool, calls } = setup(state);
+    const { json } = await tool<TimelineStudy>("study_timeline", { timeline: "Edit" });
+    expect(json.timeline).toMatchObject({ name: "Edit", seconds: 12 });
+    // What needs the reader's media, source frames and linked items to arrive as the study expects them.
+    expect(json.jump_cuts.examples).toEqual([
+      { at: 4, removed: 0.2 },
+      { at: 8, removed: 2 },
+    ]);
+    expect(json.audio.j_and_l_cuts).toMatchObject({ j: 1, l: 0 });
+    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types/);
+    expect(calls()).toEqual([]);
   });
 
   it("shows timeline frames as small JPEGs, leaving the playhead alone", async () => {

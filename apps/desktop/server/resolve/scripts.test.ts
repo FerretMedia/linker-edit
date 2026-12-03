@@ -103,6 +103,46 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(timeline.media).toEqual({ m2: { name: "m2.mov", path: "D:/Footage/Interviews/m2.mov", fps: 25 } });
   });
 
+  it("reads each clip's details with properties, as far as this Resolve answers", async () => {
+    const detailed = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t1",
+            name: "Edit",
+            tracks_off: ["video 2"],
+            track_formats: { "audio 1": "mono" },
+            video: [
+              [{ ...clip(90000, 90050, "i1"), speed: 150, linked: ["i3"], color: "Orange", properties: { ZoomX: 1.2 }, effects: [{ category: "ofx", name: "Film Grain" }] }],
+              [{ id: "t", name: "Text+", start: 90000, end: 90025, title: true }],
+            ],
+            audio: [[{ ...clip(90000, 90100, "i3"), linked: ["i1"] }]],
+          },
+        ],
+      },
+    };
+    type Read = { video: { enabled?: boolean; items: object[] }[]; audio: { format?: string; items: object[] }[]; media: object };
+    const timeline = await resolve(detailed).tool<Read>("get_timeline", { properties: true });
+    expect(timeline.video[0]!.items[0]).toEqual({
+      ...clip(90000, 90050, "i1"),
+      properties: { ZoomX: 1.2 },
+      type: "video",
+      speed: 150,
+      linked: ["i3"],
+      color: "Orange",
+      effects: ["Film Grain"],
+    });
+    expect(timeline.video[1]).toMatchObject({ enabled: false, items: [{ id: "t", type: "generator", fusion_comps: 1, media: null }] });
+    expect(timeline.audio[0]).toMatchObject({ format: "mono", items: [{ id: "i3", type: "audio", speed: 100, linked: ["i1"] }] });
+    expect(timeline.media).toEqual({ m1: { name: "m1.mov", path: "D:/Footage/m1.mov", fps: 25, type: "Video" } });
+
+    // Before 21.1, the properties come from GetProperty.
+    const older = await resolve({ ...detailed, resolve_before_21_1: true }).tool<Read>("get_timeline", { properties: true, track_type: "video", track: 1 });
+    expect(older.video[0]!.items[0]).toEqual({ ...clip(90000, 90050, "i1"), properties: { ZoomX: 1.2 }, linked: ["i3"], color: "Orange" });
+  });
+
   it("relinks only the clips whose files aren't on this computer to the project's folder, and names those still offline", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-relink-"));
     fs.writeFileSync(path.join(dir, "m1.mov"), "");

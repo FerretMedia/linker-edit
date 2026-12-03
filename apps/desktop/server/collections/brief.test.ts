@@ -91,7 +91,7 @@ describe("a setup thread", () => {
 
     const setupProject = client.state.projects.find((candidate) => candidate.kind === "setup")!;
     // Pages of older releases read only setup.
-    expect(setupProject).toMatchObject({ name: "Shorts setup", link: null, setup: true });
+    expect(setupProject).toMatchObject({ name: "Shorts training", link: null, setup: true });
     expect(client.state.projectId).toBe(setupProject.id);
     expect(byName("Shorts")).toMatchObject({ setupProjectId: setupProject.id, projectIds: [] });
     expect(projects.projects.get(setupProject.id)).toMatchObject({ kind: "setup", collection: { name: "Shorts" } });
@@ -103,11 +103,11 @@ describe("a setup thread", () => {
     expect(client.state.threadId).toBe(threadId);
     expect(client.state.projects.filter((candidate) => candidate.kind === "setup")).toHaveLength(1);
     send({ type: "update_collection", id: shorts, name: "Clips" });
-    expect(client.state.projects.find((candidate) => candidate.kind === "setup")!.name).toBe("Clips setup");
+    expect(client.state.projects.find((candidate) => candidate.kind === "setup")!.name).toBe("Clips training");
 
     // It stays with its sub-brand, and goes when the sub-brand is deleted.
     send({ type: "move_project", projectId: setupProject.id, collectionId: null });
-    expect(client.toasts).toEqual(["Setup threads stay with what they set up."]);
+    expect(client.toasts).toEqual(["Training threads stay with what they train."]);
     send({ type: "delete_collection", id: shorts });
     expect(client.state.collections.map((collection) => collection.name)).toEqual(["Ferret Media"]);
     expect(client.state.projects.map((candidate) => candidate.id)).toEqual(["ep12"]);
@@ -141,7 +141,7 @@ describe("a setup thread", () => {
     expect((await answer(true)).input).toMatchObject({ for: 'New series "Reels"', was: "" });
     await turnDone();
 
-    expect(rules[0]).toMatch(/^You are Linker-Edit's setup assistant\. You are learning how Brand "Ferret Media" is edited/);
+    expect(rules[0]).toMatch(/^You are Linker-Edit's training assistant\. You are learning how Brand "Ferret Media" is edited/);
     expect(rules[0]).not.toContain(EDITING_RULES);
     // Only the frames of a file got through to the Resolve tools.
     expect(resolveCalls).toEqual(["view_frames"]);
