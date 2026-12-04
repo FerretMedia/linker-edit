@@ -54,6 +54,12 @@ export interface CollectionStore {
   /** Writes or replaces the notes on one example; where they are, or null when the collection is gone. */
   saveExample(id: string, name: string, text: string): string | null;
   removeExample(id: string, name: string): void;
+  /**
+   * The folder picked on this computer for its new projects, or null for the default. Kept in this computer's list,
+   * never in collection.json, so Google Drive never has it: a path only means something on one computer.
+   */
+  location(id: string): string | null;
+  setLocation(id: string, dir: string | null): void;
 }
 
 export const COLLECTION_FILE = "collection.json";
@@ -90,8 +96,8 @@ const VERSION = 1;
 
 interface Registry {
   version: number;
-  /** In the order they were made; folder is the name under collections/. */
-  collections: { id: string; folder: string }[];
+  /** In the order they were made; folder is the name under collections/, location its folder for new projects here. */
+  collections: { id: string; folder: string; location?: string }[];
 }
 
 /** collection.json: everything but the rules, which have their own file for editing by hand. */
@@ -324,7 +330,7 @@ export function fileCollectionStore(options: { root: string; onError?: (error: u
       if (!folder || !collection) return;
       try {
         write(folder, { ...collection, id: to });
-        registry = { ...registry, collections: registry.collections.map((entry) => (entry.id === from ? { id: to, folder } : entry)) };
+        registry = { ...registry, collections: registry.collections.map((entry) => (entry.id === from ? { ...entry, id: to } : entry)) };
         save(registry);
       } catch (error) {
         onError(error);
@@ -386,6 +392,16 @@ export function fileCollectionStore(options: { root: string; onError?: (error: u
       } catch (error) {
         onError(error);
       }
+    },
+    location: (id) => registry.collections.find((entry) => entry.id === id)?.location ?? null,
+    setLocation(id, dir) {
+      const entries = registry.collections.map((entry) => {
+        if (entry.id !== id) return entry;
+        const { location: _, ...rest } = entry;
+        return dir ? { ...rest, location: dir } : rest;
+      });
+      registry = { ...registry, collections: entries };
+      save(registry);
     },
   };
 }

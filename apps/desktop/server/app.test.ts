@@ -20,6 +20,7 @@ import type {
   ModelChoice,
   PlayableTimeline,
   Provider,
+  ResolveDatabase,
   ResolveLibrary,
   ResolveStatus,
   ServerMessage,
@@ -102,19 +103,22 @@ function setup(...scripts: Script[]) {
   return setupWith({}, ...scripts);
 }
 
-function connected(project: string | null, projectId: string | null = null): ResolveStatus {
+function connected(project: string | null, projectId: string | null = null, database: ResolveDatabase = { type: "Disk", name: "Local Database" }): ResolveStatus {
   return {
     state: "connected",
     product: "DaVinci Resolve Studio",
     version: "21",
     project,
     projectId,
-    database: { type: "Disk", name: "Local Database" },
+    database,
     timeline: null,
   };
 }
 
 const neverCreates = () => Promise.reject(new Error("Nothing asked for this."));
+
+/** A folder that exists, for the projects Add project makes. */
+const PARENT = os.tmpdir();
 
 type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStore>> = Partial<
   Pick<
@@ -1361,12 +1365,13 @@ describe("app projects", () => {
     expect(client.state.projects[0]).toMatchObject({ name: "Doc v2", open: true });
   });
 
-  it("adds projects from Resolve, its database and Blackmagic Cloud, once each", async () => {
+  it("adds projects from Resolve and its database once each, and a Blackmagic Cloud project while it is open in Resolve", async () => {
     const store = memoryProjectStore([{ project: { ...workspaceProject } }]);
-    const { app, client, send } = setupWith({ store, checkResolve: async () => connected("Promo", "promo-id") });
+    const resolve = resolveWith(connected("Promo", "promo-id"));
+    const { app, client, send } = setupWith({ store, checkResolve: resolve.checkResolve });
     await app.refreshResolve();
 
-    send({ type: "add_project", source: { kind: "open" } });
+    send({ type: "add_project", source: { kind: "open", parent: PARENT } });
     expect(client.state.projectId).toBe("project-1");
     expect(client.state.projects[1]).toMatchObject({
       name: "Promo",
@@ -1374,18 +1379,20 @@ describe("app projects", () => {
       local: { database: { type: "Disk", name: "Local Database" } },
       open: true,
     });
-    send({ type: "add_project", source: { kind: "open" } });
+    send({ type: "add_project", source: { kind: "open", parent: PARENT } });
     expect(client.toasts).toEqual(['"Promo" is already in Linker-Edit.']);
 
-    send({ type: "add_project", source: { kind: "cloud", name: " " } });
-    expect(client.toasts.at(-1)).toBe("A cloud project needs its name.");
-    send({ type: "add_project", source: { kind: "cloud", name: "Client X" } });
+    resolve.current.status = connected("Client X", "cx-id", { type: "Cloud", name: "Studio" });
+    await app.refreshResolve();
+    send({ type: "add_project", source: { kind: "open", parent: PARENT } });
+    send({ type: "add_project", source: { kind: "library", name: " ", folder: [], database: null, parent: PARENT } });
+    expect(client.toasts.at(-1)).toBe("Pick a project.");
     send({
       type: "add_project",
-      source: { kind: "library", name: "Old", folder: ["2025"], database: { type: "PostgreSQL", name: "Team", host: "10.0.0.5" } },
+      source: { kind: "library", name: "Old", folder: ["2025"], database: { type: "PostgreSQL", name: "Team", host: "10.0.0.5" }, parent: PARENT },
     });
     expect(client.state.projects.slice(2)).toMatchObject([
-      { name: "Client X", link: { kind: "cloud", projectId: null }, local: {} },
+      { name: "Client X", link: { kind: "cloud", projectId: "cx-id" }, local: { database: { type: "Cloud", name: "Studio" } } },
       { name: "Old", link: { kind: "network" }, local: { folder: ["2025"], database: { name: "Team" } } },
     ]);
     expect(store.projects.size).toBe(4);
@@ -1412,9 +1419,14 @@ describe("app projects", () => {
         },
       },
     });
-    const make = (name: string) => send({ type: "add_project", source: { kind: "new", name } });
+    const make = (name: string, parent = PARENT) => send({ type: "add_project", source: { kind: "new", name, parent } });
     make("  ");
     expect(client.toasts.at(-1)).toBe("Give the project a name.");
+    // A folder that isn't there is refused before Resolve makes anything.
+    const gone = path.join(PARENT, "linker-edit-no-such-folder");
+    make("Roastery", gone);
+    expect(client.toasts.at(-1)).toBe(`There is no folder ${gone} on ${os.hostname()}.`);
+    expect(made).toEqual([]);
     make("Roastery");
     make("Another");
     expect(client.toasts.at(-1)).toMatch(/Resolve is busy/);
@@ -1427,14 +1439,14 @@ describe("app projects", () => {
     finish();
     await client.until((state) => state.projects.length === 2);
     expect(made).toEqual(["Roastery", "Roastery"]);
-    expect(client.state.projects[1]).toMatchObject({ name: "Roastery", link: { kind: "local", name: "Roastery", projectId: "made-id" } });
+    expect(client.state.projects[1]).toMatchObject({ name: "Roastery", dir: `${PARENT}/1`, link: { kind: "local", name: "Roastery", projectId: "made-id" } });
     expect(client.state.projectId).toBe(client.state.projects[1]!.id);
 
     // A page closed meanwhile gets nothing more; the project is added all the same.
     const sent: unknown[] = [];
     const leaving = { send: (data: string) => void sent.push(data) };
     const leave = app.connect(leaving);
-    app.handleMessage(leaving, { type: "add_project", source: { kind: "new", name: "Later" } });
+    app.handleMessage(leaving, { type: "add_project", source: { kind: "new", name: "Later", parent: PARENT } });
     await client.until((state) => /Making "Later"/.test(state.blocked?.message ?? ""));
     leave();
     const before = sent.length;
@@ -2341,7 +2353,7 @@ describe("graphic projects", () => {
     expect(shown()).toEqual(["workspace: 1"]);
     expect(client.state.projectId).toBe("workspace");
     send({ type: "new_thread", projectId: "thumb" });
-    send({ type: "add_project", source: { kind: "graphic", name: "Logo", from: { preset: "square" } } });
+    send({ type: "add_project", source: { kind: "graphic", name: "Logo", from: { preset: "square" }, parent: PARENT } });
     send({ type: "select_thread", threadId: cover });
     expect(client.state.projectId).toBe("workspace");
     expect(client.toasts).toHaveLength(2);
@@ -2501,9 +2513,9 @@ describe("graphic projects", () => {
       await harness.app.graphicTool("render", { name: "Channel template" }, thread);
     });
     const { app, client, send, turnDone } = harness;
-    send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { file: source } } });
+    send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { file: source }, parent: home } });
     const project = client.state.projects.find((candidate) => candidate.kind === "graphic")!;
-    expect(project).toMatchObject({ name: "Thumbnail", link: null });
+    expect(project).toMatchObject({ name: "Thumbnail", link: null, dir: path.join(home, "Thumbnail") });
     expect(client.state.projectId).toBe(project.id);
     // A copy needs no GIMP until the agent works on it.
     expect(runs).toEqual([]);
@@ -2564,7 +2576,7 @@ describe("graphic projects", () => {
     expect(app.templatePreview(brand.id, "Story")).toBeNull();
     expect(app.templatePreview("own", "../Story")).toBeNull();
 
-    send({ type: "add_project", source: { kind: "graphic", name: "Episode 12", from: { template: "thumbnail" } }, collectionId: brand.id });
+    send({ type: "add_project", source: { kind: "graphic", name: "Episode 12", from: { template: "thumbnail" }, parent: path.join(home, "projects") }, collectionId: brand.id });
     const project = client.state.projects.find((candidate) => candidate.kind === "graphic")!;
     expect(project).toMatchObject({ name: "Episode 12" });
     expect(fs.readFileSync(path.join(project.dir, "graphics", "Thumbnail.xcf"), "utf8")).toBe("the brand's");
@@ -2577,7 +2589,7 @@ describe("graphic projects", () => {
       ["Thumbnail", 'Brand "Ferret Media"'],
     ]);
 
-    send({ type: "add_project", source: { kind: "graphic", name: "Short", from: { template: "Banner" } } });
+    send({ type: "add_project", source: { kind: "graphic", name: "Short", from: { template: "Banner" }, parent: path.join(home, "projects") } });
     expect(client.toasts.at(-1)).toBe('There is no template "Banner" for it any more.');
     send({ type: "remove_template", collectionId: null, name: "Story" });
     expect(client.state.templates!.map((template) => template.name)).toEqual(["Thumbnail"]);
@@ -2662,7 +2674,7 @@ describe("graphic projects", () => {
       async () => (turnStarted.open(), finishTurn.opened),
     );
     const { app, client, send, turnDone } = harness;
-    send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { file: source } } });
+    send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { file: source }, parent: path.join(home, "projects") } });
     const project = client.state.projects.find((candidate) => candidate.kind === "graphic")!;
     const xcf = path.join(project.dir, "graphics", "Thumb.xcf");
     send({ type: "send", text: "Make the title white" });
@@ -2833,7 +2845,7 @@ describe("graphic projects", () => {
   it("makes a blank graphic at a preset size in GIMP, and says where to get GIMP when it isn't installed", async () => {
     const missing = fakeGimp(false);
     const without = setupWith({ gimp: missing.gimp });
-    without.send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { preset: "youtube_thumbnail" } } });
+    without.send({ type: "add_project", source: { kind: "graphic", name: "Thumbnail", from: { preset: "youtube_thumbnail" }, parent: PARENT } });
     await without.client.until(() => without.client.toasts.length > 0);
     expect(without.client.toasts).toEqual([expect.stringContaining(GIMP_DOWNLOAD_URL)]);
     expect(without.client.state.projects.map((project) => project.kind)).toEqual(["video"]);
@@ -2841,9 +2853,9 @@ describe("graphic projects", () => {
 
     const { gimp, runs } = fakeGimp();
     const { client, send } = setupWith({ gimp });
-    send({ type: "add_project", source: { kind: "graphic", name: "Ep 12: thumbnail", from: { preset: "youtube_thumbnail" } } });
+    send({ type: "add_project", source: { kind: "graphic", name: "Ep 12: thumbnail", from: { preset: "youtube_thumbnail" }, parent: PARENT } });
     await client.until((state) => state.projects.length === 2);
-    expect(runs).toEqual(["graphic_new in /projects/1"]);
+    expect(runs).toEqual([`graphic_new in ${PARENT}/1`]);
     expect(client.state.projects[1]).toMatchObject({ kind: "graphic", name: "Ep 12: thumbnail" });
     expect(client.toasts).toEqual(['Making "Ep 12: thumbnail" in GIMP…']);
   });
@@ -2920,7 +2932,7 @@ describe("graphic design projects", () => {
     try {
       await plugin.connect("first", "First", null);
       await client.until((state) => state.figma?.state === "connected");
-      send({ type: "add_project", source: { kind: "design", name: "Banner", file: "first" } });
+      send({ type: "add_project", source: { kind: "design", name: "Banner", file: "first", parent: PARENT } });
       const design = () => client.state.projects.find((project) => project.kind === "design")!;
       expect(design().figma).toEqual({ file: "first", name: "First", key: null });
 

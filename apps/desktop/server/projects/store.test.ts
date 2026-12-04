@@ -46,24 +46,33 @@ describe("fileProjectStore", () => {
     expect(fs.existsSync(path.join(root, "projects.json"))).toBe(true);
   });
 
-  it("creates a folder per project, keeping the link in linker-edit.json and this machine's side out of it", () => {
-    const { root, open } = setup();
+  it("creates a folder per project, in the root or a folder picked, keeping the link in linker-edit.json and this machine's side out of it", () => {
+    const { home, root, open } = setup();
     const store = open();
+    const picked = path.join(home, "Clients");
+    fs.mkdirSync(picked);
     const link = { kind: "cloud" as const, name: 'Client: "X"', projectId: null };
     const a = store.create({ name: null, kind: "video", link, local: { folder: ["Clients"] } });
     const b = store.create({ name: null, kind: "video", link, local: {} });
-    expect([a.dir, b.dir]).toEqual([path.join(root, "Client X"), path.join(root, "Client X 2")]);
+    const c = store.create({ name: null, kind: "video", link, local: {} }, picked);
+    const d = store.create({ name: null, kind: "video", link, local: {} }, picked);
+    expect([a.dir, b.dir, c.dir, d.dir]).toEqual([path.join(root, "Client X"), path.join(root, "Client X 2"), path.join(picked, "Client X"), path.join(picked, "Client X 2")]);
     expect(JSON.parse(fs.readFileSync(path.join(a.dir, "linker-edit.json"), "utf8"))).toEqual({ version: 1, name: null, kind: "video", resolve: link });
 
     store.saveThread(a, thread());
     store.saveThread(a, thread({ id: "t2", archivedAt: "2026-11-09T11:00:00.000Z" }));
     store.deleteThread(a, "t2");
+    store.saveThread(c, thread());
     store.removeProject(b.id);
+    store.removeProject(d.id);
 
     const loaded = open().load();
-    expect(loaded.map(({ project }) => project.dir)).toEqual([expect.stringContaining("workspace"), a.dir]);
-    expect(loaded[1]).toEqual({ project: a, threads: [thread()] });
-    expect(fs.existsSync(b.dir)).toBe(true);
+    expect(loaded.map(({ project }) => project.dir)).toEqual([expect.stringContaining("workspace"), a.dir, c.dir]);
+    expect(loaded.slice(1)).toEqual([
+      { project: a, threads: [thread()] },
+      { project: c, threads: [thread()] },
+    ]);
+    expect([b.dir, d.dir].filter((dir) => fs.existsSync(path.join(dir, "linker-edit.json")))).toEqual([b.dir, d.dir]);
   });
 
   it("adopts a cloned project folder with its link, and only once", () => {

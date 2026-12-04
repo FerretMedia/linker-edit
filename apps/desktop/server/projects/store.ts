@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { folderName } from "../../shared/folder-name.ts";
 import { parseProjectIcon } from "../../shared/project-icon.ts";
 import { parseProjectKind } from "../../shared/project-kind.ts";
 import type { ChatItem, ContextUsage, FigmaLink, LocalLink, ModelChoice, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
@@ -87,10 +88,12 @@ export interface ProjectCollection {
 }
 
 export interface ProjectStore {
+  /** This computer's projects folder, where new projects go unless they're given another. */
+  root: string;
   /** Every project with its threads, in the order they were added. */
   load(): { project: SavedProject; threads: SavedThread[] }[];
-  /** A new folder under the store's root for a new project. */
-  create(project: Omit<SavedProject, "id" | "dir" | "icon" | "pinned" | "archived">): SavedProject;
+  /** A new folder for a new project, in parent, or else in the store's root. */
+  create(project: Omit<SavedProject, "id" | "dir" | "icon" | "pinned" | "archived">, parent?: string): SavedProject;
   /**
    * Registers a folder that already has a linker-edit.json, with the threads it has. mirrored says this computer keeps
    * it in sync with its folder on Google Drive; linker-edit.json stays as it is.
@@ -178,16 +181,6 @@ export function threadTitle(items: ChatItem[]): string {
   const first = items.find((item) => item.kind === "user");
   const line = first?.text.trim().split("\n")[0]?.trim() ?? "";
   return line ? (line.length > 80 ? `${line.slice(0, 79)}…` : line) : "New thread";
-}
-
-// Windows can't name a folder or a file with these, or with a trailing dot or space.
-export function folderName(name: string): string {
-  const cleaned = name
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/, "");
-  return cleaned.slice(0, 60) || "Project";
 }
 
 function readJson<T>(file: string): T | null {
@@ -392,11 +385,11 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     }
   }
 
-  function uniqueDir(name: string): string {
+  function uniqueDir(name: string, parent: string): string {
     const base = folderName(name);
     const taken = (dir: string) => fs.existsSync(dir) || registry.projects.some((entry) => path.resolve(entry.dir) === path.resolve(dir));
-    let dir = path.join(root, base);
-    for (let n = 2; taken(dir); n += 1) dir = path.join(root, `${base} ${n}`);
+    let dir = path.join(parent, base);
+    for (let n = 2; taken(dir); n += 1) dir = path.join(parent, `${base} ${n}`);
     return dir;
   }
 
@@ -411,8 +404,9 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         return { project: readProject(entry), threads: readThreads(entry.dir) };
       });
     },
-    create(fields) {
-      const project: SavedProject = { icon: null, pinned: false, archived: false, ...fields, id: randomUUID(), dir: uniqueDir(fields.name ?? fields.link?.name ?? "Project") };
+    root,
+    create(fields, parent = root) {
+      const project: SavedProject = { icon: null, pinned: false, archived: false, ...fields, id: randomUUID(), dir: uniqueDir(fields.name ?? fields.link?.name ?? "Project", parent) };
       registry = { ...registry, projects: [...registry.projects, { id: project.id, dir: project.dir }] };
       saveProject(project);
       return project;

@@ -7,6 +7,7 @@ export function memoryCollectionStore(
   initial: SavedCollection[] = [],
 ): CollectionStore & { collections: Map<string, SavedCollection>; exampleNotes: Map<string, string> } {
   const collections = new Map(initial.map((collection) => [collection.id, structuredClone(collection)]));
+  const locations = new Map<string, string>();
   // "<collection id>/<example name>" → its notes.
   const exampleNotes = new Map<string, string>();
   const exampleFile = (id: string, name: string) => `/collections/${id}/examples/${name}.md`;
@@ -26,12 +27,16 @@ export function memoryCollectionStore(
     },
     remove(id) {
       collections.delete(id);
+      locations.delete(id);
     },
     rekey(from, to) {
       // In place, keeping the order they were made in.
       const entries = [...collections].map(([id, collection]) => (id === from ? ([to, { ...collection, id: to }] as const) : ([id, collection] as const)));
       collections.clear();
       for (const [id, collection] of entries) collections.set(id, collection);
+      const location = locations.get(from);
+      locations.delete(from);
+      if (location) locations.set(to, location);
     },
     rulesFile: (id) => (collections.has(id) ? `/collections/${id}/${RULES_FILE}` : null),
     examples: (id) =>
@@ -46,6 +51,11 @@ export function memoryCollectionStore(
     },
     removeExample(id, name) {
       exampleNotes.delete(`${id}/${exampleName(name)}`);
+    },
+    location: (id) => locations.get(id) ?? null,
+    setLocation(id, dir) {
+      if (dir) locations.set(id, dir);
+      else locations.delete(id);
     },
   };
 }

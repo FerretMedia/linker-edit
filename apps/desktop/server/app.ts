@@ -63,7 +63,8 @@ import type { RemoteView } from "./drive/sync/plan.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { folderName, NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import { folderName } from "../shared/folder-name.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROGRAM_NAME, PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
@@ -318,6 +319,7 @@ export function createApp(options: AppOptions) {
   });
   const collections = createCollections({
     store: options.collections ?? memoryCollectionStore(),
+    projectsDir: store.root,
     skills: options.skills ?? [],
     ownSkills: options.ownSkills,
     templates: options.templates,
@@ -1456,32 +1458,26 @@ export function createApp(options: AppOptions) {
     return !dbA || !dbB || (dbA.name === dbB.name && (dbA.host ?? "") === (dbB.host ?? ""));
   }
 
-  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" | "design" }>): { link: ResolveLink; local: LocalLink } {
-    if (source.kind === "cloud") {
-      return {
-        link: { kind: "cloud", name: source.name.trim(), projectId: null },
-        local: {},
-      };
-    }
+  function linkFromSource(source: Extract<ProjectSource, { kind: "library" }>): { link: ResolveLink; local: LocalLink } {
     return {
       link: { kind: linkKind(source.database), name: source.name, projectId: null },
       local: { ...(source.database ? { database: source.database } : {}), folder: source.folder },
     };
   }
 
-  function addLinked(client: Client, next: { link: ResolveLink; local: LocalLink }, collection: ProjectCollection | null) {
+  function addLinked(client: Client, next: { link: ResolveLink; local: LocalLink }, collection: ProjectCollection | null, parent: string) {
     const existing = [...projects.values()].find((project) => sameLink(next, project.saved));
     if (existing) {
       toast(client, `"${projectName(existing.saved)}" is already in Linker-Edit.`, "info");
       select(client, defaultThread(existing.saved.id));
       return;
     }
-    const state = addProject(store.create({ name: null, kind: "video", ...next, collection }));
+    const state = addProject(store.create({ name: null, kind: "video", ...next, collection }, parent));
     state.history?.commitProjectFile(`Link to Resolve project "${next.link.name}"`).catch((error: unknown) => console.error(error));
     select(client, defaultThread(state.saved.id));
   }
 
-  async function createInResolve(client: Client, sent: unknown, collection: ProjectCollection | null) {
+  async function createInResolve(client: Client, sent: unknown, collection: ProjectCollection | null, parent: string) {
     const name = typeof sent === "string" ? sent.trim() : "";
     if (!options.resolveProjects || !name) return toast(client, "Give the project a name.");
     if (resolveBusy()) return toast(client, "Resolve is busy. Wait until the running turn or render finishes.");
@@ -1490,7 +1486,7 @@ export function createApp(options: AppOptions) {
     sendMeta();
     try {
       const made = await options.resolveProjects.create(name);
-      addLinked(client, linkFromOpen({ name: made.project.name, id: made.project.id, database: made.database }), collection);
+      addLinked(client, linkFromOpen({ name: made.project.name, id: made.project.id, database: made.database }), collection, parent);
     } catch (error) {
       if (clients.has(client)) toast(client, `Couldn't make "${name}" in Resolve: ${errorText(error)}`);
     } finally {
@@ -1504,7 +1500,7 @@ export function createApp(options: AppOptions) {
    * A graphic project, with its first graphic: a copy of the user's GIMP file, or a blank one at a preset size, made in
    * GIMP before the project shows.
    */
-  async function addGraphic(client: Client, source: Extract<ProjectSource, { kind: "graphic" }>, collection: ProjectCollection | null) {
+  async function addGraphic(client: Client, source: Extract<ProjectSource, { kind: "graphic" }>, collection: ProjectCollection | null, parent: string) {
     const name = typeof source.name === "string" ? source.name.trim() : "";
     const from: { preset?: unknown; file?: unknown; template?: unknown } = source.from ?? {};
     const template = typeof from.template === "string" ? findTemplate(listTemplates(collections.templateRoots(collection?.id ?? null)), from.template) : undefined;
@@ -1521,7 +1517,7 @@ export function createApp(options: AppOptions) {
     if (!file && gimp.status().state !== "found" && (await gimp.check()).state !== "found") {
       return toast(client, `GIMP isn't installed on ${os.hostname()}. Get GIMP 3.2 or newer at ${GIMP_DOWNLOAD_URL}, then add the graphic.`);
     }
-    const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection });
+    const saved = store.create({ name, kind: "graphic", link: null, local: {}, collection }, parent);
     let problem: string | null = null;
     if (file) {
       try {
@@ -1541,13 +1537,13 @@ export function createApp(options: AppOptions) {
   }
 
   /** A graphic design project, linked to one of the Figma files the plugin runs in, or to the next one. */
-  function addDesign(client: Client, source: Extract<ProjectSource, { kind: "design" }>, collection: ProjectCollection | null) {
+  function addDesign(client: Client, source: Extract<ProjectSource, { kind: "design" }>, collection: ProjectCollection | null, parent: string) {
     const name = typeof source.name === "string" ? source.name.trim() : "";
     if (!name) return toast(client, "Give the graphic design a name.");
     if (!options.figma) return toast(client, "This Linker-Edit makes no graphic designs.");
     const file = source.file ? options.figma.bridge.files().find((candidate) => candidate.file === source.file) : undefined;
     if (source.file && !file) return toast(client, "That Figma file stopped Linker-Edit's plugin. Run the plugin in it again, or pick another.");
-    const state = addProject(store.create({ name, kind: "design", link: null, local: {}, collection, ...(file ? { figma: figmaLink(file) } : {}) }));
+    const state = addProject(store.create({ name, kind: "design", link: null, local: {}, collection, ...(file ? { figma: figmaLink(file) } : {}) }, parent));
     if (clients.has(client)) select(client, defaultThread(state.saved.id));
     publishGraphic(state.saved.id);
   }
@@ -1638,45 +1634,62 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** collectionId is the brand, sub-brand or series it goes in, checked before anything is added. */
+  /**
+   * The folder a new project's folder is made in, as the client sent it: one on this computer that takes new folders.
+   * The location of where the project goes is made the first time; any other folder has to be there already.
+   */
+  function parentFolder(sent: unknown, location: string): { dir: string } | { refusal: string } {
+    const dir = typeof sent === "string" ? expandHome(sent.trim()) : "";
+    if (!dir) return { refusal: "Pick the folder the project goes in." };
+    if (path.resolve(dir) === path.resolve(location)) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+      } catch (error) {
+        return { refusal: `Couldn't make the folder ${dir}: ${errorText(error)}` };
+      }
+    }
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return { refusal: `There is no folder ${dir} on ${os.hostname()}.` };
+    try {
+      fs.accessSync(dir, fs.constants.W_OK);
+    } catch {
+      return { refusal: `Linker-Edit can't make folders in ${dir}.` };
+    }
+    return { dir };
+  }
+
+  /** collectionId is the brand, sub-brand or series it goes in; it and the folder it goes in are checked before anything is added. */
   function addProjectFrom(client: Client, source: ProjectSource, collectionId: string | null) {
     const placed = collectionId ? collections.place(collectionId) : null;
     if (placed && "refusal" in placed) return toast(client, placed.refusal);
     const collection = placed && { id: placed.collection.id, name: placed.collection.name };
-    if (source.kind === "new") return void createInResolve(client, source.name, collection);
-    if (source.kind === "graphic") return void addGraphic(client, source, collection);
-    if (source.kind === "design") return addDesign(client, source, collection);
-    let state: ProjectState;
     if (source.kind === "folder") {
       const kind = projectKindIn(expandHome(source.dir));
       if (!shows(kind)) return toast(client, offHere(kind));
+      let state: ProjectState;
       try {
         const adopted = store.adopt(expandHome(source.dir));
         state = addProject(adopted.project, adopted.threads);
         if (collection) collections.handle({ type: "move_project", projectId: state.saved.id, collectionId: collection.id });
       } catch (error) {
-        toast(client, errorText(error));
-        return;
+        return toast(client, errorText(error));
       }
-    } else {
-      let next: { link: ResolveLink; local: LocalLink };
-      if (source.kind === "open") {
-        const open = openProject(resolve);
-        if (!open) {
-          toast(client, "Open a project in Resolve first.");
-          return;
-        }
-        next = linkFromOpen(open);
-      } else {
-        if (!source.name.trim()) {
-          toast(client, source.kind === "cloud" ? "A cloud project needs its name." : "Pick a project.");
-          return;
-        }
-        next = linkFromSource(source);
-      }
-      return addLinked(client, next, collection);
+      return select(client, defaultThread(state.saved.id));
     }
-    select(client, defaultThread(state.saved.id));
+    const parent = parentFolder(source.parent, collections.location(collection?.id ?? null));
+    if ("refusal" in parent) return toast(client, parent.refusal);
+    if (source.kind === "new") return void createInResolve(client, source.name, collection, parent.dir);
+    if (source.kind === "graphic") return void addGraphic(client, source, collection, parent.dir);
+    if (source.kind === "design") return addDesign(client, source, collection, parent.dir);
+    let next: { link: ResolveLink; local: LocalLink };
+    if (source.kind === "open") {
+      const open = openProject(resolve);
+      if (!open) return toast(client, "Open a project in Resolve first.");
+      next = linkFromOpen(open);
+    } else {
+      if (!source.name.trim()) return toast(client, "Pick a project.");
+      next = linkFromSource(source);
+    }
+    addLinked(client, next, collection, parent.dir);
   }
 
   /** Keeps a copy of a project on Drive in a new folder inside parent, and adds it. */

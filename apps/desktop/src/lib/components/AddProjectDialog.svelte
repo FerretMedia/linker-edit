@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
-  import Cloud from "@lucide/svelte/icons/cloud";
   import CloudDownload from "@lucide/svelte/icons/cloud-download";
   import FilePlus from "@lucide/svelte/icons/file-plus-2";
   import FolderInput from "@lucide/svelte/icons/folder-input";
@@ -9,12 +8,13 @@
   import ImageIcon from "@lucide/svelte/icons/image";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
+  import { folderName } from "#shared/folder-name.ts";
   import { PROJECT_KINDS } from "#shared/project-kind.ts";
   import { GRAPHIC_PRESETS, type AppState, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
   import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
-  import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { MachineConnection } from "#lib/machines.svelte.ts";
   import { rolesOf } from "#lib/roles.ts";
   import Dialog from "./Dialog.svelte";
@@ -25,6 +25,7 @@
   let {
     machines,
     mirror: mirrorOf = null,
+    addOpen = null,
     onAdd,
     onMirror,
     onClose,
@@ -33,6 +34,8 @@
     machines: MachineConnection[];
     /** Opens on Google Drive with this project of the machine's Drive picked. */
     mirror?: { machineId: string; folderId: string } | null;
+    /** Opens at where the folder goes for the project open in Resolve on this machine, by its id. */
+    addOpen?: string | null;
     /** collectionId is the brand, sub-brand or series it goes in. */
     onAdd: (machineId: string, source: ProjectSource, collectionId: string | null) => void;
     /** Keeps a copy of a project on the machine's Google Drive in a new folder inside dir. */
@@ -42,7 +45,7 @@
 
   // Like T3 Code, a first step chooses the machine when there's more than one.
   const multi = untrack(() => machines.length > 1);
-  let machineId = $state<string | null>(untrack(() => mirrorOf?.machineId ?? (multi ? null : (machines[0]?.id ?? null))));
+  let machineId = $state<string | null>(untrack(() => mirrorOf?.machineId ?? addOpen ?? (multi ? null : (machines[0]?.id ?? null))));
   const machine = $derived(machines.find((entry) => entry.id === machineId) ?? null);
   const server = $derived(machine?.server ?? null);
   const resolve = $derived(server?.state?.resolve ?? { state: "checking" as const });
@@ -62,8 +65,7 @@
   const TABS = [
     { value: "new", label: "New", Icon: FilePlus },
     { value: "open", label: "Open in Resolve", Icon: MonitorUp },
-    { value: "library", label: "Database", Icon: HardDrive },
-    { value: "cloud", label: "Cloud", Icon: Cloud },
+    { value: "library", label: "Resolve projects", Icon: HardDrive },
     { value: "drive", label: "Google Drive", Icon: CloudDownload },
     { value: "folder", label: "Folder", Icon: FolderInput },
   ] as const;
@@ -81,16 +83,22 @@
     const open = machines.find((entry) => entry.id === id)?.server.state?.resolve;
     return open?.state === "connected" && open.project ? "open" : "library";
   }
-  let tab = $state<(typeof TABS)[number]["value"]>(untrack(() => (mirrorOf ? "drive" : tabFor(machineId))));
+  let tab = $state<(typeof TABS)[number]["value"]>(untrack(() => (mirrorOf ? "drive" : addOpen ? "open" : tabFor(machineId))));
+  /** The project picked in Open in Resolve or Resolve projects, before choosing where its folder goes. */
+  let linking = $state<{ kind: "open" } | Omit<Extract<ProjectSource, { kind: "library" }>, "parent"> | null>(untrack(() => (addOpen ? { kind: "open" } : null)));
+  const linkingName = $derived(linking?.kind === "library" ? linking.name : openProject);
+  /** The folder picked by hand; until then Location follows the brand, sub-brand or series picked. */
+  let pickedParent = $state<string | null>(null);
   function choose(id: string) {
     machineId = id;
     tab = tabFor(id);
     rootId = "";
     placeId = "";
+    linking = null;
+    pickedParent = null;
   }
   let filter = $state("");
   let newName = $state("");
-  let cloudName = $state("");
   let folder = $state("");
   let folderStatus = $state<{ exists: boolean; isProject: boolean } | null>(null);
   const folderHint = $derived.by(() => {
@@ -118,9 +126,6 @@
   const onDrive = $derived(server?.state?.driveProjects ?? null);
   let driveFilter = $state("");
   let pickedFolder = $state<string | null>(untrack(() => mirrorOf?.folderId ?? null));
-  // The copy goes in the computer's projects folder unless the user picks another.
-  let pickedDir = $state<string | null>(null);
-  const mirrorDir = $derived(pickedDir ?? server?.state?.setup?.folders.projects ?? "");
   const pickedProject = $derived(onDrive?.projects.find((project) => project.folderId === pickedFolder && !project.projectId) ?? null);
   const driveProjects = $derived.by(() => {
     const query = driveFilter.trim().toLowerCase();
@@ -136,8 +141,8 @@
   });
 
   function mirror() {
-    if (!machineId || !pickedProject || !mirrorDir.trim()) return;
-    onMirror(machineId, pickedProject.folderId, trimSeparators(mirrorDir.trim()));
+    if (!machineId || !pickedProject || !parent) return;
+    onMirror(machineId, pickedProject.folderId, parent);
     onClose();
   }
 
@@ -179,8 +184,12 @@
   let graphicName = $state("");
   let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
   let graphicFile = $state("");
+  // A copy from Drive keeps the brand, sub-brand or series it has there.
+  const placing = $derived(collections.length > 0 && !(tab === "drive" && kind === "video"));
+  const place = $derived(placing ? collections.find((entry) => entry.id === (placeId || rootId)) : undefined);
+  // A new project's folder goes in the location of where it goes, and one in none and a copy from Drive in the projects folder.
+  const parent = $derived(trimSeparators(pickedParent ?? place?.location?.dir ?? server?.state?.setup?.folders.projects ?? ""));
   // The templates of where it goes, stacked on Your own: a more specific one of the same name wins. An older server has none.
-  const place = $derived(collections.find((entry) => entry.id === (placeId || rootId)));
   const templates = $derived(
     server?.state?.templates ? stackTemplates([server.state.templates, ...(place ? lineage(collections, place).map((entry) => entry.templates ?? []) : [])]) : null,
   );
@@ -214,17 +223,27 @@
   const pickedFile = $derived(designFile ?? figmaFiles[0]?.file ?? "");
   function addDesign() {
     const name = designName.trim();
-    if (name) add({ kind: "design", name, file: pickedFile || null });
+    if (name && parent) add({ kind: "design", name, file: pickedFile || null, parent });
   }
 
   function addGraphic() {
-    if (!canAddGraphic) return;
+    if (!canAddGraphic || !parent) return;
     const name = graphicName.trim();
-    add({ kind: "graphic", name, from: start === "file" ? { file: graphicFile } : start === "template" ? { template: templateName } : { preset: start } });
+    add({ kind: "graphic", name, from: start === "file" ? { file: graphicFile } : start === "template" ? { template: templateName } : { preset: start }, parent });
   }
 
   const field = "h-8 w-full rounded-md border bg-transparent px-2.5 text-sm text-foreground outline-none focus:border-primary";
 </script>
+
+{#snippet location(name: string)}
+  <div class="flex flex-col gap-1 text-xs text-muted-foreground">
+    Location
+    <PathField bind:value={() => parent, (value) => (pickedParent = value)} label="Location" title="Where the project's folder goes" browse={browseFolders} />
+    <span class="min-h-4 truncate text-2xs">
+      {#if name.trim()}New folder: <span class="text-foreground">{folderName(name)}</span>{/if}
+    </span>
+  </div>
+{/snippet}
 
 <Dialog title="Add project" {onClose}>
   {#if !machine}
@@ -266,7 +285,7 @@
         On {machine.name}
       </button>
     {/if}
-    {#if collections.length && !(tab === "drive" && kind === "video")}
+    {#if placing}
       <div class="flex flex-col gap-2 sm:flex-row">
         <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
           {COLLECTION_LABEL.brand.one}
@@ -297,7 +316,7 @@
         {/if}
       </div>
     {/if}
-    {#if kinds.length > 1 && kind}
+    {#if kinds.length > 1 && kind && !linking}
       <Segmented label="Kind of project" options={kinds} value={kind} onChange={(value) => (picked = value)} />
     {/if}
     {#if !kind}
@@ -328,6 +347,7 @@
             </select>
           </label>
         {/if}
+        {@render location(designName)}
         <div class="flex items-center gap-3">
           <p class="flex-1 text-xs text-muted-foreground">
             {#if pickedFile}
@@ -342,7 +362,7 @@
           <button
             type="submit"
             class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-            disabled={!designName.trim()}
+            disabled={!designName.trim() || !parent}
           >
             Add
           </button>
@@ -426,6 +446,7 @@
             browse={browseFolders}
           />
         {/if}
+        {@render location(graphicName)}
         <div class="flex items-center gap-3">
           <p class="flex-1 text-xs text-muted-foreground">
             {#if start === "template"}
@@ -445,12 +466,42 @@
           <button
             type="submit"
             class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-            disabled={!canAddGraphic}
+            disabled={!canAddGraphic || !parent}
           >
             Add
           </button>
         </div>
       </form>
+    {:else if linking}
+      <button
+        type="button"
+        class="-mt-1 flex items-center gap-1 self-start text-xs text-muted-foreground transition-colors hover:text-foreground"
+        onclick={() => (linking = null)}
+      >
+        <ChevronLeft class="size-3.5" />
+        {TABS.find((item) => item.value === tab)?.label}
+      </button>
+      <div class="rounded-lg border p-3">
+        <p class="truncate text-sm font-medium">{linkingName ?? "No project is open in Resolve"}</p>
+        <p class="truncate text-xs text-muted-foreground">
+          {#if linking.kind === "library"}
+            {[linking.database?.name ?? "Resolve", ...linking.folder].join(" / ")}
+          {:else if resolve.state === "connected" && resolve.database}
+            {resolve.database.name} · {resolve.database.type}
+          {:else}
+            Open in Resolve now
+          {/if}
+        </p>
+      </div>
+      {@render location(linkingName ?? "")}
+      <button
+        type="button"
+        class="h-8 self-end rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+        disabled={!linkingName || !parent}
+        onclick={() => linking && add({ ...linking, parent })}
+      >
+        Create
+      </button>
     {:else}
       <div class="flex gap-1 rounded-lg bg-accent p-1" role="tablist">
         {#each tabs as item (item.value)}
@@ -474,13 +525,14 @@
           class="flex flex-col gap-3"
           onsubmit={(event) => {
             event.preventDefault();
-            if (newName.trim() && !cloudOpen) add({ kind: "new", name: newName.trim() });
+            if (newName.trim() && parent && !cloudOpen) add({ kind: "new", name: newName.trim(), parent });
           }}
         >
           <label class="flex flex-col gap-1 text-xs text-muted-foreground">
             Project name
             <input class={field} maxlength="120" bind:value={newName} />
           </label>
+          {@render location(newName)}
           <div class="flex items-center gap-3">
             <p class="flex-1 text-xs text-muted-foreground">
               {#if cloudOpen}
@@ -493,7 +545,7 @@
             <button
               type="submit"
               class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-              disabled={!newName.trim() || cloudOpen}
+              disabled={!newName.trim() || !parent || cloudOpen}
             >
               Make
             </button>
@@ -511,13 +563,13 @@
             <button
               type="button"
               class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
-              onclick={() => add({ kind: "open" })}
+              onclick={() => (linking = { kind: "open" })}
             >
               Add
             </button>
           </div>
         {:else}
-          <p class="text-sm text-muted-foreground">Open a project in Resolve to add it here, or pick one from Resolve's database.</p>
+          <p class="text-sm text-muted-foreground">Open a project in Resolve to add it here, or pick one from Resolve projects.</p>
         {/if}
       {:else if tab === "library"}
         {#if library === null}
@@ -531,7 +583,7 @@
               <button
                 type="button"
                 class="flex w-full flex-col rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-                onclick={() => add({ kind: "library", name: project.name, folder: project.folder, database: library.database })}
+                onclick={() => (linking = { kind: "library", name: project.name, folder: project.folder, database: library.database })}
               >
                 <span class="truncate text-sm">{project.name}</span>
                 {#if project.folder.length}
@@ -550,24 +602,6 @@
             {/if}
           </p>
         {/if}
-      {:else if tab === "cloud"}
-        <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-          Project name, exactly as in Resolve
-          <input class={field} bind:value={cloudName} />
-        </label>
-        <p class="text-xs text-muted-foreground">
-          You open {LIBRARY_LABEL.cloud} projects in Resolve's Project Manager yourself: {LIBRARY_LABEL.cloud}'s terms don't allow scripts
-          to use it, so Linker-Edit never opens, creates or uploads cloud projects. If the project is open in Resolve now, add it from
-          Open in Resolve instead.
-        </p>
-        <button
-          type="button"
-          class="h-8 self-end rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          disabled={!cloudName.trim()}
-          onclick={() => add({ kind: "cloud", name: cloudName.trim() })}
-        >
-          Add
-        </button>
       {:else if tab === "drive"}
         {#if googleDrive.state !== "signed_in"}
           <p class="text-sm text-muted-foreground">
@@ -613,7 +647,7 @@
           {/if}
           {#if pickedProject}
             <PathField
-              bind:value={() => mirrorDir, (value) => (pickedDir = value)}
+              bind:value={() => parent, (value) => (pickedParent = value)}
               label="Keep a copy in"
               title="Where the copy of {pickedProject.name} goes"
               browse={browseFolders}
@@ -625,7 +659,7 @@
               <button
                 type="button"
                 class="h-8 shrink-0 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-                disabled={!mirrorDir.trim()}
+                disabled={!parent}
                 onclick={mirror}
               >
                 Mirror here

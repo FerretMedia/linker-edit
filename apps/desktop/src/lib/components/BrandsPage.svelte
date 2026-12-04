@@ -7,7 +7,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import User from "@lucide/svelte/icons/user";
-  import type { AppMeta, ClientMessage, CollectionKind, CollectionSummary, SkillImportResult } from "#shared/protocol.ts";
+  import type { AppMeta, ClientMessage, CollectionKind, CollectionSummary, FolderListing, SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { parentOptions, roots, subtree } from "#lib/brands.ts";
   import type { Host } from "#lib/host.ts";
@@ -33,6 +33,7 @@
     onMachine,
     send,
     importSkills,
+    browseFolders,
     onClose,
   }: {
     /** The computer whose sub-brands and series these are: each keeps its own. */
@@ -44,6 +45,8 @@
     send: (message: ClientMessage) => void;
     /** Into a brand's, sub-brand's or series' skills (id), or your own (null). */
     importSkills: (id: string | null, from: SkillImport) => Promise<SkillImportResult | { error: string }>;
+    /** The folders in a folder on the computer. */
+    browseFolders: (path: string) => Promise<FolderListing | { error: string }>;
     onClose: () => void;
   } = $props();
 
@@ -394,6 +397,9 @@
               childCount={app.collections.filter((collection) => collection.parentId === selected.id).length}
               sharedSkills={[...(app.skills ?? []), ...(app.ownSkills ?? [])]}
               onUpdate={(changes) => send({ type: "update_collection", id: selected.id, ...changes })}
+              computer={app.computer}
+              {browseFolders}
+              onLocation={(dir) => send({ type: "set_collection_location", id: selected.id, dir })}
               {training}
               onTrain={rolesOf(app).includes("video")
                 ? // Training again starts a thread of its own, with the starter.

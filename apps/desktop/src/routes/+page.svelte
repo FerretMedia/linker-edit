@@ -114,7 +114,7 @@
   });
 
   let dialog = $state<
-    { kind: "add"; mirror?: { machineId: string; folderId: string } } | { kind: "settings"; machineId: string; projectId: string } | null
+    { kind: "add"; mirror?: { machineId: string; folderId: string }; open?: string } | { kind: "settings"; machineId: string; projectId: string } | null
   >(null);
 
   let settings = $state<SettingsSection | null>(sectionFromHash(location.hash));
@@ -474,6 +474,7 @@
       } else shown.server.send(message);
     }}
     importSkills={(id, from) => shown.server.importSkills(id, from)}
+    browseFolders={(path) => shown.server.browseFolders(path)}
     onClose={closeSettings}
   />
 {:else if library && app}
@@ -505,6 +506,7 @@
         composer?.focus();
       }}
       onAddProject={() => (dialog = { kind: "add" })}
+      onAddOpen={(machineId) => (dialog = { kind: "add", open: machineId })}
       onMirror={(machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } })}
       onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
       onSettings={openSettings}
@@ -911,6 +913,7 @@
     <AddProjectDialog
       machines={machines.list}
       mirror={dialog.mirror}
+      addOpen={dialog.open}
       onAdd={(machineId, source, collectionId) => sendAndOpen(machineId, { type: "add_project", source, ...(collectionId ? { collectionId } : {}) })}
       onMirror={(machineId, folderId, dir) => sendAndOpen(machineId, { type: "mirror_from_drive", folderId, dir })}
       onClose={() => (dialog = null)}

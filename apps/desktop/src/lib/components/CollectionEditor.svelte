@@ -2,13 +2,14 @@
   import { untrack } from "svelte";
   import Trash2 from "@lucide/svelte/icons/trash";
   import X from "@lucide/svelte/icons/x";
-  import type { CollectionIcon as Icon, CollectionSummary, GimpStatus, SkillImportResult } from "#shared/protocol.ts";
+  import type { CollectionIcon as Icon, CollectionSummary, FolderListing, GimpStatus, SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import type { Host } from "#lib/host.ts";
   import { childWords, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { Training } from "#lib/training.ts";
   import CollectionIcon from "./CollectionIcon.svelte";
   import CollectionIconPicker from "./CollectionIconPicker.svelte";
+  import PathField from "./PathField.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SkillsList from "./SkillsList.svelte";
@@ -24,6 +25,9 @@
     childCount,
     sharedSkills,
     onUpdate,
+    computer,
+    browseFolders,
+    onLocation,
     training,
     onTrain,
     onRemoveLesson,
@@ -45,6 +49,11 @@
     /** The skills every project gets, which this one's can add to. */
     sharedSkills: { name: string }[];
     onUpdate: (changes: { name?: string; icon?: Icon; rules?: string; parentId?: string | null; autonomous?: boolean }) => void;
+    /** The computer it is on, whose folders its projects go in. */
+    computer: string;
+    browseFolders: (path: string) => Promise<FolderListing | { error: string }>;
+    /** Picks the folder its new projects go in; null goes back to the default. */
+    onLocation: (dir: string | null) => void;
     training: Training;
     /** Opens its training thread; null on a computer not for video. */
     onTrain: (() => void) | null;
@@ -156,6 +165,27 @@
     label="Projects"
     description={projectNames.length ? projectNames.join(", ") : "None yet. Put a project in it from Add project or the project's settings."}
   />
+
+  {#if collection.location}
+    {@const { dir, picked } = collection.location}
+    {@const parent = parents.find((option) => option.id === collection.parentId)?.label}
+    <div class="flex flex-col gap-2 p-4">
+      <p class="text-sm">Project location</p>
+      <p class="text-xs text-muted-foreground">
+        New projects in this {label.lower} get their folder here, on {computer} only{inside ? `; its ${inside} get theirs inside it` : ""}.
+        Unless you pick another, it's a folder named after it inside {parent ? `the location of ${parent}` : "the projects folder"}, made with
+        its first project.
+      </p>
+      <div class="flex items-center gap-2">
+        <div class="min-w-0 flex-1">
+          <PathField bind:value={() => dir, onLocation} label="Project location" title="Where {collection.name}'s projects go" browse={browseFolders} />
+        </div>
+        {#if picked}
+          <button type="button" class={button} onclick={() => onLocation(null)}>Use default</button>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   <SettingsRow
     label="Works on its own"

@@ -14,12 +14,15 @@ function setup() {
 const monogram = { kind: "monogram", text: "", color: "blue" } as const;
 
 describe("fileCollectionStore", () => {
-  it("gives a collection another id, keeping its folder and rules", () => {
+  it("gives a collection another id, keeping its folder, rules and the folder picked for its projects, which stays out of collection.json", () => {
     const { root, open } = setup();
     const store = open();
     const brand = store.create({ kind: "brand", name: "Ferret Media", parentId: null, orgId: "org_ferret", icon: monogram, rules: "Cut tight.\n" });
+    store.setLocation(brand.id, "/Volumes/Edits");
     store.rekey(brand.id, "org_ferret");
     expect(open().load()).toEqual([{ ...brand, id: "org_ferret" }]);
+    expect(open().location("org_ferret")).toBe("/Volumes/Edits");
+    expect(fs.readFileSync(path.join(root, "collections", "ferret-media", "collection.json"), "utf8")).not.toContain("Edits");
     expect(open().rulesFile("org_ferret")).toBe(path.join(root, "collections", "ferret-media", "SKILL.md"));
   });
 

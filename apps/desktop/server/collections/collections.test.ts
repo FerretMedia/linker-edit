@@ -29,6 +29,7 @@ function setup(projects: SavedProject[] = [], skills: SkillRoot[] = [], initial:
   let changes = 0;
   const collections = createCollections({
     store,
+    projectsDir: "/projects",
     skills,
     projects: () => [...saved.values()],
     orgs: () => orgs,
@@ -178,6 +179,36 @@ describe("brands, sub-brands and series", () => {
     expect(send({ type: "update_collection", id: byName("Shorts").id, parentId: null })).toBe("A sub-brand can only go in a brand.");
     // Brands first, then sub-brands, then series.
     expect(collections.summaries().map((entry) => entry.name)).toEqual(["Ferret Media", "Shorts", "Weekly", "Podcast"]);
+  });
+
+  it("puts new projects in a folder named after each one inside its parent's, unless a folder is picked on this computer", () => {
+    const loose = { ...collection("reels", "series", null), name: "Reels: best of" };
+    const { send, byName, collections } = setup([], [], [loose]);
+    send({ type: "create_collection", kind: "subbrand", name: "Shorts", parentId: byName("Ferret Media").id });
+    send({ type: "create_collection", kind: "series", name: "Weekly", parentId: byName("Shorts").id });
+    const shorts = byName("Shorts").id;
+    const weekly = byName("Weekly").id;
+    const where = (name: string) => byName(name).location!;
+    expect(where("Ferret Media")).toEqual({ dir: path.join("/projects", "Ferret Media"), picked: false });
+    expect(where("Weekly")).toEqual({ dir: path.join("/projects", "Ferret Media", "Shorts", "Weekly"), picked: false });
+    // One in no brand starts from the projects folder, in a folder Windows can name.
+    expect(where("Reels: best of").dir).toBe(path.join("/projects", "Reels best of"));
+    expect(collections.location(null)).toBe("/projects");
+
+    // A folder picked for the sub-brand holds its series' folder too.
+    const edits = path.resolve("/Volumes/Edits");
+    expect(send({ type: "set_collection_location", id: shorts, dir: `${edits}/` })).toBeNull();
+    expect(where("Shorts")).toEqual({ dir: edits, picked: true });
+    expect(where("Weekly")).toEqual({ dir: path.join(edits, "Weekly"), picked: false });
+    expect(collections.location(weekly)).toBe(path.join(edits, "Weekly"));
+    // Picking the default is no pick, and a folder needs its full path.
+    expect(send({ type: "set_collection_location", id: weekly, dir: path.join(edits, "Weekly") })).toBeNull();
+    expect(where("Weekly").picked).toBe(false);
+    expect(send({ type: "set_collection_location", id: shorts, dir: "Edits" })).toBe("Pick the folder by its full path.");
+    expect(where("Shorts").dir).toBe(edits);
+
+    expect(send({ type: "set_collection_location", id: shorts, dir: null })).toBeNull();
+    expect(where("Weekly")).toEqual({ dir: path.join("/projects", "Ferret Media", "Shorts", "Weekly"), picked: false });
   });
 
   it("loads one from before brands under no brand, and lets it move into one", () => {
@@ -365,7 +396,8 @@ describe("brands, sub-brands and series", () => {
 describe("brands in the app", () => {
   it("sends collections to every client, puts a new project in one, and gives both agents the project's rules at each turn", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-file-"));
-    const projects = memoryProjectStore([{ project: project("ep12", dir) }, { project: project("ep11") }]);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-projects-"));
+    const projects = memoryProjectStore([{ project: project("ep12", dir) }, { project: project("ep11") }], home);
     const prepared = new Map<string, string>();
     const rules: string[] = [];
     const app = createApp({
@@ -402,11 +434,17 @@ describe("brands in the app", () => {
     expect(clients[0]!.toasts).toEqual(['Series "Podcast" still has 2 projects in it. Move them out first.']);
     expect(clients[1]!.toasts).toEqual([]);
 
-    // Add project puts the new project where it was asked, and refuses a place that's gone before adding anything.
-    send({ type: "add_project", source: { kind: "cloud", name: "Promo" }, collectionId: series.id });
+    // Add project puts the new project where it was asked, in its series' folder, made for the first one; it refuses a
+    // place that's gone before adding anything.
+    const location = clients[1]!.state.collections.find((collection) => collection.id === series.id)!.location!.dir;
+    expect(location).toBe(path.join(home, "Ferret Media", "Podcast"));
+    expect(fs.existsSync(location)).toBe(false);
+    send({ type: "add_project", source: { kind: "library", name: "Promo", folder: [], database: null, parent: location }, collectionId: series.id });
     const added = clients[1]!.state.projects.find((entry) => entry.name === "Promo")!;
     expect(projects.projects.get(added.id)!.collection).toEqual({ id: series.id, name: "Podcast" });
-    send({ type: "add_project", source: { kind: "cloud", name: "Trailer" }, collectionId: "gone" });
+    expect(path.dirname(added.dir)).toBe(location);
+    expect(fs.statSync(location).isDirectory()).toBe(true);
+    send({ type: "add_project", source: { kind: "library", name: "Trailer", folder: [], database: null, parent: os.tmpdir() }, collectionId: "gone" });
     expect(clients[0]!.toasts.at(-1)).toMatch(/is gone/);
     expect(clients[1]!.state.projects.some((entry) => entry.name === "Trailer")).toBe(false);
 

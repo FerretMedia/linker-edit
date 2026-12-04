@@ -240,23 +240,24 @@ export interface ResolveLibrary {
   projects: LibraryProject[];
 }
 
-/** Where a new project comes from. */
+/**
+ * Where a new project comes from. Every source but a folder makes the project a folder of its own, named after it, in
+ * parent: a folder on the project's computer.
+ */
 export type ProjectSource =
-  | { kind: "open" }
-  | { kind: "library"; name: string; folder: string[]; database: ResolveDatabase | null }
+  | { kind: "open"; parent: string }
+  | { kind: "library"; name: string; folder: string[]; database: ResolveDatabase | null; parent: string }
   /** A new Resolve project, made in the database Resolve has open. Never in Blackmagic Cloud. */
-  | { kind: "new"; name: string }
-  /** A Blackmagic Cloud project by name. Linker-Edit never opens it: you open it in Resolve yourself. */
-  | { kind: "cloud"; name: string }
+  | { kind: "new"; name: string; parent: string }
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
   | { kind: "folder"; dir: string }
   /**
    * A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer or of a template
    * of the brand, sub-brand or series it goes in (or Your own), by name. What it's copied from stays as it is.
    */
-  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } }
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string }; parent: string }
   /** A graphic design in Figma: one of the files Linker-Edit's plugin runs in, by its id, or null for the next one. */
-  | { kind: "design"; name: string; file: string | null };
+  | { kind: "design"; name: string; file: string | null; parent: string };
 
 /** What a computer can be for: managing your other computers, editing graphics in GIMP, editing video in Resolve. */
 export const COMPUTER_ROLES = ["manager", "graphics", "video"] as const;
@@ -1155,6 +1156,12 @@ export interface CollectionSummary {
   skillsSync?: SkillSync;
   /** Its own templates; one of the same name as one above it takes that one's place. Missing from older servers. */
   templates?: TemplateSummary[];
+  /**
+   * The folder its new projects' folders go in on this computer: one picked here, or by default its parent's location
+   * (the projects folder at the top) and a folder named after it. Made when the first project goes in it. Missing from
+   * older servers.
+   */
+  location?: { dir: string; picked: boolean };
   /** The project that holds its setup threads, where it is trained; null until it was first trained. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */
@@ -1226,6 +1233,8 @@ export type CollectionMessage =
   /** Where PARENT_KINDS allows. A brand is never made here: brands are Linker orgs. */
   | { type: "create_collection"; kind: CollectionKind; name: string; parentId?: string | null; icon?: CollectionIcon }
   | { type: "update_collection"; id: string; name?: string; icon?: CollectionIcon; rules?: string; parentId?: string | null; autonomous?: boolean }
+  /** Picks the folder its new projects go in on this computer; null goes back to the default. Never synced. */
+  | { type: "set_collection_location"; id: string; dir: string | null }
   /** Forgets a lesson or the notes on an example. */
   | { type: "remove_lesson"; id: string; lessonId: string }
   | { type: "remove_example"; id: string; name: string }

@@ -202,11 +202,12 @@ Resolve doesn't have to be running when you send a message. When the task needs 
 **Adding a project** (**Add project** in the folder button's menu). With more than one computer, first choose the one the project is on: its threads run there, with that computer's Resolve. Then:
 
 - **New:** a new, empty project. Resolve starts when it isn't running, saves and closes the project it has open, and makes the new one in the database it has open, local or network. Agents can't make projects, and in Blackmagic Cloud you make it yourself.
-- **Open in Resolve:** the project Resolve has open now.
-- **Database:** any project in the database Resolve has open, local or network (PostgreSQL). To add one from another database, switch to that database in Resolve's Project Manager first.
-- **Cloud:** a Blackmagic Cloud project, by its name. You open it in Resolve's Project Manager yourself, and Linker-Edit picks it up once it's open: [Blackmagic Cloud's terms](https://static.cloud.blackmagicdesign.com/html/terms) don't allow scripts to use the service, so Linker-Edit never opens, creates, uploads or syncs cloud projects. If it's open in Resolve now, use **Open in Resolve** instead.
+- **Open in Resolve:** the project Resolve has open now. For a Blackmagic Cloud project, open it in Resolve's Project Manager yourself and add it here: [Blackmagic Cloud's terms](https://static.cloud.blackmagicdesign.com/html/terms) don't allow scripts to use the service, so Linker-Edit never opens, creates, uploads or syncs cloud projects.
+- **Resolve projects:** any project in the database Resolve has open, local or network (PostgreSQL). To add one from another database, switch to that database in Resolve's Project Manager first.
 - **Folder:** a project folder from another computer, such as a teammate's edit history you cloned.
 - **Graphic** or **Graphic design**, at the top: a graphic made in GIMP or in Figma instead of a video; see [Graphics in GIMP](#graphics-in-gimp) and [Graphic designs in Figma](#graphic-designs-in-figma).
+
+Every project but one from **Folder** gets a folder of its own, named after it, in its **Location**: the [project location](#teaching-it-a-brand) of the brand, sub-brand or series you put it in, or the computer's projects folder for one in none, unless you pick another. Picking a project in **Open in Resolve** or **Resolve projects** goes on to its location, and **Create** adds it. **Add …, open in Resolve** at the top of the sidebar goes there too.
 
 Folder fields list the folders as you type, like T3 Code's **Add project**. Use ↑/↓ to choose a folder, and Enter or Tab to open it. Enter with no folder chosen picks the path you typed. Project folders are marked **Linker-Edit project**. The folders listed are on the project's computer, even when you use it from another one. For a project on the computer in front of you, **Browse…** in the desktop app also opens the system's folder dialog.
 
@@ -313,6 +314,8 @@ A **brand** is an org you're in on Linker: sign in with Linker and each of your 
 
 The **Brands** button next to Settings, at the foot of the sidebar, opens every brand with its sub-brands, series and projects, where you make, rename, move and delete sub-brands and series and write their rules. **Add project** asks for a brand, then a sub-brand or series in it. Each one says how far it is trained: not trained, in training, or trained on how many examples. Workspaces from an earlier version are listed under **Not in a brand** until you move them into one. A brand whose org you left on Linker is greyed and takes nothing new.
 
+Each one has a **Project location**, where its new projects get their folder on this computer. Unless you pick one, it's a folder named after it in the location of what it's in, starting from the computer's projects folder: a project in the series Weekly, in the sub-brand Shorts of Ferret Media, goes in `projects/Ferret Media/Shorts/Weekly/`, made with its first project. A folder you pick holds its sub-brands' and series' folders too, and **Use default** goes back. The location is this computer's own: Google Drive and your other computers never get it. Projects stay where they are when you change it, or move one to another brand.
+
 **Train**, in the Training card at the top of a brand, sub-brand or series, opens a training thread. It runs on your own Claude, Codex or Antigravity, and it changes nothing in Resolve. Its first page writes the first message for you:
 
 - **What to learn from**: tick **finished Resolve projects** in a list of Linker-Edit's projects and the projects in Resolve's library. Those in what you train are ticked already. Then a folder of **finished videos**, and if you have them the **raw footage** some were cut from and the brand's **assets**. Pick nothing, and the agent looks in Resolve itself and asks.
@@ -337,15 +340,15 @@ Its notes on each example are kept as files next to the rules, in `~/LinkerEdit/
 **It is laid out like code.** A project is a repository of one video, and it gets its rules from the folders of its brand, sub-brand and series:
 
 ```
-~/LinkerEdit/collections/ferret-media/   the brand
-  SKILL.md                               what is always true for the brand
-  examples/                              the agent's notes on example videos
-~/LinkerEdit/collections/reels/          a series in it
-  SKILL.md                               how this kind of video is made
-~/LinkerEdit/projects/Reel 14/           a project in that series: a Git repository
-  PROJECT.md                             this video: brief, footage, decisions, feedback, status
-  resolve/                               its timelines as text, one save per turn
-  AGENTS.md                              written by Linker-Edit: everything above in one file, for the agent
+~/LinkerEdit/collections/ferret-media/              the brand
+  SKILL.md                                          what is always true for the brand
+  examples/                                         the agent's notes on example videos
+~/LinkerEdit/collections/reels/                     a series in it
+  SKILL.md                                          how this kind of video is made
+~/LinkerEdit/projects/Ferret Media/Reels/Reel 14/   a project in that series: a Git repository
+  PROJECT.md                                        this video: brief, footage, decisions, feedback, status
+  resolve/                                          its timelines as text, one save per turn
+  AGENTS.md                                         written by Linker-Edit: everything above in one file, for the agent
 ```
 
 The agent reads these files from the most general to the most specific, and the later one wins. It keeps `PROJECT.md` itself, so a new thread knows what the video is about, what is in the footage and what you already said. You can read and edit it under **Project file**, next to Preview and History, and each change is saved in the project's edit history. Rules from a training use the same headings for every brand. **Must** holds what can be measured, such as length and aspect ratio, and the agent checks its cut against it before it shows you.
