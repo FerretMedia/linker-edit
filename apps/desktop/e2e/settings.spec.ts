@@ -55,6 +55,7 @@ test("Escape closes a menu inside settings before settings", async ({ page }) =>
 
 for (const { width, height } of [
   { width: 1100, height: 800 },
+  { width: 1100, height: 400 },
   { width: 390, height: 844 },
 ]) {
   test(`settings fit their card, with nothing cut off or scrolling sideways, at ${width}x${height}`, async ({ page }) => {

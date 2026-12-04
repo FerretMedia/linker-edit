@@ -232,7 +232,7 @@
   onclick={(event) => pressedBackdrop && event.target === dialog && onClose()}
 >
   <div class="flex size-full max-h-[60rem] max-w-[80rem] overflow-hidden bg-background sm:rounded-2xl sm:border sm:shadow-2xl">
-    <nav class="flex w-14 shrink-0 flex-col border-r bg-sidebar md:w-60" aria-label="Settings">
+    <nav class="flex w-14 shrink-0 flex-col overflow-y-auto border-r bg-sidebar md:w-60" aria-label="Settings">
       {#if machines.length > 1}
         <!-- Like T3 Code's environments: each machine has its own settings. -->
         <ul class="flex flex-col gap-1 border-b p-2 pt-3" aria-label="Computers">
