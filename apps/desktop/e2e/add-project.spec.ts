@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { hasPython } from "../server/resolve/testing.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts puts a project folder at <tmp>/linker-edit-e2e/team/Promo.
@@ -57,6 +60,97 @@ test("a project comes from Resolve, Google Drive or a folder, never from Blackma
   await page.goto("/");
   await openAddProject(page);
   await expect(page.getByRole("tab")).toHaveText(["New", "Open in Resolve", "Resolve projects", "Google Drive", "Folder"]);
+});
+
+test.describe("from Resolve", () => {
+  // A server of its own with a stand-in Resolve that has Promo open, and Teaser in its library.
+  const port = 4393;
+  const home = path.join(os.tmpdir(), "linker-edit-e2e-add-project");
+  const projects = path.join(home, "projects");
+  const clients = path.join(home, "Clients");
+  let server: ChildProcess | undefined;
+
+  test.skip(!hasPython, "The stand-in Resolve runs its scripts in Python.");
+
+  test.beforeAll(async () => {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.mkdirSync(clients, { recursive: true });
+    const edit = { id: "t1", name: "Edit", video: [], audio: [] };
+    const library = { projects: ["Promo"], folders: { Archive: { projects: ["Teaser"] } } };
+    fs.writeFileSync(path.join(home, "resolve.json"), JSON.stringify({ project: { name: "Promo", id: "promo-id", current: "Edit", timelines: [edit] }, media: { name: "Master", clips: [], folders: [] }, library }));
+    // Resolve being found makes this an edit computer, whose speech engine is set up at once: these stand for it.
+    const tools = path.join(home, "tools");
+    fs.mkdirSync(path.join(tools, "models"), { recursive: true });
+    for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(tools, file), "");
+    const configFile = path.join(home, "linker-edit.config.json");
+    fs.writeFileSync(
+      configFile,
+      JSON.stringify({
+        port,
+        workspaceDir: path.join(home, "workspace"),
+        projectsDir: projects,
+        previewDir: path.join(home, "previews"),
+        transcriptsDir: path.join(home, "transcripts"),
+        toolsDir: tools,
+        whisperCli: path.join(tools, "whisper-cli"),
+      }),
+    );
+    server = spawn(process.execPath, ["server/index.ts"], {
+      env: {
+        ...process.env,
+        LINKER_EDIT_CONFIG: configFile,
+        LINKER_EDIT_FAKE_RESOLVE: path.join(home, "resolve.json"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await new Promise<void>((resolve, reject) => {
+      server!.stdout!.on("data", (chunk: Buffer) => {
+        if (chunk.toString().includes(`on http://127.0.0.1:${port}`)) resolve();
+      });
+      server!.on("exit", (code) => reject(new Error(`The add project test's server stopped (exit ${code}).`)));
+    });
+  });
+
+  test.afterAll(() => {
+    server?.kill();
+  });
+
+  const linkedIn = (folder: string) => {
+    const file = path.join(folder, "linker-edit.json");
+    return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as { resolve: unknown }).resolve : null;
+  };
+
+  test("a project from Resolve gets its folder where the user says, from the sidebar or Resolve projects", async ({ page }) => {
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const dialog = page.getByRole("dialog", { name: "Add project" });
+
+    // The open project, added from the sidebar, goes straight on to where its folder goes.
+    await page.getByRole("button", { name: "Add Promo, open in Resolve" }).click();
+    await expect(dialog.getByRole("tab")).toHaveCount(0);
+    const location = dialog.getByRole("button", { name: /^Location:/ });
+    await expect(location).toHaveAccessibleName(`Location: ${projects}. Change`);
+    await expect(dialog.getByText("New folder: Promo")).toBeVisible();
+    await location.click();
+    const picker = page.getByRole("dialog", { name: "Where the project's folder goes" });
+    await picker.getByRole("combobox", { name: "Location" }).fill(clients + path.sep);
+    await picker.getByRole("button", { name: "Choose folder" }).click();
+    await expect(location).toHaveAccessibleName(`Location: ${clients}. Change`);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => linkedIn(path.join(clients, "Promo"))).toMatchObject({ kind: "local", name: "Promo" });
+
+    // One from Resolve's library too, after going back to the list once.
+    await openAddProject(page);
+    await dialog.getByRole("tab", { name: "Resolve projects" }).click();
+    await dialog.getByRole("button", { name: /Teaser/ }).click();
+    await dialog.getByRole("button", { name: "Resolve projects" }).click();
+    await dialog.getByRole("button", { name: /Teaser/ }).click();
+    await expect(dialog.getByText("New folder: Teaser")).toBeVisible();
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => linkedIn(path.join(projects, "Teaser"))).toMatchObject({ kind: "local", name: "Teaser" });
+  });
 });
 
 function escape(value: string) {

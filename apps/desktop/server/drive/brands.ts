@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { folderName } from "../../shared/folder-name.ts";
 import type { DriveProject, DriveProjects } from "../../shared/protocol.ts";
 import { COLLECTION_FILE, collectionTexts, parseCollection, RULES_FILE, type SavedCollection } from "../collections/store.ts";
-import { folderName, PROJECT_FILE, type DriveLink } from "../projects/store.ts";
+import { PROJECT_FILE, type DriveLink } from "../projects/store.ts";
 import type { DriveClient } from "./client.ts";
 import { inParallel, placeOf, ROOT_FOLDER, scanDrive, type DriveTree, type TreeFolder } from "./tree.ts";
 

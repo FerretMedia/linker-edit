@@ -207,6 +207,8 @@ Resolve doesn't have to be running when you send a message. When the task needs 
 - **Folder:** a project folder from another computer, such as a teammate's edit history you cloned.
 - **Graphic** or **Graphic design**, at the top: a graphic made in GIMP or in Figma instead of a video; see [Graphics in GIMP](#graphics-in-gimp) and [Graphic designs in Figma](#graphic-designs-in-figma).
 
+Every project but one from **Folder** gets a folder of its own, named after it, in its **Location**: the computer's projects folder unless you pick another. Picking a project in **Open in Resolve** or **Resolve projects** goes on to its location, and **Create** adds it. **Add …, open in Resolve** at the top of the sidebar goes there too.
+
 Folder fields list the folders as you type, like T3 Code's **Add project**. Use ↑/↓ to choose a folder, and Enter or Tab to open it. Enter with no folder chosen picks the path you typed. Project folders are marked **Linker-Edit project**. The folders listed are on the project's computer, even when you use it from another one. For a project on the computer in front of you, **Browse…** in the desktop app also opens the system's folder dialog.
 
 A project with no Resolve project yet links itself to the one open in Resolve with its first message. To link it to another one later, open that one in Resolve and use **Project settings**. Projects stay linked when you rename them in Resolve.

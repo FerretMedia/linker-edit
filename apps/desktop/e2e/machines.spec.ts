@@ -100,7 +100,7 @@ test("a project is added on the computer chosen first, and settings are each com
   await page.getByRole("dialog").getByRole("textbox", { name: "Project name" }).fill("Launch film");
   await page.getByRole("button", { name: "Make", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(rig).toContainEqual({ type: "add_project", source: { kind: "new", name: "Launch film" } });
+  expect(rig).toContainEqual({ type: "add_project", source: { kind: "new", name: "Launch film", parent: template.setup!.folders.projects } });
   expect(here.filter((message) => message.type === "add_project")).toEqual([]);
 
   // Settings open on the computer of the open thread, now the rig's new project.

@@ -240,21 +240,24 @@ export interface ResolveLibrary {
   projects: LibraryProject[];
 }
 
-/** Where a new project comes from. */
+/**
+ * Where a new project comes from. Every source but a folder makes the project a folder of its own, named after it, in
+ * parent: a folder on the project's computer.
+ */
 export type ProjectSource =
-  | { kind: "open" }
-  | { kind: "library"; name: string; folder: string[]; database: ResolveDatabase | null }
+  | { kind: "open"; parent: string }
+  | { kind: "library"; name: string; folder: string[]; database: ResolveDatabase | null; parent: string }
   /** A new Resolve project, made in the database Resolve has open. Never in Blackmagic Cloud. */
-  | { kind: "new"; name: string }
+  | { kind: "new"; name: string; parent: string }
   /** A working folder that already has a linker-edit.json, such as a teammate's cloned history. */
   | { kind: "folder"; dir: string }
   /**
    * A graphic in GIMP: a blank one at a preset size, or a copy of a GIMP file on the server's computer or of a template
    * of the brand, sub-brand or series it goes in (or Your own), by name. What it's copied from stays as it is.
    */
-  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string } }
+  | { kind: "graphic"; name: string; from: { preset: GraphicPreset } | { file: string } | { template: string }; parent: string }
   /** A graphic design in Figma: one of the files Linker-Edit's plugin runs in, by its id, or null for the next one. */
-  | { kind: "design"; name: string; file: string | null };
+  | { kind: "design"; name: string; file: string | null; parent: string };
 
 /** What a computer can be for: managing your other computers, editing graphics in GIMP, editing video in Resolve. */
 export const COMPUTER_ROLES = ["manager", "graphics", "video"] as const;

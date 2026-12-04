@@ -77,6 +77,7 @@
     onSelect,
     onNewThread,
     onAddProject,
+    onAddOpen,
     onMirror,
     onProjectSettings,
     onSettings,
@@ -103,6 +104,8 @@
     onSelect: (machineId: string, threadId: string) => void;
     onNewThread: (machineId: string, projectId: string) => void;
     onAddProject: () => void;
+    /** Asks where the folder goes for the project open in the machine's Resolve. */
+    onAddOpen: (machineId: string) => void;
     /** Asks where a copy of a project on the machine's Google Drive goes. */
     onMirror: (machineId: string, folderId: string) => void;
     onProjectSettings: (machineId: string, projectId: string) => void;
@@ -650,7 +653,7 @@
         type="button"
         class="mt-1 flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         title="Resolve has this project open; add it to Linker-Edit"
-        onclick={() => sendHere({ type: "add_project", source: { kind: "open" } })}
+        onclick={() => meta && onAddOpen(meta.machineId)}
       >
         <Plus class="size-4 shrink-0 text-(--sidebar-icon-color)" />
         <span class="min-w-0 flex-1 truncate">Add <span class="font-medium text-sidebar-foreground">{unlinkedOpen}</span>, open in Resolve</span>

@@ -15,9 +15,9 @@ export function memoryProjectStore(initial: { project: SavedProject; threads?: S
         project: structuredClone(project),
         threads: [...(threads.get(project.id)?.values() ?? [])].map((thread) => structuredClone(thread)),
       })),
-    create(fields) {
+    create(fields, parent = "/projects") {
       next += 1;
-      const project: SavedProject = { icon: null, pinned: false, archived: false, ...structuredClone(fields), id: `project-${next}`, dir: `/projects/${next}` };
+      const project: SavedProject = { icon: null, pinned: false, archived: false, ...structuredClone(fields), id: `project-${next}`, dir: `${parent}/${next}` };
       projects.set(project.id, structuredClone(project));
       threads.set(project.id, new Map());
       return project;

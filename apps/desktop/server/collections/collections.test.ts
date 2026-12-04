@@ -403,10 +403,10 @@ describe("brands in the app", () => {
     expect(clients[1]!.toasts).toEqual([]);
 
     // Add project puts the new project where it was asked, and refuses a place that's gone before adding anything.
-    send({ type: "add_project", source: { kind: "library", name: "Promo", folder: [], database: null }, collectionId: series.id });
+    send({ type: "add_project", source: { kind: "library", name: "Promo", folder: [], database: null, parent: os.tmpdir() }, collectionId: series.id });
     const added = clients[1]!.state.projects.find((entry) => entry.name === "Promo")!;
     expect(projects.projects.get(added.id)!.collection).toEqual({ id: series.id, name: "Podcast" });
-    send({ type: "add_project", source: { kind: "library", name: "Trailer", folder: [], database: null }, collectionId: "gone" });
+    send({ type: "add_project", source: { kind: "library", name: "Trailer", folder: [], database: null, parent: os.tmpdir() }, collectionId: "gone" });
     expect(clients[0]!.toasts.at(-1)).toMatch(/is gone/);
     expect(clients[1]!.state.projects.some((entry) => entry.name === "Trailer")).toBe(false);
 
