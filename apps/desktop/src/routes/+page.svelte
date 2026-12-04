@@ -117,9 +117,7 @@
     { kind: "add"; mirror?: { machineId: string; folderId: string } } | { kind: "settings"; machineId: string; projectId: string } | null
   >(null);
 
-  // The settings page replaces the app while open; its address is "#settings/<section>", so Back closes it.
   let settings = $state<SettingsSection | null>(sectionFromHash(location.hash));
-  // The library page works the same way, at "#library" or "#library/project", and the Brands page at "#brands".
   let library = $state<LibraryTab | null>(libraryTabFromHash(location.hash));
   let brands = $state(location.hash === BRANDS_HASH);
   // The usage page opens over the app, like T3 Code's, at "#usage".
@@ -174,7 +172,7 @@
       event.preventDefault();
       if (usage) closeSettings();
       else location.hash = "#usage";
-    } else if (event.key === "Escape" && (settings || library || brands) && !document.querySelector("dialog[open]")) {
+    } else if (event.key === "Escape" && (library || brands) && !document.querySelector("dialog[open]")) {
       closeSettings();
     }
   }
@@ -460,22 +458,6 @@
 
 {#if !machines.loaded}
   <div class="title-bar grid h-full place-items-center text-sm text-muted-foreground">Connecting to the Linker-Edit server…</div>
-{:else if settings && settingsMachine && settingsApp}
-  {@const shown = settingsMachine}
-  <SettingsPage
-    app={settingsApp}
-    host={shown.host}
-    machines={sidebarMachines}
-    machineId={shown.id}
-    onMachine={(id) => (settingsMachineId = id)}
-    section={settings}
-    onSection={showSection}
-    onLibrary={() => openLibrary()}
-    onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
-    send={(message) => shown.server.send(message)}
-    importSkills={(id, from) => shown.server.importSkills(id, from)}
-    onClose={closeSettings}
-  />
 {:else if brands && settingsMachine && settingsApp}
   {@const shown = settingsMachine}
   <BrandsPage
@@ -950,6 +932,24 @@
   {/if}
   {#if usage && app}
     <UsagePage host={server.host} computer={app.computer} onClose={closeSettings} />
+  {/if}
+
+  {#if settings && settingsMachine && settingsApp}
+    {@const shown = settingsMachine}
+    <SettingsPage
+      app={settingsApp}
+      host={shown.host}
+      machines={sidebarMachines}
+      machineId={shown.id}
+      onMachine={(id) => (settingsMachineId = id)}
+      section={settings}
+      onSection={showSection}
+      onLibrary={() => openLibrary()}
+      onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
+      send={(message) => shown.server.send(message)}
+      importSkills={(id, from) => shown.server.importSkills(id, from)}
+      onClose={closeSettings}
+    />
   {/if}
 {/if}
 

@@ -74,7 +74,7 @@ test("a role turned off takes its projects out of the sidebar, and one role stay
       await role(name).click();
       await expect(role(name)).toHaveAttribute("aria-checked", String(on));
     }
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
   }
   await expect(folder("Launch")).toBeVisible();
   await expect(folder("Cover")).toBeVisible();

@@ -162,6 +162,37 @@
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.75rem);
 }
 
+.settings-modal {
+  &::backdrop {
+    background: color-mix(in srgb, var(--background) 60%, transparent);
+    backdrop-filter: blur(4px);
+  }
+  :where(.dark) &::backdrop {
+    background: color-mix(in srgb, var(--background) 64%, transparent);
+  }
+  & > div {
+    transition:
+      opacity 150ms ease-out,
+      scale 150ms ease-out;
+    @starting-style {
+      opacity: 0;
+      scale: 0.985;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+}
+
+:root:has(.settings-modal:modal) {
+  overflow: hidden;
+}
+
+/* Electron's titleBarOverlay (52px in desktop/main.ts) paints over top-layer dialogs and would cover the close button. */
+[data-title-bar] .settings-modal {
+  padding-top: 3.25rem;
+}
+
 /* Assistant markdown, sized for the chat column. */
 .prose-chat {
   font-size: 0.875rem;
