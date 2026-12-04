@@ -135,6 +135,18 @@
   button:not(:disabled) {
     cursor: pointer;
   }
+
+  /* A select's list is the system's, white in the desktop window even in dark mode, and its options
+     inherit the select's light text there. */
+  option,
+  optgroup {
+    background-color: var(--card);
+    color: var(--foreground);
+  }
+
+  option:disabled {
+    color: var(--muted-foreground);
+  }
 }
 
 /*
