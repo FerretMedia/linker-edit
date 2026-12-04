@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
-  import Cloud from "@lucide/svelte/icons/cloud";
   import CloudDownload from "@lucide/svelte/icons/cloud-download";
   import FilePlus from "@lucide/svelte/icons/file-plus-2";
   import FolderInput from "@lucide/svelte/icons/folder-input";
@@ -14,7 +13,7 @@
   import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
-  import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, LIBRARY_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { MachineConnection } from "#lib/machines.svelte.ts";
   import { rolesOf } from "#lib/roles.ts";
   import Dialog from "./Dialog.svelte";
@@ -63,7 +62,6 @@
     { value: "new", label: "New", Icon: FilePlus },
     { value: "open", label: "Open in Resolve", Icon: MonitorUp },
     { value: "library", label: "Database", Icon: HardDrive },
-    { value: "cloud", label: "Cloud", Icon: Cloud },
     { value: "drive", label: "Google Drive", Icon: CloudDownload },
     { value: "folder", label: "Folder", Icon: FolderInput },
   ] as const;
@@ -90,7 +88,6 @@
   }
   let filter = $state("");
   let newName = $state("");
-  let cloudName = $state("");
   let folder = $state("");
   let folderStatus = $state<{ exists: boolean; isProject: boolean } | null>(null);
   const folderHint = $derived.by(() => {
@@ -550,24 +547,6 @@
             {/if}
           </p>
         {/if}
-      {:else if tab === "cloud"}
-        <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-          Project name, exactly as in Resolve
-          <input class={field} bind:value={cloudName} />
-        </label>
-        <p class="text-xs text-muted-foreground">
-          You open {LIBRARY_LABEL.cloud} projects in Resolve's Project Manager yourself: {LIBRARY_LABEL.cloud}'s terms don't allow scripts
-          to use it, so Linker-Edit never opens, creates or uploads cloud projects. If the project is open in Resolve now, add it from
-          Open in Resolve instead.
-        </p>
-        <button
-          type="button"
-          class="h-8 self-end rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          disabled={!cloudName.trim()}
-          onclick={() => add({ kind: "cloud", name: cloudName.trim() })}
-        >
-          Add
-        </button>
       {:else if tab === "drive"}
         {#if googleDrive.state !== "signed_in"}
           <p class="text-sm text-muted-foreground">

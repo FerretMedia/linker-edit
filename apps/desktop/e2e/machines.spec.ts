@@ -96,11 +96,11 @@ test("a project is added on the computer chosen first, and settings are each com
   await computers.getByRole("button", { name: /Edit-Rig/ }).click();
 
   await expect(page.getByRole("dialog").getByRole("button", { name: "On Edit-Rig", exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Cloud" }).click();
-  await page.getByRole("dialog").getByRole("textbox").fill("Launch film");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("tab", { name: "New" }).click();
+  await page.getByRole("dialog").getByRole("textbox", { name: "Project name" }).fill("Launch film");
+  await page.getByRole("button", { name: "Make", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(rig).toContainEqual({ type: "add_project", source: { kind: "cloud", name: "Launch film" } });
+  expect(rig).toContainEqual({ type: "add_project", source: { kind: "new", name: "Launch film" } });
   expect(here.filter((message) => message.type === "add_project")).toEqual([]);
 
   // Settings open on the computer of the open thread, now the rig's new project.

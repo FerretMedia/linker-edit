@@ -53,12 +53,10 @@ test("the sidebar doesn't say there are no projects while they load", async ({ p
   await expect(page.getByRole("button", { name: /^Projects/ })).toBeVisible();
 });
 
-test("a cloud project is added by name only, and says you open it in Resolve yourself", async ({ page }) => {
+test("a project comes from Resolve, Google Drive or a folder, never from Blackmagic Cloud by name", async ({ page }) => {
   await page.goto("/");
   await openAddProject(page);
-  await page.getByRole("tab", { name: "Cloud" }).click();
-  await expect(page.getByRole("combobox", { name: "Media folder" })).toHaveCount(0);
-  await expect(page.getByText("open Blackmagic Cloud projects in Resolve's Project Manager yourself")).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveText(["New", "Open in Resolve", "Database", "Google Drive", "Folder"]);
 });
 
 function escape(value: string) {

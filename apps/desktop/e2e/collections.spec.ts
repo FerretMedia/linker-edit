@@ -53,8 +53,8 @@ test("a project goes in a series inside a sub-brand of a brand, and gets the bra
   await openAddProject(page);
   await page.getByRole("combobox", { name: "Brand", exact: true }).selectOption({ label: "Ferret Media" });
   await page.getByRole("combobox", { name: "Sub-brand or series" }).selectOption({ label: "Shorts / Weekly" });
-  await page.getByRole("tab", { name: "Cloud" }).click();
-  await page.getByRole("textbox", { name: "Project name, exactly as in Resolve" }).fill("Brand promo");
+  await page.getByRole("radio", { name: "Graphic", exact: true }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Brand promo");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 

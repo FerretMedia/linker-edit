@@ -1456,13 +1456,7 @@ export function createApp(options: AppOptions) {
     return !dbA || !dbB || (dbA.name === dbB.name && (dbA.host ?? "") === (dbB.host ?? ""));
   }
 
-  function linkFromSource(source: Exclude<ProjectSource, { kind: "open" | "folder" | "new" | "graphic" | "design" }>): { link: ResolveLink; local: LocalLink } {
-    if (source.kind === "cloud") {
-      return {
-        link: { kind: "cloud", name: source.name.trim(), projectId: null },
-        local: {},
-      };
-    }
+  function linkFromSource(source: Extract<ProjectSource, { kind: "library" }>): { link: ResolveLink; local: LocalLink } {
     return {
       link: { kind: linkKind(source.database), name: source.name, projectId: null },
       local: { ...(source.database ? { database: source.database } : {}), folder: source.folder },
@@ -1669,7 +1663,7 @@ export function createApp(options: AppOptions) {
         next = linkFromOpen(open);
       } else {
         if (!source.name.trim()) {
-          toast(client, source.kind === "cloud" ? "A cloud project needs its name." : "Pick a project.");
+          toast(client, "Pick a project.");
           return;
         }
         next = linkFromSource(source);

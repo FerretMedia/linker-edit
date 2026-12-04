@@ -20,6 +20,7 @@ import type {
   ModelChoice,
   PlayableTimeline,
   Provider,
+  ResolveDatabase,
   ResolveLibrary,
   ResolveStatus,
   ServerMessage,
@@ -102,14 +103,14 @@ function setup(...scripts: Script[]) {
   return setupWith({}, ...scripts);
 }
 
-function connected(project: string | null, projectId: string | null = null): ResolveStatus {
+function connected(project: string | null, projectId: string | null = null, database: ResolveDatabase = { type: "Disk", name: "Local Database" }): ResolveStatus {
   return {
     state: "connected",
     product: "DaVinci Resolve Studio",
     version: "21",
     project,
     projectId,
-    database: { type: "Disk", name: "Local Database" },
+    database,
     timeline: null,
   };
 }
@@ -1361,9 +1362,10 @@ describe("app projects", () => {
     expect(client.state.projects[0]).toMatchObject({ name: "Doc v2", open: true });
   });
 
-  it("adds projects from Resolve, its database and Blackmagic Cloud, once each", async () => {
+  it("adds projects from Resolve and its database once each, and a Blackmagic Cloud project while it is open in Resolve", async () => {
     const store = memoryProjectStore([{ project: { ...workspaceProject } }]);
-    const { app, client, send } = setupWith({ store, checkResolve: async () => connected("Promo", "promo-id") });
+    const resolve = resolveWith(connected("Promo", "promo-id"));
+    const { app, client, send } = setupWith({ store, checkResolve: resolve.checkResolve });
     await app.refreshResolve();
 
     send({ type: "add_project", source: { kind: "open" } });
@@ -1377,15 +1379,17 @@ describe("app projects", () => {
     send({ type: "add_project", source: { kind: "open" } });
     expect(client.toasts).toEqual(['"Promo" is already in Linker-Edit.']);
 
-    send({ type: "add_project", source: { kind: "cloud", name: " " } });
-    expect(client.toasts.at(-1)).toBe("A cloud project needs its name.");
-    send({ type: "add_project", source: { kind: "cloud", name: "Client X" } });
+    resolve.current.status = connected("Client X", "cx-id", { type: "Cloud", name: "Studio" });
+    await app.refreshResolve();
+    send({ type: "add_project", source: { kind: "open" } });
+    send({ type: "add_project", source: { kind: "library", name: " ", folder: [], database: null } });
+    expect(client.toasts.at(-1)).toBe("Pick a project.");
     send({
       type: "add_project",
       source: { kind: "library", name: "Old", folder: ["2025"], database: { type: "PostgreSQL", name: "Team", host: "10.0.0.5" } },
     });
     expect(client.state.projects.slice(2)).toMatchObject([
-      { name: "Client X", link: { kind: "cloud", projectId: null }, local: {} },
+      { name: "Client X", link: { kind: "cloud", projectId: "cx-id" }, local: { database: { type: "Cloud", name: "Studio" } } },
       { name: "Old", link: { kind: "network" }, local: { folder: ["2025"], database: { name: "Team" } } },
     ]);
     expect(store.projects.size).toBe(4);
