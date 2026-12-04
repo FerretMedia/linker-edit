@@ -122,7 +122,13 @@
 
 <svelte:window
   onpointerdown={(event) => menu && !root.contains(event.target as Node) && (menu = false)}
-  onkeydown={(event) => event.key === "Escape" && (menu = false)}
+  onkeydown={(event) => {
+    // preventDefault() suppresses an ancestor <dialog>'s native Escape cancel.
+    if (event.key === "Escape" && menu) {
+      event.preventDefault();
+      menu = false;
+    }
+  }}
 />
 
 <div
@@ -207,7 +213,12 @@
         spellcheck="false"
         autofocus
         bind:value={gitLink}
-        onkeydown={(event) => event.key === "Escape" && (gitLink = null)}
+        onkeydown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            gitLink = null;
+          }
+        }}
       />
       <button
         type="submit"

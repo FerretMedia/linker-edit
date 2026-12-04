@@ -69,7 +69,7 @@ test("a pinned thread is settled out of the inbox, found again, and the project 
   // Project folders, T3 Code's other layout, are a setting of this window.
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("switch", { name: "Group threads into project folders" }).click();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
   await expect(sidebar.getByTestId("sidebar-project-folder").filter({ hasText: "Sidebar" })).toBeVisible();
   await expect(sidebar.getByTestId("sidebar-row-folder").filter({ hasText: "Trailer for the launch" })).toBeVisible();
 });

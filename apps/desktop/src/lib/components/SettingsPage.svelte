@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import AudioLines from "@lucide/svelte/icons/audio-lines";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import Check from "@lucide/svelte/icons/check";
@@ -18,6 +17,7 @@
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import UserRound from "@lucide/svelte/icons/user-round";
+  import X from "@lucide/svelte/icons/x";
   import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, isAgentInstalling, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
@@ -72,6 +72,14 @@
     importSkills: (id: string | null, from: SkillImport) => Promise<SkillImportResult | { error: string }>;
     onClose: () => void;
   } = $props();
+
+  let dialog: HTMLDialogElement;
+  let pressedBackdrop = false;
+  $effect(() => {
+    dialog.showModal();
+    // showModal() focuses the first button inside the dialog; focus the dialog itself to avoid a :focus-visible ring on keyboard open.
+    dialog.focus();
+  });
 
   const ICONS = {
     general: Settings2,
@@ -211,542 +219,562 @@
   </span>
 {/snippet}
 
-<div class="title-bar-row flex h-full flex-col md:flex-row">
-  <nav class="flex shrink-0 flex-col border-b bg-sidebar md:w-60 md:border-r md:border-b-0" aria-label="Settings">
-    <div class="title-bar title-bar-start flex h-13 shrink-0 items-center px-2">
-      <button
-        type="button"
-        class="flex h-8 items-center gap-2 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        title="Back (Esc)"
-        onclick={onClose}
-      >
-        <ArrowLeft class="size-4" />
-        Back
-      </button>
-    </div>
-    {#if machines.length > 1}
-      <!-- Like T3 Code's environments: each machine has its own settings. -->
-      <ul class="flex gap-1 overflow-x-auto border-b px-2 pb-2 md:mb-2 md:flex-col md:overflow-visible" aria-label="Computers">
-        {#each machines as entry (entry.id)}
-          <li class="shrink-0">
+<dialog
+  bind:this={dialog}
+  class="settings-modal fixed inset-0 m-0 size-full max-h-none max-w-none items-center justify-center bg-transparent p-0 text-foreground outline-none open:flex sm:p-6 lg:p-10"
+  aria-label="Settings"
+  tabindex="-1"
+  oncancel={(event) => {
+    event.preventDefault();
+    onClose();
+  }}
+  onpointerdown={(event) => (pressedBackdrop = event.target === dialog)}
+  onclick={(event) => pressedBackdrop && event.target === dialog && onClose()}
+>
+  <div class="flex size-full max-h-[60rem] max-w-[80rem] overflow-hidden bg-background sm:rounded-2xl sm:border sm:shadow-2xl">
+    <nav class="flex w-14 shrink-0 flex-col overflow-y-auto border-r bg-sidebar md:w-60" aria-label="Settings">
+      {#if machines.length > 1}
+        <!-- Like T3 Code's environments: each machine has its own settings. -->
+        <ul class="flex flex-col gap-1 border-b p-2 pt-3" aria-label="Computers">
+          {#each machines as entry (entry.id)}
+            <li>
+              <button
+                type="button"
+                class="flex h-8 w-full items-center justify-center gap-2.5 rounded-lg text-left text-sm whitespace-nowrap transition-colors disabled:opacity-50 md:justify-start md:px-2.5 {entry.id ===
+                machineId
+                  ? 'bg-sidebar-row-active font-medium text-foreground shadow-[0_0_0_1px_var(--border)]'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground disabled:hover:bg-transparent'}"
+                aria-label={entry.status === "connected" ? entry.name : `${entry.name}, ${entry.status}`}
+                aria-current={entry.id === machineId ? "true" : undefined}
+                disabled={entry.status !== "connected"}
+                title={entry.status === "connected" ? `Settings of Linker-Edit on ${entry.name}` : `${entry.name} is ${entry.status}`}
+                onclick={() => onMachine(entry.id)}
+              >
+                <Monitor class="size-4 shrink-0" />
+                <span class="hidden min-w-0 flex-1 truncate md:inline">{entry.name}</span>
+                {#if entry.status !== "connected"}
+                  <span class="hidden shrink-0 text-2xs md:inline">{entry.status}</span>
+                {/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <ul class="flex flex-col gap-1 p-2 pt-3">
+        {#each sections as entry (entry.id)}
+          {@const Icon = ICONS[entry.id]}
+          <li>
             <button
               type="button"
-              class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm whitespace-nowrap transition-colors disabled:opacity-50 {entry.id ===
-              machineId
+              class="flex h-8 w-full items-center justify-center gap-2.5 rounded-lg text-left text-sm whitespace-nowrap transition-colors md:justify-start md:px-2.5 {entry.id === current
                 ? 'bg-sidebar-row-active font-medium text-foreground shadow-[0_0_0_1px_var(--border)]'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground disabled:hover:bg-transparent'}"
-              aria-current={entry.id === machineId ? "true" : undefined}
-              disabled={entry.status !== "connected"}
-              title={entry.status === "connected" ? `Settings of Linker-Edit on ${entry.name}` : `${entry.name} is ${entry.status}`}
-              onclick={() => onMachine(entry.id)}
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
+              aria-label={entry.label}
+              title={entry.label}
+              aria-current={entry.id === current ? "page" : undefined}
+              onclick={() => onSection(entry.id)}
             >
-              <Monitor class="size-4 shrink-0" />
-              <span class="min-w-0 flex-1 truncate">{entry.name}</span>
-              {#if entry.status !== "connected"}
-                <span class="shrink-0 text-2xs">{entry.status}</span>
-              {/if}
+              <Icon class="size-4 shrink-0" />
+              <span class="hidden md:inline">{entry.label}</span>
             </button>
           </li>
         {/each}
-      </ul>
-    {/if}
-    <ul class="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-      {#each sections as entry (entry.id)}
-        {@const Icon = ICONS[entry.id]}
-        <li class="shrink-0">
-          <button
-            type="button"
-            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm whitespace-nowrap transition-colors {entry.id === current
-              ? 'bg-sidebar-row-active font-medium text-foreground shadow-[0_0_0_1px_var(--border)]'
-              : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
-            aria-current={entry.id === current ? "page" : undefined}
-            onclick={() => onSection(entry.id)}
-          >
-            <Icon class="size-4 shrink-0" />
-            {entry.label}
-          </button>
-        </li>
-      {/each}
-      {#if onLibrary}
-        <li class="shrink-0 md:mt-2 md:border-t md:pt-2">
-          <button
-            type="button"
-            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onclick={onLibrary}
-          >
-            <Library class="size-4 shrink-0" />
-            Library
-          </button>
-        </li>
-      {/if}
-      {#if onSignOut}
-        <li class="shrink-0 md:mt-2 md:border-t md:pt-2">
-          <button
-            type="button"
-            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            title="Signs this browser out of Linker; your computers keep running"
-            onclick={onSignOut}
-          >
-            <LogOut class="size-4 shrink-0" />
-            Sign out
-          </button>
-        </li>
-      {/if}
-    </ul>
-    <p class="mt-auto hidden px-4 py-3 text-2xs text-muted-foreground md:block">
-      Settings of Linker-Edit on <span class="text-foreground">{app.computer}</span>
-    </p>
-  </nav>
-
-  <main class="flex min-h-0 min-w-0 flex-1 flex-col">
-    <header class="title-bar flex h-13 shrink-0 items-center border-b px-5 md:px-8">
-      <h1 class="text-sm font-medium">{title}</h1>
-    </header>
-
-    <div class="min-h-0 flex-1 overflow-y-auto">
-      <div class="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8">
-        {#if current === "general"}
-          <SettingsGroup
-            title="This computer"
-            description="What {app.computer} is for. Each role turns its part of Linker-Edit on here, and one always stays on."
-          >
-            {#if app.roles}
-              {@const on = app.roles}
-              <div class="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-                {#each COMPUTER_ROLES as role (role)}
-                  {@const { label, description, Icon } = ROLES[role]}
-                  {@const checked = on.includes(role)}
-                  <label class="flex cursor-pointer flex-col gap-3 p-4 has-disabled:cursor-default">
-                    <span class="flex items-center justify-between gap-3">
-                      <Icon class="size-4 {checked ? 'text-primary' : 'text-muted-foreground'}" />
-                      <Switch
-                        {label}
-                        {checked}
-                        disabled={checked && on.length === 1}
-                        onChange={(next) => send({ type: "set_roles", roles: next ? [...on, role] : on.filter((entry) => entry !== role) })}
-                      />
-                    </span>
-                    <span>
-                      <span class="block text-sm">{label}</span>
-                      <span class="mt-0.5 block text-xs text-muted-foreground">{description}</span>
-                    </span>
-                  </label>
-                {/each}
-              </div>
-            {:else}
-              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't say what the computer is for yet." />
-            {/if}
-          </SettingsGroup>
-
-          <SettingsGroup title="Appearance">
-            <SettingsRow label="Theme" description="Kept per window, so each of your computers can have its own.">
-              <Segmented
-                label="Theme"
-                options={[
-                  { value: "system", label: "System" },
-                  { value: "light", label: "Light" },
-                  { value: "dark", label: "Dark" },
-                ]}
-                value={theme}
-                onChange={pickTheme}
-              />
-            </SettingsRow>
-          </SettingsGroup>
-
-          <SettingsGroup title="Sidebar">
-            <SettingsRow
-              label="Group threads into project folders"
-              description="A folder per project instead of one list of every project's threads. Pinned threads stay on top, Snoozed and Settled below the folders, and running threads stay in their folder. Kept per window."
+        {#if onLibrary}
+          <li class="mt-2 border-t pt-2">
+            <button
+              type="button"
+              class="flex h-8 w-full items-center justify-center gap-2.5 rounded-lg text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:justify-start md:px-2.5"
+              aria-label="Library"
+              title="Library"
+              onclick={onLibrary}
             >
-              <Switch label="Group threads into project folders" checked={sidebarPrefs.folders} onChange={(folders) => sidebarPrefs.setFolders(folders)} />
-            </SettingsRow>
-            <!-- Older Linker-Edits don't settle threads by themselves. -->
-            {#if app.autoSettleAfterDays !== undefined}
-              <SettingsRow
-                label="Settle quiet threads"
-                description="Threads with no activity for this long move to Settled by themselves. Writing in one brings it back. Each computer has its own."
-              >
-                <Switch
-                  label="Settle quiet threads"
-                  checked={app.autoSettleAfterDays !== null}
-                  onChange={(on) => send({ type: "set_auto_settle", days: on ? AUTO_SETTLE_DAYS.default : null })}
+              <Library class="size-4 shrink-0" />
+              <span class="hidden md:inline">Library</span>
+            </button>
+          </li>
+        {/if}
+        {#if onSignOut}
+          <li class="mt-2 border-t pt-2">
+            <button
+              type="button"
+              class="flex h-8 w-full items-center justify-center gap-2.5 rounded-lg text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:justify-start md:px-2.5"
+              aria-label="Sign out"
+              title="Signs this browser out of Linker; your computers keep running"
+              onclick={onSignOut}
+            >
+              <LogOut class="size-4 shrink-0" />
+              <span class="hidden md:inline">Sign out</span>
+            </button>
+          </li>
+        {/if}
+      </ul>
+      <p class="mt-auto hidden px-4 py-3 text-2xs text-muted-foreground md:block">
+        Settings of Linker-Edit on <span class="text-foreground">{app.computer}</span>
+      </p>
+    </nav>
+
+    <main class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header class="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-5 md:pl-8">
+        <h1 class="min-w-0 truncate text-sm font-medium">
+          {title}
+          {#if machines.length > 1}<span class="font-normal text-muted-foreground md:hidden"> · {app.computer}</span>{/if}
+        </h1>
+        <button
+          type="button"
+          class="ml-auto flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          aria-label="Close"
+          title="Close (Esc)"
+          onclick={onClose}
+        >
+          <X class="size-4" />
+        </button>
+      </header>
+
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <div class="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8">
+          {#if current === "general"}
+            <SettingsGroup
+              title="This computer"
+              description="What {app.computer} is for. Each role turns its part of Linker-Edit on here, and one always stays on."
+            >
+              {#if app.roles}
+                {@const on = app.roles}
+                <div class="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                  {#each COMPUTER_ROLES as role (role)}
+                    {@const { label, description, Icon } = ROLES[role]}
+                    {@const checked = on.includes(role)}
+                    <label class="flex cursor-pointer flex-col gap-3 p-4 has-disabled:cursor-default">
+                      <span class="flex items-center justify-between gap-3">
+                        <Icon class="size-4 {checked ? 'text-primary' : 'text-muted-foreground'}" />
+                        <Switch
+                          {label}
+                          {checked}
+                          disabled={checked && on.length === 1}
+                          onChange={(next) => send({ type: "set_roles", roles: next ? [...on, role] : on.filter((entry) => entry !== role) })}
+                        />
+                      </span>
+                      <span>
+                        <span class="block text-sm">{label}</span>
+                        <span class="mt-0.5 block text-xs text-muted-foreground">{description}</span>
+                      </span>
+                    </label>
+                  {/each}
+                </div>
+              {:else}
+                <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't say what the computer is for yet." />
+              {/if}
+            </SettingsGroup>
+
+            <SettingsGroup title="Appearance">
+              <SettingsRow label="Theme" description="Kept per window, so each of your computers can have its own.">
+                <Segmented
+                  label="Theme"
+                  options={[
+                    { value: "system", label: "System" },
+                    { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
+                  ]}
+                  value={theme}
+                  onChange={pickTheme}
                 />
               </SettingsRow>
-              {#if app.autoSettleAfterDays !== null}
-                <SettingsRow label="Days without activity" description="From {AUTO_SETTLE_DAYS.min} to {AUTO_SETTLE_DAYS.max}.">
-                  <input
-                    type="number"
-                    min={AUTO_SETTLE_DAYS.min}
-                    max={AUTO_SETTLE_DAYS.max}
-                    value={app.autoSettleAfterDays}
-                    aria-label="Days without activity before a thread settles"
-                    class="h-8 w-20 rounded-md border bg-transparent px-2.5 text-sm tabular-nums outline-none focus:border-primary"
-                    onchange={(event) => {
-                      const days = Number(event.currentTarget.value);
-                      if (Number.isInteger(days) && days >= AUTO_SETTLE_DAYS.min && days <= AUTO_SETTLE_DAYS.max) send({ type: "set_auto_settle", days });
-                      else event.currentTarget.value = String(app.autoSettleAfterDays);
-                    }}
+            </SettingsGroup>
+
+            <SettingsGroup title="Sidebar">
+              <SettingsRow
+                label="Group threads into project folders"
+                description="A folder per project instead of one list of every project's threads. Pinned threads stay on top, Snoozed and Settled below the folders, and running threads stay in their folder. Kept per window."
+              >
+                <Switch label="Group threads into project folders" checked={sidebarPrefs.folders} onChange={(folders) => sidebarPrefs.setFolders(folders)} />
+              </SettingsRow>
+              <!-- Older Linker-Edits don't settle threads by themselves. -->
+              {#if app.autoSettleAfterDays !== undefined}
+                <SettingsRow
+                  label="Settle quiet threads"
+                  description="Threads with no activity for this long move to Settled by themselves. Writing in one brings it back. Each computer has its own."
+                >
+                  <Switch
+                    label="Settle quiet threads"
+                    checked={app.autoSettleAfterDays !== null}
+                    onChange={(on) => send({ type: "set_auto_settle", days: on ? AUTO_SETTLE_DAYS.default : null })}
                   />
                 </SettingsRow>
+                {#if app.autoSettleAfterDays !== null}
+                  <SettingsRow label="Days without activity" description="From {AUTO_SETTLE_DAYS.min} to {AUTO_SETTLE_DAYS.max}.">
+                    <input
+                      type="number"
+                      min={AUTO_SETTLE_DAYS.min}
+                      max={AUTO_SETTLE_DAYS.max}
+                      value={app.autoSettleAfterDays}
+                      aria-label="Days without activity before a thread settles"
+                      class="h-8 w-20 rounded-md border bg-transparent px-2.5 text-sm tabular-nums outline-none focus:border-primary"
+                      onchange={(event) => {
+                        const days = Number(event.currentTarget.value);
+                        if (Number.isInteger(days) && days >= AUTO_SETTLE_DAYS.min && days <= AUTO_SETTLE_DAYS.max) send({ type: "set_auto_settle", days });
+                        else event.currentTarget.value = String(app.autoSettleAfterDays);
+                      }}
+                    />
+                  </SettingsRow>
+                {/if}
               {/if}
-            {/if}
-          </SettingsGroup>
-        {:else if current === "agents"}
-          {#if app.agents}
-            <AgentsSettings agents={app.agents} computer={onThisComputer ? null : app.computer} {send} />
-          {:else}
-            <SettingsGroup title="Agents">
-              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't show its agents yet." />
             </SettingsGroup>
-          {/if}
+          {:else if current === "agents"}
+            {#if app.agents}
+              <AgentsSettings agents={app.agents} computer={onThisComputer ? null : app.computer} {send} />
+            {:else}
+              <SettingsGroup title="Agents">
+                <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't show its agents yet." />
+              </SettingsGroup>
+            {/if}
 
-          <SettingsGroup title="New threads">
-            <SettingsRow label="Start with" description="You can switch agent and model in any thread, even mid-chat.">
-              <!-- A select, not segments like Approvals: each option names a model and effort too. -->
-              <select
-                class="h-8 max-w-64 rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary"
-                aria-label="New threads start with"
-                value={app.defaultProvider}
-                onchange={(event) => send({ type: "set_default_provider", provider: event.currentTarget.value as Provider })}
-              >
-                {#each startWithOptions as option (option.value)}
-                  <option value={option.value} disabled={option.disabled}>{option.label}</option>
-                {/each}
-              </select>
-            </SettingsRow>
-            <SettingsRow
-              label="Approvals"
-              description={app.approvalMode === "auto"
-                ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
-                : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
-            >
-              <Segmented
+            <SettingsGroup title="New threads">
+              <SettingsRow label="Start with" description="You can switch agent and model in any thread, even mid-chat.">
+                <!-- A select, not segments like Approvals: each option names a model and effort too. -->
+                <select
+                  class="h-8 max-w-64 rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary"
+                  aria-label="New threads start with"
+                  value={app.defaultProvider}
+                  onchange={(event) => send({ type: "set_default_provider", provider: event.currentTarget.value as Provider })}
+                >
+                  {#each startWithOptions as option (option.value)}
+                    <option value={option.value} disabled={option.disabled}>{option.label}</option>
+                  {/each}
+                </select>
+              </SettingsRow>
+              <SettingsRow
                 label="Approvals"
-                options={[
-                  { value: "auto", label: "Full access" },
-                  { value: "ask", label: "Supervised" },
-                ]}
-                value={app.approvalMode}
-                onChange={(mode) => send({ type: "set_approval_mode", mode })}
-              />
-            </SettingsRow>
-          </SettingsGroup>
-        {:else if current === "skills"}
-          <SettingsGroup title="Your own skills" description="For every project, with or without a brand. A brand, sub-brand or series has skills of its own on the Brands page.">
-            {#if app.ownSkills}
-              <SkillsList
-                skills={app.ownSkills}
-                shared={app.skills ?? []}
-                about="How one kind of work is done, such as color grading. The agent sees the list and reads a skill only when the work needs it."
-                sync={app.ownSkillsSync}
-                onImport={(from) => importSkills(null, from)}
-                onRemove={(name) => send({ type: "remove_skill", id: null, name })}
-              />
-            {:else}
-              <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't import skills yet." />
-            {/if}
-          </SettingsGroup>
-        {:else if current === "resolve"}
-          <SettingsGroup title="Status">
-            <SettingsRow label={status.title}>
-              {#snippet detail()}
-                <p class="mt-0.5 flex items-start gap-2 text-xs text-muted-foreground">
-                  <span class="mt-1 size-2 shrink-0 rounded-full {status.tone}"></span>
-                  <span>{status.detail || "Checked every 15 seconds while Linker-Edit is idle."}</span>
-                </p>
-              {/snippet}
-              <button type="button" class="{button} flex items-center gap-1.5" onclick={() => send({ type: "refresh_resolve" })}>
-                <RefreshCw class="size-3.5" />
-                Refresh
-              </button>
-            </SettingsRow>
-          </SettingsGroup>
-
-          <SettingsGroup title={app.computer} description="DaVinci Resolve Studio 21.1.2 or newer, with External scripting set to Local.">
-            <SettingsRow
-              label="{app.computer} is a video editor"
-              description="So Resolve is set up here, and the speech engine too. What the computer is for is in General."
-            >
-              <button type="button" class={button} onclick={() => onSection("general")}>Change</button>
-            </SettingsRow>
-            {#if app.setup}
-              <SettingsRow
-                label="Resolve's MCP server"
-                description={app.setup.resolveMcp
-                  ? "How Linker-Edit drives Resolve. It comes with Resolve Studio."
-                  : "Not found. Install Resolve Studio, or set resolveMcp in the config file to where it is, then restart Linker-Edit."}
+                description={app.approvalMode === "auto"
+                  ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
+                  : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
               >
-                {#snippet detail()}
-                  {#if app.setup?.resolveMcp}{@render path(app.setup.resolveMcp)}{/if}
-                {/snippet}
-              </SettingsRow>
-            {/if}
-          </SettingsGroup>
-        {:else if current === "figma"}
-          {#if app.figma}
-            <SettingsGroup title="Status">
-              <SettingsRow
-                label={app.figma.state === "connected" ? `Running in ${app.figma.files.length === 1 ? "1 file" : `${app.figma.files.length} files`}` : "Plugin not running"}
-                description={app.figma.state === "connected"
-                  ? "Graphic design projects work in these files now."
-                  : `Open a design file in Figma desktop on ${app.computer}, then run Plugins › Development › Linker-Edit in it.`}
-              >
-                {#snippet detail()}
-                  {#if app.figma?.state === "connected"}
-                    <ul class="mt-2 flex flex-col gap-1">
-                      {#each app.figma.files as file (file.file)}
-                        <li class="flex items-center gap-2 text-xs">
-                          <span class="size-2 shrink-0 rounded-full bg-success"></span>
-                          <span class="min-w-0 truncate">{file.name}</span>
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                {/snippet}
+                <Segmented
+                  label="Approvals"
+                  options={[
+                    { value: "auto", label: "Full access" },
+                    { value: "ask", label: "Supervised" },
+                  ]}
+                  value={app.approvalMode}
+                  onChange={(mode) => send({ type: "set_approval_mode", mode })}
+                />
               </SettingsRow>
             </SettingsGroup>
-
-            <SettingsGroup
-              title="Linker-Edit's Figma plugin"
-              description="Graphic design projects change a Figma file through this plugin, in your own Figma: no MCP quota, and the whole file. Import it once in Figma desktop on {app.computer}."
-            >
-              <SettingsRow label="1. Import it" description="In Figma desktop, open any design file, then Plugins › Development › Import plugin from manifest…, and pick manifest.json in this folder.">
-                {#snippet detail()}{@render path(app.figma!.folder)}{/snippet}
-              </SettingsRow>
-              <SettingsRow
-                label="2. Run it in the project's file"
-                description="Plugins › Development › Linker-Edit. It stays on in that file while it's open, and connects again when Linker-Edit restarts."
-              />
-              <SettingsRow
-                label="3. Work"
-                description="A graphic design project works in the first file you run the plugin in, or the one you pick in its settings. Linker-Edit writes this folder again when it starts, so a new release needs no new import."
-              />
-            </SettingsGroup>
-          {:else}
-            <SettingsGroup title="Figma">
-              <SettingsRow label="Not in this version" description="Update Linker-Edit on {app.computer} to make graphic designs in Figma." />
-            </SettingsGroup>
-          {/if}
-        {:else if current === "transcription"}
-          <SettingsGroup
-            title="Speech engine"
-            description="whisper.cpp with the large-v3-turbo model: most languages, with a time for every word, on this computer's GPU when it has one."
-          >
-            <SettingsRow label={transcription.action === "ready" ? "Ready" : "whisper.cpp"} description={transcription.text}>
-              {#snippet detail()}
-                {#if transcription.percent !== undefined}
-                  <div class="mt-2 h-1 overflow-hidden rounded-full bg-border">
-                    <div
-                      class="h-full rounded-full bg-primary transition-[width] {transcription.percent === null ? 'w-1/3 animate-pulse' : ''}"
-                      style:width={transcription.percent === null ? undefined : `${transcription.percent}%`}
-                    ></div>
-                  </div>
-                  {#if transcription.percent !== null}
-                    <p class="mt-1 text-2xs text-muted-foreground">{transcription.percent}%</p>
-                  {/if}
-                {/if}
-              {/snippet}
-              {#if transcription.action === "setup"}
-                <button type="button" class={primaryButton} onclick={() => send({ type: "transcription_setup" })}>
-                  {transcription.actionLabel}
-                </button>
-              {:else if transcription.action === "cancel"}
-                <button type="button" class={button} onclick={() => send({ type: "transcription_cancel" })}>Cancel</button>
-              {:else if transcription.action === "ready"}
-                <span class="flex items-center gap-1.5 text-xs text-success"><Check class="size-3.5" />Installed</span>
+          {:else if current === "skills"}
+            <SettingsGroup title="Your own skills" description="For every project, with or without a brand. A brand, sub-brand or series has skills of its own on the Brands page.">
+              {#if app.ownSkills}
+                <SkillsList
+                  skills={app.ownSkills}
+                  shared={app.skills ?? []}
+                  about="How one kind of work is done, such as color grading. The agent sees the list and reads a skill only when the work needs it."
+                  sync={app.ownSkillsSync}
+                  onImport={(from) => importSkills(null, from)}
+                  onRemove={(name) => send({ type: "remove_skill", id: null, name })}
+                />
+              {:else}
+                <SettingsRow label="Update Linker-Edit on {app.computer}" description="Its version can't import skills yet." />
               {/if}
-            </SettingsRow>
-          </SettingsGroup>
-          {#if app.setup}
-            <SettingsGroup title="Where it's kept">
-              <SettingsRow label="Transcripts" description="One text file and one JSON file with word times per clip, kept until the clip changes.">
-                {#snippet detail()}{@render path(app.setup!.folders.transcripts)}{/snippet}
-              </SettingsRow>
-              <SettingsRow label="Speech engine and model">
-                {#snippet detail()}{@render path(app.setup!.folders.tools)}{/snippet}
+            </SettingsGroup>
+          {:else if current === "resolve"}
+            <SettingsGroup title="Status">
+              <SettingsRow label={status.title}>
+                {#snippet detail()}
+                  <p class="mt-0.5 flex items-start gap-2 text-xs text-muted-foreground">
+                    <span class="mt-1 size-2 shrink-0 rounded-full {status.tone}"></span>
+                    <span>{status.detail || "Checked every 15 seconds while Linker-Edit is idle."}</span>
+                  </p>
+                {/snippet}
+                <button type="button" class="{button} flex items-center gap-1.5" onclick={() => send({ type: "refresh_resolve" })}>
+                  <RefreshCw class="size-3.5" />
+                  Refresh
+                </button>
               </SettingsRow>
             </SettingsGroup>
-          {/if}
-        {:else if current === "remote"}
-          <LinkerConnectSettings
-            connect={app.connect}
-            computer={app.computer}
-            onRefresh={() => send({ type: "refresh_connect" })}
-            onSetEnabled={(enabled) => send({ type: "set_connect", enabled })}
-            onSetTunnel={(tunnel) => send({ type: "set_connect_tunnel", tunnel })}
-            onUnlink={(computerId) => send({ type: "connect_unlink", computerId })}
-            onSignOutDevice={(deviceId) => send({ type: "connect_sign_out_device", deviceId })}
-            onSignIn={() => onSection("account")}
-          />
-          <section class="flex flex-col gap-2">
-            <h2 class="px-1 text-sm font-medium">Tailscale</h2>
-            <p class="px-1 text-xs text-muted-foreground">
-              Or let your other computers use this one over
-              <a class="text-primary underline underline-offset-2" href="https://tailscale.com" target="_blank" rel="noreferrer">Tailscale</a>.
-              Resolve and the agents keep running here; only devices logged in to your Tailscale account get in.
-            </p>
-            <div class="rounded-xl border bg-card p-4">
-              <RemoteAccessSettings
-                remote={app.remote}
-                onRefresh={() => send({ type: "refresh_remote_access" })}
-                onSetEnabled={(enabled) => send({ type: "set_remote_access", enabled })}
-              />
-            </div>
-          </section>
-        {:else if current === "storage"}
-          <ComputersStorageSettings />
-        {:else if current === "account"}
-          <SettingsGroup title="Linker" description="Optional. Brings your Linker account, and later its projects, to Linker-Edit. Nothing else needs it.">
-            {#if app.linker.state === "signed_in"}
-              {@const linker = app.linker}
-              <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-                <div class="flex min-w-0 flex-1 items-center gap-3">
-                  {#if linker.picture}
-                    <img src={linker.picture} alt="" referrerpolicy="no-referrer" class="size-9 shrink-0 rounded-full object-cover" />
-                  {:else}
-                    <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
-                      {linker.name.slice(0, 1).toUpperCase()}
-                    </span>
-                  {/if}
-                  <div class="min-w-0">
-                    <p class="truncate text-sm font-medium">{linker.name}</p>
-                    <p class="truncate text-xs text-muted-foreground">
-                      {linker.plan ? `Linker ${linker.plan}` : "Linker"}{linker.email ? ` · ${linker.email}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <div class="flex shrink-0 gap-2">
-                  <a class="{button} flex items-center gap-1.5" href={linker.appUrl} target="_blank" rel="noreferrer">
-                    <ExternalLink class="size-3.5" />
-                    Open Linker
-                  </a>
-                  <button type="button" class="{button} flex items-center gap-1.5 text-destructive" onclick={() => send({ type: "linker_sign_out" })}>
-                    <LogOut class="size-3.5" />
-                    Sign out
-                  </button>
-                </div>
-              </div>
-            {:else if app.linker.state === "signing_in"}
-              <SettingsRow label="Finish signing in in your browser" description="Linker-Edit is waiting for Linker to send you back.">
-                <a class={button + " flex items-center"} href={SIGN_IN} target="_blank" rel="noreferrer">Open it again</a>
-                <button type="button" class={button} onclick={() => send({ type: "linker_cancel_sign_in" })}>Cancel</button>
-              </SettingsRow>
-            {:else}
+
+            <SettingsGroup title={app.computer} description="DaVinci Resolve Studio 21.1.2 or newer, with External scripting set to Local.">
               <SettingsRow
-                label="Not signed in"
-                description={onThisComputer ? "Signing in opens Linker in your browser." : `Sign in on ${app.computer} itself: Linker sends your browser back to it.`}
+                label="{app.computer} is a video editor"
+                description="So Resolve is set up here, and the speech engine too. What the computer is for is in General."
               >
+                <button type="button" class={button} onclick={() => onSection("general")}>Change</button>
+              </SettingsRow>
+              {#if app.setup}
+                <SettingsRow
+                  label="Resolve's MCP server"
+                  description={app.setup.resolveMcp
+                    ? "How Linker-Edit drives Resolve. It comes with Resolve Studio."
+                    : "Not found. Install Resolve Studio, or set resolveMcp in the config file to where it is, then restart Linker-Edit."}
+                >
+                  {#snippet detail()}
+                    {#if app.setup?.resolveMcp}{@render path(app.setup.resolveMcp)}{/if}
+                  {/snippet}
+                </SettingsRow>
+              {/if}
+            </SettingsGroup>
+          {:else if current === "figma"}
+            {#if app.figma}
+              <SettingsGroup title="Status">
+                <SettingsRow
+                  label={app.figma.state === "connected" ? `Running in ${app.figma.files.length === 1 ? "1 file" : `${app.figma.files.length} files`}` : "Plugin not running"}
+                  description={app.figma.state === "connected"
+                    ? "Graphic design projects work in these files now."
+                    : `Open a design file in Figma desktop on ${app.computer}, then run Plugins › Development › Linker-Edit in it.`}
+                >
+                  {#snippet detail()}
+                    {#if app.figma?.state === "connected"}
+                      <ul class="mt-2 flex flex-col gap-1">
+                        {#each app.figma.files as file (file.file)}
+                          <li class="flex items-center gap-2 text-xs">
+                            <span class="size-2 shrink-0 rounded-full bg-success"></span>
+                            <span class="min-w-0 truncate">{file.name}</span>
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  {/snippet}
+                </SettingsRow>
+              </SettingsGroup>
+
+              <SettingsGroup
+                title="Linker-Edit's Figma plugin"
+                description="Graphic design projects change a Figma file through this plugin, in your own Figma: no MCP quota, and the whole file. Import it once in Figma desktop on {app.computer}."
+              >
+                <SettingsRow label="1. Import it" description="In Figma desktop, open any design file, then Plugins › Development › Import plugin from manifest…, and pick manifest.json in this folder.">
+                  {#snippet detail()}{@render path(app.figma!.folder)}{/snippet}
+                </SettingsRow>
+                <SettingsRow
+                  label="2. Run it in the project's file"
+                  description="Plugins › Development › Linker-Edit. It stays on in that file while it's open, and connects again when Linker-Edit restarts."
+                />
+                <SettingsRow
+                  label="3. Work"
+                  description="A graphic design project works in the first file you run the plugin in, or the one you pick in its settings. Linker-Edit writes this folder again when it starts, so a new release needs no new import."
+                />
+              </SettingsGroup>
+            {:else}
+              <SettingsGroup title="Figma">
+                <SettingsRow label="Not in this version" description="Update Linker-Edit on {app.computer} to make graphic designs in Figma." />
+              </SettingsGroup>
+            {/if}
+          {:else if current === "transcription"}
+            <SettingsGroup
+              title="Speech engine"
+              description="whisper.cpp with the large-v3-turbo model: most languages, with a time for every word, on this computer's GPU when it has one."
+            >
+              <SettingsRow label={transcription.action === "ready" ? "Ready" : "whisper.cpp"} description={transcription.text}>
                 {#snippet detail()}
-                  {#if app.linker.state === "signed_out" && app.linker.problem}
-                    <p class="mt-1 text-xs text-destructive">{app.linker.problem}</p>
+                  {#if transcription.percent !== undefined}
+                    <div class="mt-2 h-1 overflow-hidden rounded-full bg-border">
+                      <div
+                        class="h-full rounded-full bg-primary transition-[width] {transcription.percent === null ? 'w-1/3 animate-pulse' : ''}"
+                        style:width={transcription.percent === null ? undefined : `${transcription.percent}%`}
+                      ></div>
+                    </div>
+                    {#if transcription.percent !== null}
+                      <p class="mt-1 text-2xs text-muted-foreground">{transcription.percent}%</p>
+                    {/if}
                   {/if}
                 {/snippet}
-                {#if onThisComputer}
-                  <a class="{primaryButton} flex items-center gap-1.5" href={SIGN_IN} target="_blank" rel="noreferrer">
-                    <LogIn class="size-3.5" />
-                    Sign in with Linker
-                  </a>
+                {#if transcription.action === "setup"}
+                  <button type="button" class={primaryButton} onclick={() => send({ type: "transcription_setup" })}>
+                    {transcription.actionLabel}
+                  </button>
+                {:else if transcription.action === "cancel"}
+                  <button type="button" class={button} onclick={() => send({ type: "transcription_cancel" })}>Cancel</button>
+                {:else if transcription.action === "ready"}
+                  <span class="flex items-center gap-1.5 text-xs text-success"><Check class="size-3.5" />Installed</span>
                 {/if}
               </SettingsRow>
-            {/if}
-          </SettingsGroup>
-
-          {#if app.googleDrive}
-            {@const drive = app.googleDrive}
-            <SettingsGroup title="Google Drive" description="Where Linker-Edit will keep your projects for all your computers. It sees only the files it makes and the ones you pick.">
-              {#if drive.state === "not_set_up"}
-                <SettingsRow label="Not set up in this build" description="This Linker-Edit has no Google sign-in yet, so it can't use Google Drive." />
-              {:else if drive.state === "signed_in"}
-                <SettingsRow label={drive.email} description={drive.name ? `Signed in as ${drive.name}.` : "Signed in."}>
-                  <button type="button" class="{button} flex items-center gap-1.5 text-destructive" onclick={() => send({ type: "google_sign_out" })}>
-                    <LogOut class="size-3.5" />
-                    Sign out
-                  </button>
+            </SettingsGroup>
+            {#if app.setup}
+              <SettingsGroup title="Where it's kept">
+                <SettingsRow label="Transcripts" description="One text file and one JSON file with word times per clip, kept until the clip changes.">
+                  {#snippet detail()}{@render path(app.setup!.folders.transcripts)}{/snippet}
                 </SettingsRow>
-              {:else if drive.state === "signing_in"}
-                <SettingsRow label="Finish signing in in your browser" description="Linker-Edit is waiting for Google to send you back.">
-                  <a class={button + " flex items-center"} href={GOOGLE_SIGN_IN} target="_blank" rel="noreferrer">Open it again</a>
-                  <button type="button" class={button} onclick={() => send({ type: "google_cancel_sign_in" })}>Cancel</button>
+                <SettingsRow label="Speech engine and model">
+                  {#snippet detail()}{@render path(app.setup!.folders.tools)}{/snippet}
+                </SettingsRow>
+              </SettingsGroup>
+            {/if}
+          {:else if current === "remote"}
+            <LinkerConnectSettings
+              connect={app.connect}
+              computer={app.computer}
+              onRefresh={() => send({ type: "refresh_connect" })}
+              onSetEnabled={(enabled) => send({ type: "set_connect", enabled })}
+              onSetTunnel={(tunnel) => send({ type: "set_connect_tunnel", tunnel })}
+              onUnlink={(computerId) => send({ type: "connect_unlink", computerId })}
+              onSignOutDevice={(deviceId) => send({ type: "connect_sign_out_device", deviceId })}
+              onSignIn={() => onSection("account")}
+            />
+            <section class="flex flex-col gap-2">
+              <h2 class="px-1 text-sm font-medium">Tailscale</h2>
+              <p class="px-1 text-xs text-muted-foreground">
+                Or let your other computers use this one over
+                <a class="text-primary underline underline-offset-2" href="https://tailscale.com" target="_blank" rel="noreferrer">Tailscale</a>.
+                Resolve and the agents keep running here; only devices logged in to your Tailscale account get in.
+              </p>
+              <div class="rounded-xl border bg-card p-4">
+                <RemoteAccessSettings
+                  remote={app.remote}
+                  onRefresh={() => send({ type: "refresh_remote_access" })}
+                  onSetEnabled={(enabled) => send({ type: "set_remote_access", enabled })}
+                />
+              </div>
+            </section>
+          {:else if current === "storage"}
+            <ComputersStorageSettings />
+          {:else if current === "account"}
+            <SettingsGroup title="Linker" description="Optional. Brings your Linker account, and later its projects, to Linker-Edit. Nothing else needs it.">
+              {#if app.linker.state === "signed_in"}
+                {@const linker = app.linker}
+                <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+                  <div class="flex min-w-0 flex-1 items-center gap-3">
+                    {#if linker.picture}
+                      <img src={linker.picture} alt="" referrerpolicy="no-referrer" class="size-9 shrink-0 rounded-full object-cover" />
+                    {:else}
+                      <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                        {linker.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    {/if}
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium">{linker.name}</p>
+                      <p class="truncate text-xs text-muted-foreground">
+                        {linker.plan ? `Linker ${linker.plan}` : "Linker"}{linker.email ? ` · ${linker.email}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div class="flex shrink-0 gap-2">
+                    <a class="{button} flex items-center gap-1.5" href={linker.appUrl} target="_blank" rel="noreferrer">
+                      <ExternalLink class="size-3.5" />
+                      Open Linker
+                    </a>
+                    <button type="button" class="{button} flex items-center gap-1.5 text-destructive" onclick={() => send({ type: "linker_sign_out" })}>
+                      <LogOut class="size-3.5" />
+                      Sign out
+                    </button>
+                  </div>
+                </div>
+              {:else if app.linker.state === "signing_in"}
+                <SettingsRow label="Finish signing in in your browser" description="Linker-Edit is waiting for Linker to send you back.">
+                  <a class={button + " flex items-center"} href={SIGN_IN} target="_blank" rel="noreferrer">Open it again</a>
+                  <button type="button" class={button} onclick={() => send({ type: "linker_cancel_sign_in" })}>Cancel</button>
                 </SettingsRow>
               {:else}
                 <SettingsRow
                   label="Not signed in"
-                  description={onThisComputer ? "Signing in opens Google in your browser." : `Sign in on ${app.computer} itself: Google sends your browser back to it.`}
+                  description={onThisComputer ? "Signing in opens Linker in your browser." : `Sign in on ${app.computer} itself: Linker sends your browser back to it.`}
                 >
                   {#snippet detail()}
-                    {#if drive.problem}
-                      <p class="mt-1 text-xs text-destructive">{drive.problem}</p>
+                    {#if app.linker.state === "signed_out" && app.linker.problem}
+                      <p class="mt-1 text-xs text-destructive">{app.linker.problem}</p>
                     {/if}
                   {/snippet}
                   {#if onThisComputer}
-                    <a class="{primaryButton} flex items-center gap-1.5" href={GOOGLE_SIGN_IN} target="_blank" rel="noreferrer">
+                    <a class="{primaryButton} flex items-center gap-1.5" href={SIGN_IN} target="_blank" rel="noreferrer">
                       <LogIn class="size-3.5" />
-                      Sign in
+                      Sign in with Linker
                     </a>
                   {/if}
                 </SettingsRow>
               {/if}
             </SettingsGroup>
-          {/if}
-        {:else if current === "about"}
-          <SettingsGroup title="Linker-Edit">
-            <SettingsRow label="Version {releaseName(app.version)}">
-              {#snippet detail()}
-                <p class="mt-0.5 text-xs {updateLine.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}">{updateLine.text}</p>
-                {#if app.appUpdate?.status === "downloading" && app.appUpdate.percent !== null}
-                  <div class="mt-2 h-1 overflow-hidden rounded-full bg-border">
-                    <div class="h-full rounded-full bg-primary transition-[width]" style:width="{app.appUpdate.percent}%"></div>
-                  </div>
-                {/if}
-                {#if app.appUpdate?.notes.length && (app.appUpdate.status === "downloaded" || app.appUpdate.status === "available")}
-                  <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
-                    {#each app.appUpdate.notes as note, index (index)}
-                      <li>{note}</li>
-                    {/each}
-                  </ul>
-                {/if}
-              {/snippet}
-              {#if app.appUpdate?.status === "downloaded" && !app.appUpdate.waiting}
-                <button type="button" class={primaryButton} onclick={() => send({ type: "install_app_update" })}>
-                  {onThisComputer ? "Restart to update" : `Restart ${app.computer} to update`}
-                </button>
-              {:else if app.appUpdate?.status === "downloaded"}
-                <button type="button" class={button} onclick={() => send({ type: "cancel_app_update" })}>Not now</button>
-              {:else if app.appUpdate?.status === "available" && app.appUpdate.downloadUrl}
-                <a class="{primaryButton} flex items-center" href={app.appUpdate.downloadUrl} target="_blank" rel="noreferrer">Download it</a>
-              {:else if app.appUpdate}
-                <button
-                  type="button"
-                  class={button}
-                  disabled={app.appUpdate.status === "checking" || app.appUpdate.status === "downloading"}
-                  onclick={() => send({ type: "check_app_update" })}
-                >
-                  Check for updates
-                </button>
-              {/if}
-            </SettingsRow>
-            <SettingsRow label="Releases" description="What changed in each version, and the installers for your other computers.">
-              <a class="{button} flex items-center gap-1.5" href={RELEASES_URL} target="_blank" rel="noreferrer">
-                <ExternalLink class="size-3.5" />
-                Open
-              </a>
-            </SettingsRow>
-          </SettingsGroup>
 
-          {#if folders.length}
-            <SettingsGroup
-              title="Files on {app.computer}"
-              description="To keep them somewhere else, set them in the config file (see linker-edit.config.example.json), then restart Linker-Edit."
-            >
-              {#each folders as folder (folder.label)}
-                <SettingsRow label={folder.label}>
-                  {#snippet detail()}{@render path(folder.path)}{/snippet}
-                </SettingsRow>
-              {/each}
+            {#if app.googleDrive}
+              {@const drive = app.googleDrive}
+              <SettingsGroup title="Google Drive" description="Where Linker-Edit will keep your projects for all your computers. It sees only the files it makes and the ones you pick.">
+                {#if drive.state === "not_set_up"}
+                  <SettingsRow label="Not set up in this build" description="This Linker-Edit has no Google sign-in yet, so it can't use Google Drive." />
+                {:else if drive.state === "signed_in"}
+                  <SettingsRow label={drive.email} description={drive.name ? `Signed in as ${drive.name}.` : "Signed in."}>
+                    <button type="button" class="{button} flex items-center gap-1.5 text-destructive" onclick={() => send({ type: "google_sign_out" })}>
+                      <LogOut class="size-3.5" />
+                      Sign out
+                    </button>
+                  </SettingsRow>
+                {:else if drive.state === "signing_in"}
+                  <SettingsRow label="Finish signing in in your browser" description="Linker-Edit is waiting for Google to send you back.">
+                    <a class={button + " flex items-center"} href={GOOGLE_SIGN_IN} target="_blank" rel="noreferrer">Open it again</a>
+                    <button type="button" class={button} onclick={() => send({ type: "google_cancel_sign_in" })}>Cancel</button>
+                  </SettingsRow>
+                {:else}
+                  <SettingsRow
+                    label="Not signed in"
+                    description={onThisComputer ? "Signing in opens Google in your browser." : `Sign in on ${app.computer} itself: Google sends your browser back to it.`}
+                  >
+                    {#snippet detail()}
+                      {#if drive.problem}
+                        <p class="mt-1 text-xs text-destructive">{drive.problem}</p>
+                      {/if}
+                    {/snippet}
+                    {#if onThisComputer}
+                      <a class="{primaryButton} flex items-center gap-1.5" href={GOOGLE_SIGN_IN} target="_blank" rel="noreferrer">
+                        <LogIn class="size-3.5" />
+                        Sign in
+                      </a>
+                    {/if}
+                  </SettingsRow>
+                {/if}
+              </SettingsGroup>
+            {/if}
+          {:else if current === "about"}
+            <SettingsGroup title="Linker-Edit">
+              <SettingsRow label="Version {releaseName(app.version)}">
+                {#snippet detail()}
+                  <p class="mt-0.5 text-xs {updateLine.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}">{updateLine.text}</p>
+                  {#if app.appUpdate?.status === "downloading" && app.appUpdate.percent !== null}
+                    <div class="mt-2 h-1 overflow-hidden rounded-full bg-border">
+                      <div class="h-full rounded-full bg-primary transition-[width]" style:width="{app.appUpdate.percent}%"></div>
+                    </div>
+                  {/if}
+                  {#if app.appUpdate?.notes.length && (app.appUpdate.status === "downloaded" || app.appUpdate.status === "available")}
+                    <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                      {#each app.appUpdate.notes as note, index (index)}
+                        <li>{note}</li>
+                      {/each}
+                    </ul>
+                  {/if}
+                {/snippet}
+                {#if app.appUpdate?.status === "downloaded" && !app.appUpdate.waiting}
+                  <button type="button" class={primaryButton} onclick={() => send({ type: "install_app_update" })}>
+                    {onThisComputer ? "Restart to update" : `Restart ${app.computer} to update`}
+                  </button>
+                {:else if app.appUpdate?.status === "downloaded"}
+                  <button type="button" class={button} onclick={() => send({ type: "cancel_app_update" })}>Not now</button>
+                {:else if app.appUpdate?.status === "available" && app.appUpdate.downloadUrl}
+                  <a class="{primaryButton} flex items-center" href={app.appUpdate.downloadUrl} target="_blank" rel="noreferrer">Download it</a>
+                {:else if app.appUpdate}
+                  <button
+                    type="button"
+                    class={button}
+                    disabled={app.appUpdate.status === "checking" || app.appUpdate.status === "downloading"}
+                    onclick={() => send({ type: "check_app_update" })}
+                  >
+                    Check for updates
+                  </button>
+                {/if}
+              </SettingsRow>
+              <SettingsRow label="Releases" description="What changed in each version, and the installers for your other computers.">
+                <a class="{button} flex items-center gap-1.5" href={RELEASES_URL} target="_blank" rel="noreferrer">
+                  <ExternalLink class="size-3.5" />
+                  Open
+                </a>
+              </SettingsRow>
             </SettingsGroup>
+
+            {#if folders.length}
+              <SettingsGroup
+                title="Files on {app.computer}"
+                description="To keep them somewhere else, set them in the config file (see linker-edit.config.example.json), then restart Linker-Edit."
+              >
+                {#each folders as folder (folder.label)}
+                  <SettingsRow label={folder.label}>
+                    {#snippet detail()}{@render path(folder.path)}{/snippet}
+                  </SettingsRow>
+                {/each}
+              </SettingsGroup>
+            {/if}
           {/if}
-        {/if}
+        </div>
       </div>
-    </div>
-  </main>
-</div>
+    </main>
+  </div>
+</dialog>
