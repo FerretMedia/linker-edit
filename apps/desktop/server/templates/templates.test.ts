@@ -24,6 +24,7 @@ function library() {
   const own = path.join(home, "templates");
   const collections = createCollections({
     store: fileCollectionStore({ root: home }),
+    projectsDir: path.join(home, "projects"),
     skills: [],
     templates: own,
     projects: () => [],

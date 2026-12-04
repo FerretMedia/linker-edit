@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeGoogle } from "../../e2e/fake-google.ts";
 import type { ClientMessage, LinkerOrg } from "../../shared/protocol.ts";
 import { createCollections } from "../collections/collections.ts";
+import { fileCollectionStore, type CollectionStore } from "../collections/store.ts";
 import { memoryCollectionStore } from "../collections/testing.ts";
 import { fileProjectStore, type DriveLink, type SavedProject } from "../projects/store.ts";
 import { createDriveBrands } from "./brands.ts";
@@ -30,10 +31,11 @@ afterEach(() => void google.server.close());
 const temp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `linker-edit-drive-${name}-`));
 
 /** A computer signed in to the same Linker orgs and Google account, with its own brands and none of its projects. */
-function computer() {
+function computer(store: CollectionStore = memoryCollectionStore()) {
   const projects = new Map<string, SavedProject>();
   const collections = createCollections({
-    store: memoryCollectionStore(),
+    store,
+    projectsDir: "/projects",
     skills: [],
     projects: () => [...projects.values()],
     orgs: () => ORGS,
@@ -52,7 +54,8 @@ function computer() {
   const send = (message: ClientMessage) => expect(collections.handle(message)).toBeNull();
   const idOf = (name: string) => collections.all().find((collection) => collection.name === name)!.id;
   const rulesOf = (name: string) => collections.get(idOf(name))!.rules;
-  return { collections, brands, send, idOf, rulesOf };
+  const locationOf = (name: string) => collections.summaries().find((collection) => collection.name === name)!.location;
+  return { collections, brands, send, idOf, rulesOf, locationOf };
 }
 
 /** Where the project folders on Drive are, by name: "Ferret Media/Shorts/Weekly". */
@@ -119,15 +122,24 @@ describe("brands and projects on Google Drive", () => {
     expect(rules).toContain("Hook in the first 2 seconds.");
   });
 
-  it("takes the newer copy of a brand's rules on every computer, and deletes one deleted here from Drive", async () => {
+  it("takes the newer copy of a brand's rules on every computer, keeping the folder each picked for it, and deletes one deleted here from Drive", async () => {
     const { one, link } = await weekOnDrive();
-    const two = computer();
+    const two = computer(fileCollectionStore({ root: temp("two-collections") }));
     await two.brands.refresh();
+    const picked = temp("two-weekly");
+    two.send({ type: "set_collection_location", id: two.idOf("Weekly"), dir: picked });
     two.send({ type: "update_collection", id: two.idOf("Weekly"), rules: "Hook in the first second.\n" });
     await two.brands.refresh();
     await one.brands.refresh();
     expect(one.rulesOf("Weekly")).toBe("Hook in the first second.\n");
     expect(two.rulesOf("Weekly")).toBe("Hook in the first second.\n");
+    // A folder is one computer's: Drive never has it, and a newer copy from there keeps it.
+    expect(one.locationOf("Weekly")).toEqual({ dir: path.join("/projects", "Ferret Media", "Shorts", "Weekly"), picked: false });
+    one.send({ type: "update_collection", id: one.idOf("Weekly"), rules: "Hook at once.\n" });
+    await one.brands.refresh();
+    await two.brands.refresh();
+    expect(two.rulesOf("Weekly")).toBe("Hook at once.\n");
+    expect(two.locationOf("Weekly")).toEqual({ dir: picked, picked: true });
 
     // A series that only ever held a project on Drive, empty now.
     one.send({ type: "create_collection", kind: "series", name: "Old", parentId: "org_ferret" });

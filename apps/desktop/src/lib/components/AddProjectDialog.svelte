@@ -87,9 +87,8 @@
   /** The project picked in Open in Resolve or Resolve projects, before choosing where its folder goes. */
   let linking = $state<{ kind: "open" } | Omit<Extract<ProjectSource, { kind: "library" }>, "parent"> | null>(untrack(() => (addOpen ? { kind: "open" } : null)));
   const linkingName = $derived(linking?.kind === "library" ? linking.name : openProject);
-  // A new project's folder, and a copy from Drive, go in the computer's projects folder unless the user picks another.
+  /** The folder picked by hand; until then Location follows the brand, sub-brand or series picked. */
   let pickedParent = $state<string | null>(null);
-  const parent = $derived(trimSeparators(pickedParent ?? server?.state?.setup?.folders.projects ?? ""));
   function choose(id: string) {
     machineId = id;
     tab = tabFor(id);
@@ -185,8 +184,12 @@
   let graphicName = $state("");
   let start = $state<GraphicPreset | "file" | "template">("youtube_thumbnail");
   let graphicFile = $state("");
+  // A copy from Drive keeps the brand, sub-brand or series it has there.
+  const placing = $derived(collections.length > 0 && !(tab === "drive" && kind === "video"));
+  const place = $derived(placing ? collections.find((entry) => entry.id === (placeId || rootId)) : undefined);
+  // A new project's folder goes in the location of where it goes, and one in none and a copy from Drive in the projects folder.
+  const parent = $derived(trimSeparators(pickedParent ?? place?.location?.dir ?? server?.state?.setup?.folders.projects ?? ""));
   // The templates of where it goes, stacked on Your own: a more specific one of the same name wins. An older server has none.
-  const place = $derived(collections.find((entry) => entry.id === (placeId || rootId)));
   const templates = $derived(
     server?.state?.templates ? stackTemplates([server.state.templates, ...(place ? lineage(collections, place).map((entry) => entry.templates ?? []) : [])]) : null,
   );
@@ -282,7 +285,7 @@
         On {machine.name}
       </button>
     {/if}
-    {#if collections.length && !(tab === "drive" && kind === "video")}
+    {#if placing}
       <div class="flex flex-col gap-2 sm:flex-row">
         <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
           {COLLECTION_LABEL.brand.one}

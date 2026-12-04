@@ -1156,6 +1156,12 @@ export interface CollectionSummary {
   skillsSync?: SkillSync;
   /** Its own templates; one of the same name as one above it takes that one's place. Missing from older servers. */
   templates?: TemplateSummary[];
+  /**
+   * The folder its new projects' folders go in on this computer: one picked here, or by default its parent's location
+   * (the projects folder at the top) and a folder named after it. Made when the first project goes in it. Missing from
+   * older servers.
+   */
+  location?: { dir: string; picked: boolean };
   /** The project that holds its setup threads, where it is trained; null until it was first trained. */
   setupProjectId: string | null;
   /** Approved edits of its projects, newest first, to see whether the brief works. */
@@ -1227,6 +1233,8 @@ export type CollectionMessage =
   /** Where PARENT_KINDS allows. A brand is never made here: brands are Linker orgs. */
   | { type: "create_collection"; kind: CollectionKind; name: string; parentId?: string | null; icon?: CollectionIcon }
   | { type: "update_collection"; id: string; name?: string; icon?: CollectionIcon; rules?: string; parentId?: string | null; autonomous?: boolean }
+  /** Picks the folder its new projects go in on this computer; null goes back to the default. Never synced. */
+  | { type: "set_collection_location"; id: string; dir: string | null }
   /** Forgets a lesson or the notes on an example. */
   | { type: "remove_lesson"; id: string; lessonId: string }
   | { type: "remove_example"; id: string; name: string }

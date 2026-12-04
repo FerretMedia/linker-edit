@@ -474,6 +474,7 @@
       } else shown.server.send(message);
     }}
     importSkills={(id, from) => shown.server.importSkills(id, from)}
+    browseFolders={(path) => shown.server.browseFolders(path)}
     onClose={closeSettings}
   />
 {:else if library && app}

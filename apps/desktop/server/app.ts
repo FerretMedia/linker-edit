@@ -319,6 +319,7 @@ export function createApp(options: AppOptions) {
   });
   const collections = createCollections({
     store: options.collections ?? memoryCollectionStore(),
+    projectsDir: store.root,
     skills: options.skills ?? [],
     ownSkills: options.ownSkills,
     templates: options.templates,
@@ -1633,10 +1634,20 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  /** The folder a new project's folder is made in, as the client sent it: one on this computer that takes new folders. */
-  function parentFolder(sent: unknown): { dir: string } | { refusal: string } {
+  /**
+   * The folder a new project's folder is made in, as the client sent it: one on this computer that takes new folders.
+   * The location of where the project goes is made the first time; any other folder has to be there already.
+   */
+  function parentFolder(sent: unknown, location: string): { dir: string } | { refusal: string } {
     const dir = typeof sent === "string" ? expandHome(sent.trim()) : "";
     if (!dir) return { refusal: "Pick the folder the project goes in." };
+    if (path.resolve(dir) === path.resolve(location)) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+      } catch (error) {
+        return { refusal: `Couldn't make the folder ${dir}: ${errorText(error)}` };
+      }
+    }
     if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return { refusal: `There is no folder ${dir} on ${os.hostname()}.` };
     try {
       fs.accessSync(dir, fs.constants.W_OK);
@@ -1664,7 +1675,7 @@ export function createApp(options: AppOptions) {
       }
       return select(client, defaultThread(state.saved.id));
     }
-    const parent = parentFolder(source.parent);
+    const parent = parentFolder(source.parent, collections.location(collection?.id ?? null));
     if ("refusal" in parent) return toast(client, parent.refusal);
     if (source.kind === "new") return void createInResolve(client, source.name, collection, parent.dir);
     if (source.kind === "graphic") return void addGraphic(client, source, collection, parent.dir);

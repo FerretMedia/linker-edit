@@ -88,6 +88,8 @@ export interface ProjectCollection {
 }
 
 export interface ProjectStore {
+  /** This computer's projects folder, where new projects go unless they're given another. */
+  root: string;
   /** Every project with its threads, in the order they were added. */
   load(): { project: SavedProject; threads: SavedThread[] }[];
   /** A new folder for a new project, in parent, or else in the store's root. */
@@ -402,6 +404,7 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
         return { project: readProject(entry), threads: readThreads(entry.dir) };
       });
     },
+    root,
     create(fields, parent = root) {
       const project: SavedProject = { icon: null, pinned: false, archived: false, ...fields, id: randomUUID(), dir: uniqueDir(fields.name ?? fields.link?.name ?? "Project", parent) };
       registry = { ...registry, projects: [...registry.projects, { id: project.id, dir: project.dir }] };

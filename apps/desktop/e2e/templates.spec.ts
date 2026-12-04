@@ -79,7 +79,8 @@ test("templates are dropped or picked into Your own and a brand, start a graphic
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Threads" }).getByText("Ep 7 card").first()).toBeVisible();
   await expect(page.getByText("Episode card.xcf")).toBeVisible();
-  const copy = path.join(dir, "projects", "Ep 7 card", "graphics", "Episode card.xcf");
+  // In the brand's folder in the projects folder.
+  const copy = path.join(dir, "projects", "Ferret Media", "Ep 7 card", "graphics", "Episode card.xcf");
   expect(JSON.parse(fs.readFileSync(copy, "utf8")).layers[0].text).toBe("FERRET MEDIA");
   expect(fs.readFileSync(template).equals(brandBefore)).toBe(true);
 

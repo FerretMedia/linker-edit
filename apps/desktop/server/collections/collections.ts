@@ -12,7 +12,9 @@ import {
   type SkillSync,
   type SkippedFile,
 } from "../../shared/protocol.ts";
+import { folderName } from "../../shared/folder-name.ts";
 import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
+import { expandHome } from "../folders.ts";
 import { graphicNames } from "../gimp/tools.ts";
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
@@ -31,6 +33,8 @@ import { exampleName, RULES_FILE, skillBody, type CollectionStore, type SavedCol
 /** What the brands, sub-brands and series need from the app around them. */
 export interface CollectionsHost {
   store: CollectionStore;
+  /** This computer's projects folder: projects in no brand go here, and the brands' folders by default. */
+  projectsDir: string;
   /** Linker-Edit's skills, which every project gets. */
   skills: SkillRoot[];
   /** Where your own skills are, which every project gets too. */
@@ -84,7 +88,7 @@ const MAX_NAME = 80;
 const MAX_RULES = 20_000;
 
 const isMessage = (message: ClientMessage): message is CollectionMessage =>
-  ["create_collection", "update_collection", "delete_collection", "move_project", "remove_lesson", "remove_example"].includes(message.type);
+  ["create_collection", "update_collection", "set_collection_location", "delete_collection", "move_project", "remove_lesson", "remove_example"].includes(message.type);
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const now = () => new Date().toISOString();
@@ -165,6 +169,25 @@ export function createCollections(host: CollectionsHost) {
     ]
       .filter(Boolean)
       .join("\n\n");
+  }
+
+  /** Where its new projects' folders go on this computer: the folder picked here, else its default. */
+  const location = (collection: SavedCollection): string => store.location(collection.id) ?? defaultLocation(collection);
+
+  /** Its parent's location, or the projects folder at the top, and in it a folder named after it. */
+  function defaultLocation(collection: SavedCollection): string {
+    const parent = collection.parentId ? collections.get(collection.parentId) : undefined;
+    return path.join(parent ? location(parent) : host.projectsDir, folderName(collection.name));
+  }
+
+  /** set_collection_location: a full path, or null or the default to go back to the default. */
+  function setLocation(id: string, dir: unknown): string | null {
+    const collection = collections.get(id);
+    if (!collection) return null;
+    const picked = typeof dir === "string" ? expandHome(dir) : "";
+    if (picked && !path.isAbsolute(picked)) return "Pick the folder by its full path.";
+    store.setLocation(id, picked && path.resolve(picked) !== path.resolve(defaultLocation(collection)) ? path.resolve(picked) : null);
+    return null;
   }
 
   /** Whether this project's agent makes the first cut without asking: its own choice, else its nearest collection's. */
@@ -474,6 +497,7 @@ export function createCollections(host: CollectionsHost) {
           skills: savedSkills(skillsDir(collection.id) ?? ""),
           skillsSync: skillSync(collection),
           templates: host.templateSummaries?.(templateRoot(collection.id)!),
+          location: { dir: location(collection), picked: store.location(collection.id) !== null },
           setupProjectId: projects.find((project) => project.kind === "setup" && project.collection?.id === collection.id)?.id ?? null,
           edits: collection.edits,
         }));
@@ -563,6 +587,12 @@ export function createCollections(host: CollectionsHost) {
     chain: (project: SavedProject): SavedCollection[] => collectionChain(collections, project),
 
     place,
+
+    /** Where a new project's folder goes on this computer: in the location of its brand, sub-brand or series, or the projects folder. */
+    location: (collectionId: string | null): string => {
+      const collection = collectionId === null ? undefined : collections.get(collectionId);
+      return collection ? location(collection) : host.projectsDir;
+    },
 
     /**
      * Makes a brand for each Linker org that has none yet, and follows a rename in Linker. A brand is never deleted here.
@@ -706,6 +736,9 @@ export function createCollections(host: CollectionsHost) {
           break;
         case "update_collection":
           refusal = update(message);
+          break;
+        case "set_collection_location":
+          refusal = setLocation(message.id, message.dir);
           break;
         case "delete_collection":
           refusal = remove(message.id);

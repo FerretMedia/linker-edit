@@ -1,7 +1,7 @@
 import type { ProjectStore, SavedProject, SavedThread } from "./store.ts";
 
 /** A ProjectStore in memory, for app tests: what it saves is what the next app loads. */
-export function memoryProjectStore(initial: { project: SavedProject; threads?: SavedThread[] }[] = []) {
+export function memoryProjectStore(initial: { project: SavedProject; threads?: SavedThread[] }[] = [], root = "/projects") {
   const projects = new Map(initial.map(({ project }) => [project.id, structuredClone(project)]));
   const threads = new Map<string, Map<string, SavedThread>>(
     initial.map(({ project, threads = [] }) => [project.id, new Map(threads.map((thread) => [thread.id, structuredClone(thread)]))]),
@@ -10,12 +10,13 @@ export function memoryProjectStore(initial: { project: SavedProject; threads?: S
   const store: ProjectStore & { projects: Map<string, SavedProject>; threads: Map<string, Map<string, SavedThread>> } = {
     projects,
     threads,
+    root,
     load: () =>
       [...projects.values()].map((project) => ({
         project: structuredClone(project),
         threads: [...(threads.get(project.id)?.values() ?? [])].map((thread) => structuredClone(thread)),
       })),
-    create(fields, parent = "/projects") {
+    create(fields, parent = root) {
       next += 1;
       const project: SavedProject = { icon: null, pinned: false, archived: false, ...structuredClone(fields), id: `project-${next}`, dir: `${parent}/${next}` };
       projects.set(project.id, structuredClone(project));

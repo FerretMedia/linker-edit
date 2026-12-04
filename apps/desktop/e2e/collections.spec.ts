@@ -42,6 +42,9 @@ test("a project goes in a series inside a sub-brand of a brand, and gets the bra
   await page.getByRole("textbox", { name: "New series name" }).fill("Weekly");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("textbox", { name: "Series name" })).toHaveValue("Weekly");
+  // Its projects go in a folder of its own inside its sub-brand's and brand's, none of them made yet.
+  const weekly = path.join(dir, "projects", "Ferret Media", "Shorts", "Weekly");
+  await expect(page.getByRole("button", { name: /^Project location:/ })).toHaveAccessibleName(`Project location: ${weekly}. Change`);
 
   // A sub-brand with a series in it can't be deleted.
   const tree = page.getByRole("list", { name: /^Ferret Media:/ });
@@ -55,8 +58,10 @@ test("a project goes in a series inside a sub-brand of a brand, and gets the bra
   await page.getByRole("combobox", { name: "Sub-brand or series" }).selectOption({ label: "Shorts / Weekly" });
   await page.getByRole("radio", { name: "Graphic", exact: true }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Brand promo");
+  await expect(page.getByRole("button", { name: /^Location:/ })).toHaveAccessibleName(`Location: ${weekly}. Change`);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => fs.existsSync(path.join(weekly, "Brand promo", "linker-edit.json"))).toBe(true);
 
   // And project settings moves one there.
   await page.getByRole("button", { name: "Projects" }).click();
