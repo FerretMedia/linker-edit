@@ -61,7 +61,7 @@
   const TABS = [
     { value: "new", label: "New", Icon: FilePlus },
     { value: "open", label: "Open in Resolve", Icon: MonitorUp },
-    { value: "library", label: "Database", Icon: HardDrive },
+    { value: "library", label: "Resolve projects", Icon: HardDrive },
     { value: "drive", label: "Google Drive", Icon: CloudDownload },
     { value: "folder", label: "Folder", Icon: FolderInput },
   ] as const;
@@ -514,7 +514,7 @@
             </button>
           </div>
         {:else}
-          <p class="text-sm text-muted-foreground">Open a project in Resolve to add it here, or pick one from Resolve's database.</p>
+          <p class="text-sm text-muted-foreground">Open a project in Resolve to add it here, or pick one from Resolve projects.</p>
         {/if}
       {:else if tab === "library"}
         {#if library === null}

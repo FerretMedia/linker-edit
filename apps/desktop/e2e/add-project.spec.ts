@@ -56,7 +56,7 @@ test("the sidebar doesn't say there are no projects while they load", async ({ p
 test("a project comes from Resolve, Google Drive or a folder, never from Blackmagic Cloud by name", async ({ page }) => {
   await page.goto("/");
   await openAddProject(page);
-  await expect(page.getByRole("tab")).toHaveText(["New", "Open in Resolve", "Database", "Google Drive", "Folder"]);
+  await expect(page.getByRole("tab")).toHaveText(["New", "Open in Resolve", "Resolve projects", "Google Drive", "Folder"]);
 });
 
 function escape(value: string) {
