@@ -156,6 +156,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
 - **Changes to a brief always ask**, with full access too: new rules for a brand, sub-brand or series (`save_brief`) and a lesson from your feedback (`add_lesson`) steer every later edit, so you accept or decline each. The agent's own notes on an example video (`save_example`) don't ask. See [Teaching it a brand](#teaching-it-a-brand).
+- **Questions.** Claude can ask you questions in the chat, in both modes: pick an answer, type your own, or dismiss them. Codex and Antigravity can't.
 - **Reading the edit history** (`git log`, `git show`, `git diff`, `git status`) runs straight away. Claude's and Antigravity's other file edits and commands ask only in Supervised mode; Codex's shell commands and file edits run without a sandbox with full access, and sandboxed to the project's folder in Supervised mode.
 
 The rules are built into the tools, not only into the agent's instructions:
