@@ -432,7 +432,11 @@ class Timeline:
     def SetSetting(self, key, value):
         log("SetSetting", self.data["name"], key, value)
         if key == "timelineFrameRate":
-            return False
+            # Resolve 21.2 refuses "59.94" and takes "59" for it; it reads the rate back as a number.
+            rates = {"23.976": 23.976, "24": 24, "25": 25, "29.97": 29.97, "30": 30, "50": 50, "59": 59.94, "60": 60}
+            if value not in rates:
+                return False
+            value = rates[value]
         self.data.setdefault("settings", {})[key] = value
         return True
 

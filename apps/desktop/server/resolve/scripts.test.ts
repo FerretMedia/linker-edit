@@ -169,15 +169,15 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(media.clips).toEqual([expect.objectContaining({ id: "m2", bin: "Master/Interviews", file_path: "D:/Footage/Interviews/m2.mov" })]);
   });
 
-  it("names new timelines as given, unique and without slashes, and opens them", async () => {
+  it("names new timelines as given, unique and without slashes, sets their size and frame rate, and opens them", async () => {
     const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [...STATE.project.timelines, { id: "t3", name: "AI - Cut 2" }] } });
-    expect(await tool("create_timeline", { name: "AI - Cut", width: 1080, height: 1920, frame_rate: 30 })).toMatchObject({
-      name: "AI - Cut 3",
-      refused_settings: ["timelineFrameRate"],
-    });
+    const made = await tool("create_timeline", { name: "AI - Cut", width: 1080, height: 1920, frame_rate: 59.94 });
+    expect(made).toMatchObject({ name: "AI - Cut 3", width: "1080", height: "1920", frame_rate: 59.94 });
+    expect(made).not.toHaveProperty("refused_settings");
     expect(calls()).toContainEqual(["CreateEmptyTimeline", "AI - Cut 3"]);
     expect(calls().at(-1)).toEqual(["SetCurrentTimeline", "AI - Cut 3"]);
     expect(calls()).toContainEqual(["SetSetting", "AI - Cut 3", "timelineResolutionWidth", "1080"]);
+    expect(await tool("create_timeline", { name: "Odd", frame_rate: 31 })).toMatchObject({ frame_rate: 25, refused_settings: ["timelineFrameRate"] });
     expect(await tool("create_timeline", { name: "Rough/cut" })).toMatchObject({ name: "Rough-cut" });
     expect(await refusal(resolve().tool("create_timeline", { name: " " }))).toBe("refused: Give the timeline a name.");
   });
