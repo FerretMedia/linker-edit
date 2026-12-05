@@ -118,9 +118,9 @@ const FORBIDDEN_CALLS =
 export const FORBIDDEN_SCRIPT =
   "Linker-Edit doesn't let scripts open, close, create, delete or switch Resolve projects or databases, and scripts may not use getattr, eval, exec, compile or __import__. Ask the user to switch projects in Linker-Edit's sidebar.";
 
-// Scripts that delete media, bins, timelines, render jobs or render presets, or swap a clip's media for another
-// file. They run only after the user allows them, in every mode, full access included.
-const DELETING_CALLS = /\b(DeleteTimelines|DeleteFolders|DeleteClips|DeleteClipMattes|DeleteRenderJob|DeleteAllRenderJobs|DeleteRenderPreset|ReplaceClip)\b/;
+// Scripts that call any of Resolve's Delete… methods (timelines, bins, media, tracks, stills, render jobs…), or swap a
+// clip's media for another file. They run only after the user allows them, in every mode, full access included.
+const DELETING_CALLS = /\b(Delete\w*|ReplaceClip)\b/;
 
 // Shell commands that delete files: rm, rmdir, unlink, del, erase, rd and Remove-Item (ri), also by path as in
 // /bin/rm, git clean, and -delete or --delete (find, rsync). Matched anywhere in the command, so a chained or

@@ -103,6 +103,7 @@ describe("isDeletion", () => {
     expect(isDeletion("shell", { command: "rm x" })).toBe(true);
     expect(isDeletion("Write", { command: "rm x" })).toBe(false);
     expect(isDeletion("mcp__resolve__run_script", { script: "pool.DeleteTimelines([t])" })).toBe(true);
+    expect(isDeletion("mcp__resolve__run_script", { script: 't.DeleteTrack("video", 2)' })).toBe(true);
     expect(isDeletion("mcp__resolve__run_script", { script: "result = project.GetName()" })).toBe(false);
     expect(isDeletion("mcp__linker__remove_clips", { script: "pool.DeleteTimelines([t])" })).toBe(false);
   });
