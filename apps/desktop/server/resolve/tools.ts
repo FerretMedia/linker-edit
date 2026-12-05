@@ -443,7 +443,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change on Resolve's Fusion page: its text, font, size, colors and keyframes. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -464,7 +464,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_fusion",
     kind: "write",
-    description: `Adds any Fusion animation to a timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls publish inputs to the Inspector. Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
+    description: `Adds any Fusion animation to a timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls name inputs for values (and the Inspector of a saved design). Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -478,7 +478,7 @@ const tools: ResolveTool[] = [
             controls: {
               type: "array",
               items: { type: "object" },
-              description: 'Inputs in the Inspector: {"tool", "input": an input id or a list of them for a row, "name"}.',
+              description: 'Inputs that values set by name, in the Inspector of a saved design: {"tool", "input": an input id or a list of them for a row, "name"}.',
             },
             ease: { type: "string" },
           },

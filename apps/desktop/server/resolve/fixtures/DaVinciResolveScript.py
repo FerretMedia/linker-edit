@@ -247,46 +247,107 @@ class FusionInput:
         source = self.tool.comp.links.get(f"{self.tool.name}.{self.name}")
         return FusionOutput(self.tool.comp.FindTool(source)) if source and self.tool.comp.FindTool(source) else None
 
+    def SetExpression(self, expression):
+        log("SetExpression", self.tool.comp.data["id"], self.tool.name, self.name, expression)
+        self.tool.comp.expressions[f"{self.tool.name}.{self.name}"] = expression
+        return True
+
 
 class FusionOutput:
-    def __init__(self, tool):
-        self.tool = tool
+    def __init__(self, tool, name="Output"):
+        self.tool, self.name = tool, name
 
     def GetTool(self):
         return self.tool
 
+    def GetAttrs(self):
+        return {"OUTS_ID": self.name}
+
 
 class FusionTool:
-    """A tool in a clip's comp."""
+    """A tool in a clip's comp. It has Input and the inputs it was given, less those Fusion's tool of its RegID lacks
+    (STATE "lacking")."""
 
     def __init__(self, comp, name, kind):
         self.comp, self.name, self.kind = comp, name, kind
 
+    def given(self, input_id):
+        """Whether the tool has the input, which it now lists."""
+        if input_id in STATE.get("lacking", {}).get(self.kind, []):
+            return False
+        listed = self.comp.inputs.setdefault(self.name, ["Input"])
+        if input_id not in listed:
+            listed.append(input_id)
+        return True
+
     def GetAttrs(self):
         return {"TOOLS_Name": self.name, "TOOLS_RegID": self.kind}
 
+    def SetAttrs(self, attrs):
+        name = attrs.get("TOOLS_Name")
+        if name and not self.comp.FindTool(name):
+            self.comp.rename(self.name, name)
+            self.name = name
+        return True
+
+    def SetData(self, key, value):
+        self.comp.tags.setdefault(self.name, {})[key] = value
+
+    def GetData(self, key):
+        return self.comp.tags.get(self.name, {}).get(key)
+
     def Delete(self):
         log("Delete", self.comp.data["id"], self.name)
-        gone = [self.name] + self.comp.children.pop(self.name, [])
-        self.comp.tools[:] = [tool for tool in self.comp.tools if tool[0] not in gone]
+        self.comp.tools[:] = [tool for tool in self.comp.tools if tool[0] != self.name]
+        for key in [key for key in self.comp.links if key.split(".")[0] == self.name]:
+            del self.comp.links[key]
+
+    def SetInput(self, input_id, value, time=None):
+        log("SetInput", self.comp.data["id"], self.name, input_id, value, *([] if time is None else [time]))
+        if self.given(input_id):
+            if time is None:
+                self.comp.values[f"{self.name}.{input_id}"] = value
+            else:
+                self.comp.keys.setdefault(f"{self.name}.{input_id}", {})[str(time)] = value
+        return True
 
     def ConnectInput(self, name, target):
         source = target.GetTool() if isinstance(target, FusionOutput) else target
         log("ConnectInput", self.comp.data["id"], self.name, name, source.name)
+        if not self.given(name):
+            return False
         self.comp.links[f"{self.name}.{name}"] = source.name
         return True
 
-    def FindMainInput(self, index):
-        return FusionInput(self, "MainInput1" if self.kind == "GroupOperator" else "Input")
+    def AddModifier(self, input_id, kind):
+        """A modifier of that RegID, made to feed the input."""
+        log("AddModifier", self.comp.data["id"], self.name, input_id, kind)
+        if kind in STATE.get("unknown_types", []) or not self.given(input_id):
+            return False
+        self.comp.links[f"{self.name}.{input_id}"] = self.comp.add(kind).name
+        return True
 
-    # A tool's inputs are the ones its .setting gave it, less those Fusion's tool of that RegID lacks (STATE "lacking").
+    # A spline's keyframes, as {frame: {1: value, "LH": point, "RH": point}}.
+    def SetKeyFrames(self, frames, replace=False):
+        log("SetKeyFrames", self.comp.data["id"], self.name, frames)
+        self.comp.splines[self.name] = {str(frame): key for frame, key in frames.items()}
+        return True
+
+    def FindMainInput(self, index):
+        return FusionInput(self, "Input")
+
     def GetInputList(self):
         names = self.comp.inputs.get(self.name, ["Input"])
         return {i + 1: FusionInput(self, name) for i, name in enumerate(names)}
 
+    def GetOutputList(self):
+        return {1: FusionOutput(self)}
+
 
 class Comp:
-    """A clip's comp: MediaIn1 into MediaOut1, or for a Text+ title a TextPlus named Template into MediaOut1."""
+    """A clip's comp: MediaIn1 into MediaOut1, or for a Text+ title a TextPlus named Template into MediaOut1. AddTool and
+    AddModifier make a tool of any RegID but STATE "unknown_types", named after it until SetAttrs names it. What its tools
+    are given is kept: values, keyframes (by tool.input, and splines by name), expressions, links and SetData's tags."""
 
     def __init__(self, data):
         self.data = data
@@ -294,7 +355,36 @@ class Comp:
         self.tools = data.setdefault("comp", [first, ["MediaOut1", "MediaOut"]])
         self.links = data.setdefault("links", {"MediaOut1.Input": first[0]})
         self.inputs = data.setdefault("inputs", {})
-        self.children = data.setdefault("children", {})
+        self.tags = data.setdefault("tags", {})
+        self.values = data.setdefault("values", {})
+        self.keys = data.setdefault("keys", {})
+        self.splines = data.setdefault("splines", {})
+        self.expressions = data.setdefault("expressions", {})
+
+    def add(self, kind):
+        n = 1
+        while self.FindTool(f"{kind}{n}"):
+            n += 1
+        self.tools.append([f"{kind}{n}", kind])
+        return FusionTool(self, f"{kind}{n}", kind)
+
+    def rename(self, old, new):
+        for tool in self.tools:
+            if tool[0] == old:
+                tool[0] = new
+        for table in (self.inputs, self.tags, self.splines):
+            if old in table:
+                table[new] = table.pop(old)
+        for table in (self.links, self.values, self.keys, self.expressions):
+            for key in [key for key in table if key.split(".")[0] == old]:
+                table[new + key[len(old):]] = table.pop(key)
+        for key, source in self.links.items():
+            if source == old:
+                self.links[key] = new
+
+    def AddTool(self, kind, x=None, y=None):
+        log("AddTool", self.data["id"], kind)
+        return None if kind in STATE.get("unknown_types", []) else self.add(kind)
 
     def GetToolList(self, selected, kind=None):
         if kind == "TextPlus":
@@ -305,40 +395,21 @@ class Comp:
     def FindTool(self, name):
         return next((FusionTool(self, n, regid) for n, regid in self.tools if n == name), None)
 
+    def Lock(self):
+        return True
+
+    def Unlock(self):
+        return True
+
     def Execute(self, script):
-        """Only the paste Linker-Edit runs: a macro from a .setting file. Fusion makes the tools whose RegID it has
-        (all but STATE "unknown_types"), each with the inputs it set."""
+        """Lua; only the one form Linker-Edit runs takes: comp:FindTool("Name"):SetInput("Id", value)."""
         import re
 
-        found = re.fullmatch(r"comp:Paste\(bmd\.readfile\(\[==\[(.*)\]==\]\)\)", script)
-        if not found or STATE.get("no_paste"):
-            log("Execute", self.data["id"], script)
-            return
-        text = open(found.group(1), encoding="utf8").read()
-        macro = re.search(r"^\t\t(\w+) = GroupOperator", text, re.M).group(1)
-        self.tools.append([macro, "GroupOperator"])
-        self.children[macro] = []
-        tool = None
-        for line in text.split("\n"):
-            made = re.fullmatch(r"\t{4}(\w+) = ([\w.]+) \{", line)
-            if made:
-                tool = made.group(1) if made.group(2) not in STATE.get("unknown_types", []) else None
-                if tool:
-                    self.tools.append([tool, made.group(2)])
-                    self.children[macro].append(tool)
-                    lacking = STATE.get("lacking", {}).get(made.group(2), [])
-                    self.inputs[tool] = [i for i in ["Input"] if i not in lacking]
-                continue
-            given = re.match(r'\t{6}(\w+|\["[^"]+"\]) = Input', line)
-            if tool and given:
-                name = given.group(1).strip('[]"')
-                if name not in STATE.get("lacking", {}).get(dict(self.tools)[tool], []) and name not in self.inputs[tool]:
-                    self.inputs[tool].append(name)
-        # A published input is one the tool has too, unless Fusion's tool of that RegID lacks it.
-        for op, name in re.findall(r'\t{5}SourceOp = "(\w+)",\n\t{5}Source = "([\w.]+)",', text):
-            if op in self.inputs and name not in STATE.get("lacking", {}).get(dict(self.tools)[op], []) and name not in self.inputs[op]:
-                self.inputs[op].append(name)
-        log("Paste", self.data["id"], macro, text)
+        log("Execute", self.data["id"], script)
+        found = re.match(r'comp:FindTool\("(\w+)"\):SetInput\("([\w.]+)", (.*)\)$', script)
+        tool = found and self.FindTool(found.group(1))
+        if tool and tool.given(found.group(2)):
+            self.values[f"{tool.name}.{found.group(2)}"] = found.group(3)
 
 
 class Timeline:
