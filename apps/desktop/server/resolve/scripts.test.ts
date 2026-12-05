@@ -342,7 +342,8 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     // Speech between silences, in seconds of the file, with lengths that fall between frames.
     const speech = Array.from({ length: 50 }, (_, i) => [i * 3.1 + 0.013 * i, i * 3.1 + 0.7 + ((i * 0.377) % 1.9)] as const);
     const timeline = { id: "t2", name: "AI - Cut", settings: { timelineFrameRate: "59.94" }, video: [[clip(90000, 90060, "first")]], audio: [[]] };
-    const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [timeline] } });
+    const media = { ...STATE.media, clips: [{ ...STATE.media.clips[0]!, props: { ...STATE.media.clips[0]!.props, Frames: "6000" } }] };
+    const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [timeline] }, media });
     const { added } = await tool<{ added: { start: number; end: number }[] }>("add_clips", {
       timeline: "AI - Cut",
       clips: speech.map(([from, to]) => ({ media: "m1", source_start: from * 25, source_end: to * 25 })),
@@ -354,7 +355,9 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
       elapsed += to - from;
       expect(piece.end).toBe(added[i + 1]?.start ?? 90060 + Math.round(elapsed * fps));
     });
-    const [, , infos] = calls().find(([name]) => name === "AppendToTimeline") as [string, string, { startFrame: number }[]];
+    // Each goes on by itself, then is trimmed to end where the next starts.
+    const infos = calls().flatMap(([name, , batch]) => (name === "AppendToTimeline" ? (batch as { startFrame: number }[]) : []));
+    expect(infos).toHaveLength(50);
     infos.forEach((info, i) => {
       expect(Number.isInteger(info.startFrame)).toBe(true);
       expect(Math.abs(info.startFrame - speech[i]![0] * 25)).toBeLessThanOrEqual(0.5);

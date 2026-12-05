@@ -1,6 +1,7 @@
 # A stand-in for Resolve's scripting module, for testing Linker-Edit's scripts without Resolve. State comes
 # from the JSON file in FAKE_RESOLVE; every call that changes something is logged to FAKE_RESOLVE + ".log".
 import json
+import math
 import os
 
 STATE = json.load(open(os.environ["FAKE_RESOLVE"], encoding="utf8"))
@@ -205,6 +206,9 @@ class Item:
         log("SetRightOffset", self.data["id"], offset)
         if offset < 0:
             return False
+        # Resolve 21.1.2 moves an end in by a frame less than asked where the media's frames fall between the timeline's.
+        if self.data.get("between_frames") and offset > self.data.get("right_offset", 0):
+            offset -= 1
         self.data["end"] += self.data.get("right_offset", 0) - offset
         self.data["right_offset"] = offset
         return True
@@ -735,19 +739,23 @@ class MediaPool:
                 continue
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
-            # Without recordFrame, after the timeline's last clip. A source frame lasts timeline fps / its own fps
-            # timeline frames, and a clip is rounded to whole frames. A still image gets Resolve's standard still
-            # length, whatever frames it is given, and can be any length.
+            # Without recordFrame, after the timeline's last clip. As in Resolve 21.1.2, the source range is rounded to
+            # whole frames, and source frame n falls at floor(n * rate) timeline frames into the media. A still image
+            # gets Resolve's standard still length, whatever frames it is given, and can be any length.
             last = [i["end"] for k in ("video", "audio") for lane in timeline.tracks(k) for i in lane]
             start = info.get("recordFrame", max(last, default=90000))
             still = clip.GetClipProperty("Type") == "Still"
             fps = float(timeline.GetSetting("timelineFrameRate"))
             rate = fps / float(clip.GetClipProperty("FPS") or fps)
-            length = STATE.get("still_frames", 125) if still else round((info.get("endFrame", 10) - info.get("startFrame", 0)) * rate)
+            first, end = (math.floor(info.get(key, default) + 0.5) for key, default in (("startFrame", 0), ("endFrame", 10)))
+            length = STATE.get("still_frames", 125) if still else math.floor(end * rate) - math.floor(first * rate)
             n = STATE["appended"] = STATE.get("appended", -1) + 1
             data = {"id": f"added-{n}", "name": clip.GetName(), "start": start, "end": start + length, "media": clip.GetUniqueId()}
+            frames = clip.GetClipProperty("Frames")
             if still:
                 data["right_offset"] = 10000
+            elif frames:
+                data.update(right_offset=math.floor((float(frames) - first) * rate) - length, between_frames=rate != int(rate))
             lanes = timeline.tracks(kind)
             while len(lanes) < track:
                 lanes.append([])

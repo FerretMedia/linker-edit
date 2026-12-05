@@ -1,8 +1,8 @@
 # add_clips: media pool clips onto a timeline, which becomes current. ARGS: timeline, clips
 # A clip is {media, source_start, source_end, start, track, type}: the same fields get_timeline and the
 # edit history's cuts.json and audio.json use, so a saved timeline's rows can be passed back as they are.
-# Resolve gives a still image its standard still length whatever frames it is asked for, so a still goes on by itself
-# and is trimmed to source_end - source_start before the clips after it go on.
+# A clip of a set length goes on by itself and is trimmed to it before the clips after it go on: a still image, which
+# Resolve makes its standard still length whatever frames it is asked for, and each clip laid from exact times (below).
 # Resolve appends a subtitle file wherever it likes, whatever start and track say, so it is moved into place after.
 TYPES = {"video": 1, "audio": 2}
 p = need_project()
@@ -16,12 +16,12 @@ early = [s for s in (float(c["start"]) for c in clips if c.get("start") is not N
 if early:
     raise Refused(f"A clip can't start at frame {early[0]:.12g}: this timeline's first frame is {first}. Nothing was added.")
 # Clips with a source range and no start go back to back after the timeline's last clip, one run per track. Resolve
-# appending them rounds each one's length to whole frames, and the rounding adds up: 25 fps pieces on a 59.94
-# timeline drifted by frames. Here each start and length is the exact time laid before it, rounded once, and the
-# source end follows from the length.
+# rounds each one to whole frames of its media and of the timeline, and the rounding adds up: 25 fps pieces on a 59.94
+# timeline drifted by frames. Here each starts at the exact time laid before it, rounded once, and is trimmed to end
+# where the next starts.
 fps = float(call(t, "GetSetting", "timelineFrameRate") or 24)
 after = max((call(item, "GetEnd") for kind in ("video", "audio") for _, item in track_items(t, kind)), default=first)
-laid = {}
+laid, exact = {}, {}
 for clip in clips:
     if clip.get("start") is not None or clip.get("source_start") is None or clip.get("source_end") is None:
         continue
@@ -35,6 +35,7 @@ for clip in clips:
     clip["start"] = after + start
     clip["source_start"] = round(float(clip["source_start"]))
     clip["source_end"] = clip["source_start"] + (end - start) * rate / fps
+    exact[id(clip)] = end - start
 infos, lengths, subtitles = [], [], []
 for clip in clips:
     mpi = media[str(clip.get("media"))]
@@ -65,7 +66,7 @@ for clip in clips:
         info["trackIndex"] = track
     infos.append(info)
     still = call(info["mediaPoolItem"], "GetClipProperty", "Type") == "Still" and clip.get("source_end") is not None
-    length = float(clip["source_end"]) - float(clip.get("source_start") or 0) if still else 0
+    length = exact.get(id(clip)) or (float(clip["source_end"]) - float(clip.get("source_start") or 0) if still else 0)
     lengths.append(length if length > 0 else None)
 p.SetCurrentTimeline(t)
 pool = p.GetMediaPool()
@@ -73,6 +74,16 @@ pool = p.GetMediaPool()
 
 def append(batch):
     return (pool.AppendToTimeline(batch) or []) if batch else []
+
+
+def set_length(item, length):
+    """Moves an item's end, and its linked clips' ends, to make it length frames long. Where its media's frames fall
+    between the timeline's, Resolve 21.1.2 moves an end in by a frame less than asked, so then it is asked once more."""
+    for extra in (0, 1):
+        have, available = call(item, "GetEnd") - call(item, "GetStart"), call(item, "GetRightOffset")
+        if have == length or available is None:
+            return
+        call(item, "SetRightOffset", available + have - length + (extra if have > length else 0))
 
 
 added, run = [], []
@@ -83,9 +94,7 @@ for info, length in zip(infos, lengths):
     added += append(run)
     run = []
     for item in append([info]):
-        have, available = call(item, "GetEnd") - call(item, "GetStart"), call(item, "GetRightOffset")
-        if have != length and available is not None:
-            call(item, "SetRightOffset", available + have - length)
+        set_length(item, length)
         added.append(item)
 added += append(run)
 notes = []
