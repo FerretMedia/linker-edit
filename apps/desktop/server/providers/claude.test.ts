@@ -87,19 +87,20 @@ describe("Claude session", () => {
   });
 
   describe("its PreToolUse hook, which bypassPermissions doesn't skip", () => {
-    async function hook(backup?: () => Promise<void>) {
+    async function hook(backup?: () => Promise<void>, { mode = () => "auto" as ApprovalMode, answer = true } = {}) {
       const { calls, runQuery } = scripted([]);
-      const collected = collectingSink();
+      const collected = collectingSink(() => answer);
       const sink = { ...collected.sink, ...(backup ? { backup } : {}) };
-      await session(runQuery, "auto").send("go", sink, signal());
+      await createClaudeSession(testConfig, mode, { runQuery }).send("go", sink, signal());
       const [matcher] = calls[0]!.options.hooks!.PreToolUse!;
-      expect(matcher!.matcher).toBe("mcp__resolve__.*");
-      return (tool_name: string, tool_input: Record<string, unknown>) =>
+      expect(matcher!.matcher).toBe("mcp__resolve__.*|Bash|PowerShell");
+      const run = (tool_name: string, tool_input: Record<string, unknown>) =>
         matcher!.hooks[0]!(
           { hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: "t", session_id: "s", transcript_path: "", cwd: "" } as never,
           "t",
           { signal: signal() },
         );
+      return Object.assign(run, { approvals: collected.approvals });
     }
     const denied = (reason: unknown) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 
@@ -122,6 +123,41 @@ describe("Claude session", () => {
     it("refuses a script when the backup fails", async () => {
       const run = await hook(() => Promise.reject(new Error("Linker-Edit couldn't back up.")));
       expect(await run("mcp__resolve__run_script", { script: "result = 1" })).toEqual(denied("Linker-Edit couldn't back up."));
+    });
+
+    it("asks before a script that deletes with full access, and backs up only after a yes", async () => {
+      const backups: string[] = [];
+      const script = { script: "pool.DeleteTimelines([old])" };
+      const yes = await hook(async () => void backups.push("backup"));
+      expect(await yes("mcp__resolve__run_script", script)).toEqual({});
+      expect(yes.approvals).toEqual([{ tool: "mcp__resolve__run_script", input: script }]);
+      expect(backups).toEqual(["backup"]);
+
+      const no = await hook(async () => void backups.push("backup"), { answer: false });
+      expect(await no("mcp__resolve__run_script", script)).toEqual(denied("The user declined this deletion."));
+      expect(no.approvals).toHaveLength(1);
+      expect(backups).toEqual(["backup"]);
+    });
+
+    it("asks before a shell command that deletes files with full access, and lets other commands through", async () => {
+      const run = await hook(undefined, { answer: false });
+      expect(await run("Bash", { command: "rm -rf renders/old" })).toEqual(denied("The user declined this deletion."));
+      expect(await run("PowerShell", { command: "Remove-Item renders/old" })).toEqual(denied("The user declined this deletion."));
+      expect(await run("Bash", { command: "ls renders" })).toEqual({});
+      expect(run.approvals.map(({ tool }) => tool)).toEqual(["Bash", "PowerShell"]);
+    });
+
+    it("leaves the asking to canUseTool in ask mode, so a deletion asks once", async () => {
+      const run = await hook(undefined, { mode: () => "ask" });
+      expect(await run("Bash", { command: "rm -rf renders/old" })).toEqual({});
+      expect(run.approvals).toEqual([]);
+    });
+
+    it("keeps asking for the rest of a full-access turn after a switch to ask mode", async () => {
+      let mode: ApprovalMode = "auto";
+      const run = await hook(undefined, { mode: () => mode, answer: false });
+      mode = "ask";
+      expect(await run("Bash", { command: "rm x" })).toEqual(denied("The user declined this deletion."));
     });
   });
 

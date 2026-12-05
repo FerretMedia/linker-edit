@@ -362,6 +362,8 @@ export interface ApprovalRequest {
   id: string;
   tool: string;
   input: unknown;
+  /** The call deletes something, in Resolve or on disk, and asks in every mode. */
+  deletes?: true;
 }
 
 export type ClipChange = "added" | "removed" | "trimmed" | "moved" | "changed";

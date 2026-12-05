@@ -3,7 +3,7 @@ import * as path from "node:path";
 import type { EffortLevel, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ApprovalMode, ModelChoice } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
-import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
+import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, DELETION_DECLINED, isDeletion, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
 import { EDITING_RULES, LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import { linkerAccountMcpCommand, linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
@@ -171,6 +171,8 @@ export function createClaudeSession(
 
     // Resuming on another model or effort keeps the conversation.
     const { model: chosen, effort } = choice();
+    // For the whole turn, even when the user switches modes during it.
+    const permissionMode = claudePermissionMode(approvalMode());
     const run = runQuery({
       prompt: text,
       options: {
@@ -198,16 +200,19 @@ export function createClaudeSession(
         // With skills off, Workflow's description grows by thousands of tokens.
         disallowedTools: [...CLAUDE_DISALLOWED_RESOLVE_TOOLS, "Workflow"],
         hooks: {
-          // Runs in every permission mode, bypassPermissions included: refuses what the policy refuses,
-          // and backs the project up before a script changes it.
+          // Runs in every permission mode, bypassPermissions included: refuses what the policy refuses, asks
+          // before a deletion where canUseTool won't, and backs the project up before a script changes it.
           PreToolUse: [
             {
-              matcher: `mcp__${RESOLVE_MCP_NAME}__.*`,
+              matcher: `mcp__${RESOLVE_MCP_NAME}__.*|Bash|PowerShell`,
               hooks: [
                 async (input) => {
                   if (input.hook_event_name !== "PreToolUse") return {};
                   const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
                   let reason = refusal(input.tool_name, toolInput);
+                  if (!reason && permissionMode === "bypassPermissions" && isDeletion(input.tool_name, toolInput)) {
+                    reason = (await sink.requestApproval(input.tool_name, toolInput)) ? null : DELETION_DECLINED;
+                  }
                   if (!reason && input.tool_name === RESOLVE_RUN_SCRIPT && sink.backup) {
                     reason = await sink.backup().then(
                       () => null,
@@ -236,8 +241,8 @@ export function createClaudeSession(
             },
           ],
         },
-        permissionMode: claudePermissionMode(approvalMode()),
-        allowDangerouslySkipPermissions: claudePermissionMode(approvalMode()) === "bypassPermissions",
+        permissionMode,
+        allowDangerouslySkipPermissions: permissionMode === "bypassPermissions",
         // Asked in supervised mode, and under bypass only for what Claude Code still forwards, as T3 Code does.
         canUseTool: async (toolName, input) => {
           const decision = await decideToolCall(toolName, input, approvalMode(), () => sink.requestApproval(toolName, input));

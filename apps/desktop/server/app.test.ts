@@ -386,6 +386,21 @@ describe("app approvals", () => {
     expect(client.state.approvals).toEqual([]);
   });
 
+  it("marks an approval that deletes, so the card can say so", async () => {
+    const { client, send, turnDone } = setup(async (sink) => {
+      await sink.requestApproval("mcp__resolve__run_script", { script: "pool.DeleteTimelines([old])" });
+      await sink.requestApproval("Bash", { command: "ls renders" });
+    });
+    send({ type: "send", text: "clean up" });
+    await client.until((state) => state.approvals.length > 0);
+    expect(client.state.approvals).toEqual([{ id: expect.any(String), tool: "mcp__resolve__run_script", input: { script: "pool.DeleteTimelines([old])" }, deletes: true }]);
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+    await client.until((state) => state.approvals[0]?.tool === "Bash");
+    expect(client.state.approvals[0]).not.toHaveProperty("deletes");
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+    await turnDone();
+  });
+
   it("runs agents' Resolve tools for the thread working in Resolve, asking before changes", async () => {
     const results: { text: string; isError: boolean; images?: string[] }[] = [];
     const ran: string[] = [];

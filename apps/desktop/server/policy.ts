@@ -36,8 +36,9 @@ const RESOLVE_READS = new Set([
 const RESOLVE_LOOK_WRITES = new Set(["update_dctl", "generate_lut"]);
 
 /**
- * The escape hatch: any Python against Resolve. Scripts that break the rules are refused in every mode;
- * the rest run like any other change, so they ask, showing the script, only in "ask" mode.
+ * The escape hatch: any Python against Resolve. Scripts that break the rules are refused in every mode, and
+ * scripts that delete ask in every mode; the rest run like any other change, so they ask, showing the script,
+ * only in "ask" mode.
  */
 export const RUN_SCRIPT = "run_script";
 
@@ -106,17 +107,37 @@ export function needsApproval(toolName: string, input: Record<string, unknown>):
 }
 
 // What scripts may not do through run_script, in any mode: each thread belongs to one Resolve project,
-// which only the user switches, in Linker-Edit; media, bins, timelines, projects, the user's render queue
-// and render presets are never deleted; and a clip's media is never swapped for another file. With full
-// access no one reads a script before it runs, so this check is what stops these mistakes.
-// Matched as names, called or not, so `f = pm.LoadProject; f("x")` is refused too. Python can still build
-// a name at run time, so getattr and code from strings are refused as well. The backup is the real safety
-// net: this check stops mistakes, it can't stop a script written to get around it.
+// which only the user switches, in Linker-Edit, and projects are never deleted. With full access no one reads
+// a script before it runs, so this check is what stops these mistakes. Matched as names, called or not, so
+// `f = pm.LoadProject; f("x")` is refused too. Python can still build a name at run time, so getattr and code
+// from strings are refused as well, which also keeps the deletion check below from being dodged. The backup is
+// the real safety net: this check stops mistakes, it can't stop a script written to get around it.
 const FORBIDDEN_CALLS =
-  /\b(LoadProject|LoadCloudProject|CloseProject|CreateProject|CreateCloudProject|DeleteProject|ImportProject|ImportCloudProject|RestoreProject|RestoreCloudProject|ArchiveProject|SetCurrentDatabase|DeleteTimelines|DeleteFolders|DeleteClips|DeleteClipMattes|DeleteRenderJob|DeleteAllRenderJobs|DeleteRenderPreset|ReplaceClip|Quit)\b|\b(getattr|eval|exec|compile|__import__)\s*\(|__getattribute__/;
+  /\b(LoadProject|LoadCloudProject|CloseProject|CreateProject|CreateCloudProject|DeleteProject|DeleteFolder|ImportProject|ImportCloudProject|RestoreProject|RestoreCloudProject|ArchiveProject|SetCurrentDatabase|Quit)\b|\b(getattr|eval|exec|compile|__import__)\s*\(|__getattribute__/;
 
 export const FORBIDDEN_SCRIPT =
-  "Linker-Edit doesn't let scripts open, close, create or switch Resolve projects or databases, delete media, bins, timelines, render jobs or render presets, or replace a clip's media, and scripts may not name those calls or use getattr, eval or exec. Use the linker tools (remove_clips takes clips off a timeline), or ask the user to switch projects in Linker-Edit's sidebar.";
+  "Linker-Edit doesn't let scripts open, close, create, delete or switch Resolve projects or databases, and scripts may not use getattr, eval, exec, compile or __import__. Ask the user to switch projects in Linker-Edit's sidebar.";
+
+// Scripts that call any of Resolve's Delete… methods (timelines, bins, media, tracks, stills, render jobs…), or swap a
+// clip's media for another file. They run only after the user allows them, in every mode, full access included.
+const DELETING_CALLS = /\b(Delete\w*|ReplaceClip)\b/;
+
+// Shell commands that delete files: rm, rmdir, unlink, del, erase, rd and Remove-Item (ri), also by path as in
+// /bin/rm, git clean, and -delete or --delete (find, rsync). Matched anywhere in the command, so a chained or
+// piped one counts; a false match only asks once more. Claude's Bash and PowerShell, and Antigravity's shell.
+const DELETES_FILES = /(?:^|[\s;&|(`'"/\\])(?:rm|rmdir|unlink|del|erase|rd|Remove-Item|ri)(?=$|[\s;&|)`'"])|\bgit\s+clean\b|\s--?delete\b/i;
+const SHELL_TOOLS = new Set(["Bash", "PowerShell", "shell"]);
+
+export const DELETION_DECLINED = "The user declined this deletion.";
+
+/**
+ * Does this call delete something? A Resolve script that deletes or replaces media, and a shell command that
+ * deletes files. These wait for the user's Allow or Deny in every mode.
+ */
+export function isDeletion(toolName: string, input: Record<string, unknown>): boolean {
+  if (toolName === RESOLVE_RUN_SCRIPT) return typeof input.script === "string" && DELETING_CALLS.test(input.script);
+  return SHELL_TOOLS.has(toolName) && typeof input.command === "string" && DELETES_FILES.test(input.command);
+}
 
 const START_INSTEAD = "Use the linker tool start_resolve: it starts Resolve and opens this folder's project.";
 
@@ -142,7 +163,8 @@ export function refusal(toolName: string, input: Record<string, unknown>): strin
 
 /**
  * One policy for every agent, like T3 Code's runtime modes: "auto" is full access, "ask" is supervised.
- * Denied tools and forbidden scripts are refused in both; in "ask" mode, changes wait for the user's OK.
+ * Denied tools and forbidden scripts are refused in both, and deletions wait for the user's OK in both;
+ * in "ask" mode, other changes wait for it too.
  */
 export async function decideToolCall(
   toolName: string,
@@ -152,8 +174,9 @@ export async function decideToolCall(
 ): Promise<ToolDecision> {
   const refused = refusal(toolName, input);
   if (refused) return { allow: false, message: refused };
-  if (mode === "ask" && needsApproval(toolName, input) && !(await ask())) {
-    return { allow: false, message: "The user declined this action." };
+  const deletes = isDeletion(toolName, input);
+  if ((deletes || (mode === "ask" && needsApproval(toolName, input))) && !(await ask())) {
+    return { allow: false, message: deletes ? DELETION_DECLINED : "The user declined this action." };
   }
   return { allow: true };
 }
