@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Readable } from "node:stream";
 import type {
+  Answers,
   AppMeta,
   ApprovalMode,
   ComputerRole,
@@ -29,6 +30,7 @@ import type {
   ProjectSource,
   ProjectSummary,
   Provider,
+  QuestionRequest,
   ResolveDatabase,
   ResolveLibrary,
   ResolveLink,
@@ -196,6 +198,14 @@ const SETUP_REFUSAL =
 const VISIT_REFUSAL = "You're visiting this project, so you can only read it. Call end_visit to go back first.";
 /** What the approval to leave the project open in Resolve is called. */
 const SWITCH_TOOL = `mcp__${LINKER_MCP_NAME}__switch_project`;
+
+/** An answer message's answers: null, or text for questions the request asked. */
+function isAnswers(answers: unknown, request: QuestionRequest): answers is Answers | null {
+  if (answers === null) return true;
+  if (typeof answers !== "object" || Array.isArray(answers)) return false;
+  const asked = new Set(request.questions.map((question) => question.question));
+  return Object.entries(answers).every(([question, answer]) => asked.has(question) && typeof answer === "string");
+}
 
 export interface Client {
   send(data: string): void;
@@ -976,6 +986,7 @@ export function createApp(options: AppOptions) {
       autoSettleAfterDays,
       busy: entry?.thread.busy ?? false,
       approvals: entry?.thread.approvals() ?? [],
+      questions: entry?.thread.questions() ?? [],
       resolve,
       roles,
       version: options.version,
@@ -2416,6 +2427,14 @@ export function createApp(options: AppOptions) {
         break;
       case "approve":
         for (const { thread } of threads.values()) if (thread.approve(message.id, message.allow)) break;
+        break;
+      case "answer":
+        for (const { thread } of threads.values()) {
+          const request = thread.questions().find((asked) => asked.id === message.id);
+          if (!request) continue;
+          if (isAnswers(message.answers, request)) thread.answer(request.id, message.answers);
+          break;
+        }
         break;
       case "refresh_resolve":
         void pollResolve();

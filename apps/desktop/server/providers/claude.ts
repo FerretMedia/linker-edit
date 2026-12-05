@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import type { EffortLevel, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ApprovalMode, ModelChoice } from "../../shared/protocol.ts";
+import type { ApprovalMode, ModelChoice, Question } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, DELETION_DECLINED, isDeletion, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
 import { EDITING_RULES, LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
@@ -18,6 +18,29 @@ function toolResultText(content: unknown): string {
       .join("\n");
   }
   return JSON.stringify(content);
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : null);
+
+/** AskUserQuestion's input as Linker-Edit shows it; null when it can't. */
+function parseQuestions(input: Record<string, unknown>): Question[] | null {
+  if (!Array.isArray(input.questions) || input.questions.length === 0) return null;
+  const questions = input.questions.map((raw: Record<string, unknown> | null): Question | null => {
+    const question = text(raw?.question);
+    const options = raw?.options;
+    if (question === null || !Array.isArray(options)) return null;
+    return {
+      question,
+      header: text(raw?.header) ?? "",
+      options: options.flatMap((option: Record<string, unknown> | null) => {
+        const label = text(option?.label);
+        const preview = text(option?.preview);
+        return label === null ? [] : [{ label, description: text(option?.description) ?? "", ...(preview === null ? {} : { preview }) }];
+      }),
+      multiSelect: raw?.multiSelect === true,
+    };
+  });
+  return questions.every((question) => question !== null) ? questions : null;
 }
 
 /** The slice of the Agent SDK's query() a session uses; replays and tests stand in for it. */
@@ -245,6 +268,13 @@ export function createClaudeSession(
         allowDangerouslySkipPermissions: permissionMode === "bypassPermissions",
         // Asked in supervised mode, and under bypass only for what Claude Code still forwards, as T3 Code does.
         canUseTool: async (toolName, input) => {
+          // Claude's questions wait for the user's answers in both modes: asking is never an approval.
+          if (toolName === "AskUserQuestion") {
+            const questions = parseQuestions(input);
+            const answers = questions && (await sink.askQuestions(questions));
+            if (answers) return { behavior: "allow", updatedInput: { ...input, answers } };
+            return { behavior: "deny", message: questions ? "The user dismissed the questions without answering." : "Linker-Edit couldn't show these questions." };
+          }
           const decision = await decideToolCall(toolName, input, approvalMode(), () => sink.requestApproval(toolName, input));
           return decision.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: decision.message };
         },

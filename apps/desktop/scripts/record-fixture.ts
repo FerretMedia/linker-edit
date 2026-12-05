@@ -53,6 +53,7 @@ if (provider === "claude") {
       console.log(allow ? "allow" : "deny", tool);
       return allow;
     },
+    askQuestions: async () => null,
   };
   const session = createClaudeSession(config, () => "ask", {
     runQuery: async function* (params) {

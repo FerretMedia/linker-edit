@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import type { ChatItem, ContextUsage } from "../../shared/protocol.ts";
+import type { Answers, ChatItem, ContextUsage, Question } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import type { ItemPatch, TurnSink } from "./types.ts";
 
@@ -24,10 +24,11 @@ export const testConfig: AppConfig = {
   resolveMcp: { command: "C:\\Program Files\\Blackmagic Design\\DaVinci Resolve\\ResolveMCP.exe" },
 };
 
-/** Collects a turn's chat items the way the app merges them, and answers approvals with `answer`. */
-export function collectingSink(answer: (tool: string, input: unknown) => boolean = () => true) {
+/** Collects a turn's chat items the way the app merges them, and answers approvals with `answer` and questions with `reply`. */
+export function collectingSink(answer: (tool: string, input: unknown) => boolean = () => true, reply: (questions: Question[]) => Answers | null = () => null) {
   const items = new Map<string, ItemPatch>();
   const approvals: { tool: string; input: unknown }[] = [];
+  const asked: Question[][] = [];
   const contexts: (ContextUsage | null)[] = [];
   let notices = 0;
   const upsert = (patch: ItemPatch) => items.set(patch.id, { ...items.get(patch.id), ...patch });
@@ -38,7 +39,11 @@ export function collectingSink(answer: (tool: string, input: unknown) => boolean
       approvals.push({ tool, input });
       return answer(tool, input);
     },
+    askQuestions: async (questions) => {
+      asked.push(questions);
+      return reply(questions);
+    },
     context: (usage) => contexts.push(usage),
   };
-  return { sink, approvals, contexts, items: () => [...items.values()] as ChatItem[] };
+  return { sink, approvals, asked, contexts, items: () => [...items.values()] as ChatItem[] };
 }

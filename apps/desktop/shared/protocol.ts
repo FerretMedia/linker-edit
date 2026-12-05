@@ -157,7 +157,7 @@ export interface ThreadSummary extends ThreadSidebarState {
   updatedAt: string;
   archived: boolean;
   busy: boolean;
-  /** An approval is waiting for the user. */
+  /** An approval or a question is waiting for the user. */
   waiting: boolean;
 }
 
@@ -365,6 +365,28 @@ export interface ApprovalRequest {
   /** The call deletes something, in Resolve or on disk, and asks in every mode. */
   deletes?: true;
 }
+
+export interface QuestionOption {
+  label: string;
+  description: string;
+  preview?: string;
+}
+
+export interface Question {
+  question: string;
+  header: string;
+  options: QuestionOption[];
+  multiSelect: boolean;
+}
+
+/** Claude's AskUserQuestion, waiting for the user. */
+export interface QuestionRequest {
+  id: string;
+  questions: Question[];
+}
+
+/** Keyed by question text: the chosen labels joined by ", ", or what the user typed. */
+export type Answers = Record<string, string>;
 
 export type ClipChange = "added" | "removed" | "trimmed" | "moved" | "changed";
 
@@ -739,6 +761,8 @@ export interface AppMeta {
   /** This thread's turn is running. */
   busy: boolean;
   approvals: ApprovalRequest[];
+  /** Missing from older servers. */
+  questions?: QuestionRequest[];
   resolve: ResolveStatus;
   /**
    * What the user said this computer is for, at least one role. A role that's off leaves its part of Linker-Edit out
@@ -835,6 +859,8 @@ export type ClientMessage =
   /** Days between AUTO_SETTLE_DAYS.min and max, or null to never settle threads by themselves. */
   | { type: "set_auto_settle"; days: number | null }
   | { type: "approve"; id: string; allow: boolean }
+  /** Null: the user dismissed the questions without answering. */
+  | { type: "answer"; id: string; answers: Answers | null }
   | { type: "refresh_resolve" }
   /** Opens AppMeta.reopen in Resolve again. */
   | { type: "reopen_previous" }

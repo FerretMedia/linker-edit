@@ -1,4 +1,4 @@
-import type { ChatItem, ContextUsage, ToolStatus } from "../../shared/protocol.ts";
+import type { Answers, ChatItem, ContextUsage, Question, ToolStatus } from "../../shared/protocol.ts";
 
 /** Partial update for a chat item; the server merges it into the stored item by id. */
 export interface ItemPatch {
@@ -17,6 +17,8 @@ export interface TurnSink {
   notice(text: string, tone?: "info" | "error"): void;
   /** Resolves true when the user allows the call. */
   requestApproval(tool: string, input: unknown): Promise<boolean>;
+  /** Null when the user dismissed them, or the turn ended first. */
+  askQuestions(questions: Question[]): Promise<Answers | null>;
   /** Null when the size is no longer known, as after a compaction that didn't report it. */
   context(usage: ContextUsage | null): void;
   /**
