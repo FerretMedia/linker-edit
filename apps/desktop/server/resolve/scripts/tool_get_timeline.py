@@ -32,6 +32,15 @@ def clip_details(item, track_type):
     return found
 
 
+off = set()
+if details:
+    # Resolve 21.2 has said every track is off on a timeline that plays, so that answer marks none off.
+    states = {(kind, i): call(t, "GetIsTrackEnabled", kind, i) for kind in ("video", "audio") for i in range(1, int(call(t, "GetTrackCount", kind) or 0) + 1)}
+    if states and all(state is False for state in states.values()):
+        out["track_state_unknown"] = "Resolve said every track is off, which can't be right for a timeline that plays, so none is marked off."
+    else:
+        off = {key for key, state in states.items() if state is False}
+
 for track_type in ("video", "audio"):
     tracks = []
     if ARGS.get("track_type") in (None, track_type):
@@ -61,7 +70,7 @@ for track_type in ("video", "audio"):
                 items.append(clip)
             track = {"track": index, "name": call(t, "GetTrackName", track_type, index), "items": items}
             if details:
-                if call(t, "GetIsTrackEnabled", track_type, index) is False:
+                if (track_type, index) in off:
                     track["enabled"] = False
                 fmt = call(t, "GetTrackSubType", track_type, index)
                 if fmt:
