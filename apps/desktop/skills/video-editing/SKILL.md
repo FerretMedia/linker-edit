@@ -45,7 +45,7 @@ Read `cutting-speech` before you cut anything that is said.
 6. Titles and the brand's graphics: read `titles-and-captions` first, and `fusion-animation` for animation a title design can't do.
 7. Color: read `color-grading` first, also when the brief doesn't mention color. Shots next to each other should at least match.
 
-Change one thing at a time on a timeline that works, and read it back. When you change a cut after feedback, copy the timeline first (`duplicate_timeline`), and change only what the feedback is about.
+Change one thing at a time on a timeline that works, and read it back. When you change a cut after feedback, change only what the feedback is about.
 
 ## 4. Check it before you show it
 
