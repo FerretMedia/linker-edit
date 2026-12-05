@@ -26,6 +26,8 @@ export interface ToolContext {
   ffmpeg?: () => string;
   /** How often long jobs are checked on. */
   pollMs?: number;
+  /** How long Resolve's subtitle job may sit at Initializing before it counts as stuck. */
+  stuckMs?: number;
   /** Aborts when the user stops the turn: long jobs such as renders stop with it. */
   signal?: AbortSignal;
   /** Resolve's folder for Edit page titles, where saved designs go; this computer's when left out. */
@@ -119,11 +121,18 @@ async function textOfRecord(
 ): Promise<TextOfRecord> {
   let read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, make: true }, 30);
   const kept = read.subtitles.length > 0;
-  // Resolve makes them in the background; a stopped turn only stops waiting for them.
-  const deadline = Date.now() + 30 * 60_000;
+  // Resolve makes them in the background; a stopped turn only stops waiting for them. No script can cancel the job.
+  const started = Date.now();
+  const stuckMs = context.stuckMs ?? 60_000;
   const running = () => /^(Initializing|Analyzing|Cancelling)$/.test(read.job.JobStatus ?? "");
-  while (read.subtitles.length === 0 && running() && Date.now() < deadline) {
+  while (read.subtitles.length === 0 && running() && Date.now() < started + 30 * 60_000) {
     if (context.signal?.aborted) throw new Error("Stopped by the user while Resolve was still making subtitles.");
+    // Resolve 21.2 kept one at Initializing behind its dialog for minutes.
+    if (read.job.JobStatus === "Initializing" && Date.now() - started >= stuckMs) {
+      return {
+        missing: `Resolve's subtitle job stayed at Initializing for ${Math.round(stuckMs / 1000)} seconds, so Linker-Edit stopped waiting for it. No script can cancel it: if Resolve shows its subtitle dialog, the user cancels it there. Subtitles it still makes go on a subtitle track: under captions in a design, turn that track off so the words don't show twice.`,
+      };
+    }
     await sleep(context.pollMs ?? 2000);
     read = await connection.runScript<SubtitlesRead>("subtitles", args, 30);
   }

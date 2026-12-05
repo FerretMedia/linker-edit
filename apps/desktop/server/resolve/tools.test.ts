@@ -46,7 +46,7 @@ function setup(state: object = STATE) {
   const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
   const project = path.join(dir, "project");
   fs.mkdirSync(project);
-  const context: ToolContext = { dir: project, framesRoot: path.join(dir, "frames"), pollMs: 1, titlesDir: path.join(dir, "Titles") };
+  const context: ToolContext = { dir: project, framesRoot: path.join(dir, "frames"), pollMs: 1, stuckMs: 0, titlesDir: path.join(dir, "Titles") };
   const calls = () =>
     fs.existsSync(`${stateFile}.log`)
       ? fs.readFileSync(`${stateFile}.log`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown[])
@@ -831,6 +831,16 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json.captions).toEqual(["90005-90038: Hello Ferret.", "90055-90090: And welcome."]);
       expect(result.json.subtitles).toMatch(/^none: Resolve didn't make subtitles from the audio\. These captions come from Linker-Edit's transcript/);
       expect(calls().map((call) => call[0])).not.toContain("SetTrackEnable");
+    });
+
+    it("stops waiting for a subtitle job stuck at Initializing: a design's captions come from the transcript", async () => {
+      const stuck = { ...structuredClone(state), stuck_captions: true };
+      const { tool, calls } = setup(stuck);
+      const result = await tool<Record<string, unknown>>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe });
+      expect(result.json.captions).toEqual(["90005-90038: Hello farret.", "90055-90090: And welcome."]);
+      expect(result.json.subtitles).toMatch(/^none: Resolve's subtitle job stayed at Initializing.* the user cancels it there\./);
+      expect(calls().filter((call) => call[0] === "CreateSubtitlesFromAudio")).toHaveLength(1);
+      expect(await refusal(setup(stuck).tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/^Resolve's subtitle job stayed at Initializing/);
     });
 
     it("refuses before transcribing or adding anything what it can't make, and says why", async () => {

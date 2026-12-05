@@ -24,7 +24,8 @@ def png(width=4, height=4):
 
 PNG = png()
 # CreateSubtitlesFromAudio makes the subtitles in STATE["auto_captions"]. Since 21.1.1 Resolve makes them in the
-# background, so they appear from the next script on: this file says which timeline has them.
+# background, so they appear from the next script on: this file says which timeline has them. With "stuck_captions" the
+# job stays at Initializing and makes none, as Resolve 21.2's did behind its dialog.
 MADE = os.environ["FAKE_RESOLVE"] + ".subtitles"
 
 
@@ -415,7 +416,7 @@ class Comp:
 class Timeline:
     def __init__(self, data, project):
         self.data, self.project = data, project
-        if os.path.exists(MADE) and open(MADE).read() == data["id"] and not data.get("subtitle"):
+        if os.path.exists(MADE) and open(MADE).read() == data["id"] and not data.get("subtitle") and not STATE.get("stuck_captions"):
             self.tracks("subtitle").append([dict(item) for item in STATE["auto_captions"]])
 
     def GetUniqueId(self):
@@ -755,6 +756,8 @@ class Project:
         return {"JobStatus": "Inactive"}
 
     def GetCreateSubtitlesFromAudioStatus(self):
+        if STATE.get("stuck_captions") and os.path.exists(MADE):
+            return {"JobStatus": "Initializing"}
         return {"JobStatus": "Analyzing", "CompletionPercentage": 0} if STATE.get("captioning") else {"JobStatus": "Inactive"}
 
     def GetDetectSceneCutsStatus(self):
