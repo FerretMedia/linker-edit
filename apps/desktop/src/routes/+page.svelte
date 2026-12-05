@@ -34,6 +34,7 @@
   import QueuedMessages from "#lib/components/QueuedMessages.svelte";
   import ProjectSettingsDialog from "#lib/components/ProjectSettingsDialog.svelte";
   import SettingsPage from "#lib/components/SettingsPage.svelte";
+  import Sheet from "#lib/components/Sheet.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import NewVideoStarter from "#lib/components/NewVideoStarter.svelte";
   import TrainingStarter from "#lib/components/TrainingStarter.svelte";
@@ -187,6 +188,12 @@
   let panel = $state<ProjectPanel | null>(null);
   const historyOpen = $derived(panel === "history");
 
+  // T3 Code's breakpoint: up to 1180px a side panel opens over the chat instead of squeezing it (its
+  // DIFF_INLINE_LAYOUT_MEDIA_QUERY).
+  const SHEET_UP_TO = 1180;
+  let innerWidth = $state(window.innerWidth);
+  const panelLayout = $derived(innerWidth <= SHEET_UP_TO ? "sheet" : "inline");
+
   const app = $derived(server.state);
   const roles = $derived(app ? rolesOf(app) : []);
   const takesProjects = $derived(holdsProjects(roles));
@@ -250,6 +257,12 @@
   /** Feedback on the preview starts with where in the video it is about. */
   function commentAt(place: string) {
     setDraft(`${draft.trim() ? `${draft.trimEnd()}\n` : ""}${place}: `);
+    toComposer();
+  }
+
+  /** From a panel: one over the chat gets out of the way. */
+  function toComposer() {
+    if (panelLayout === "sheet") panel = null;
     composer?.focus();
   }
 
@@ -367,14 +380,14 @@
     if ((panel === "graphic" || (panel === "history" && panels.includes("graphic"))) && server.connected && app?.projectId) server.send({ type: "load_graphic" });
   });
 
-  // A graphic project opens with its graphic beside the chat, so each render shows as the agent works; on a wide
-  // enough window only, so the chat keeps its room.
+  // A graphic project opens with its graphic beside the chat, so each render shows as the agent works; only where it
+  // fits beside the chat, so it never covers it.
   let panelsOf: string | null = null;
   $effect(() => {
     const id = project?.id ?? null;
     if (id === panelsOf) return;
     panelsOf = id;
-    if (panels.includes("graphic") && untrack(() => !panel) && innerWidth >= 1024) panel = "graphic";
+    if (panels.includes("graphic") && untrack(() => !panel) && panelLayout === "inline") panel = "graphic";
   });
 
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
@@ -388,7 +401,7 @@
     const names = entry.timelines.map((timeline) => `"${timeline.name}"`);
     const which = names.length ? `${names.join(", ")} as ${names.length === 1 ? "it was" : "they were"}` : "the timelines as they were";
     setDraft(`Restore ${which} in save ${entry.commit} ("${entry.subject}") with restore_timeline.`);
-    composer?.focus();
+    toComposer();
   }
 
   function togglePanel(name: ProjectPanel) {
@@ -466,7 +479,7 @@
   const toasts = $derived(machines.list.flatMap((entry) => entry.server.toasts.map((toast) => ({ entry, toast }))));
 </script>
 
-<svelte:window onfocus={onWindowFocus} onhashchange={onHashChange} onkeydown={onKeydown} />
+<svelte:window bind:innerWidth onfocus={onWindowFocus} onhashchange={onHashChange} onkeydown={onKeydown} />
 
 {#if !machines.loaded}
   <div class="title-bar grid h-full place-items-center text-sm text-muted-foreground">Connecting to the Linker-Edit server…</div>
@@ -898,6 +911,23 @@
       {/if}
     </main>
 
+    {#if panelLayout === "inline"}
+      {@render sidePanel()}
+    {/if}
+  </div>
+
+  {#if panelLayout === "sheet"}
+    <Sheet
+      side="right"
+      label={PANELS.find((candidate) => candidate.name === panel)?.label ?? "Panel"}
+      open={!!app && !!panel && panels.includes(panel)}
+      onClose={() => (panel = null)}
+    >
+      {@render sidePanel()}
+    </Sheet>
+  {/if}
+
+  {#snippet sidePanel()}
     {#if !app || !panel || !panels.includes(panel)}
       <!-- Nothing to show beside the chat. -->
     {:else if panel === "history" && app.projectId}
@@ -946,7 +976,7 @@
         onClose={() => (panel = null)}
       />
     {/if}
-  </div>
+  {/snippet}
 
   {#if dialog?.kind === "add"}
     <AddProjectDialog
