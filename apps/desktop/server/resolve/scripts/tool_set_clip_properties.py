@@ -1,7 +1,6 @@
 # set_clip_properties: transform, crop, opacity, speed and the like on a timeline's clips.
 # ARGS: timeline, item_ids, properties ({name: value}), enabled (bool), fade_in, fade_out (frames), speed (percent), ripple (bool),
 # audio_channel
-import re
 t = find_timeline(ARGS.get("timeline"))
 items = items_by_id(t, ARGS.get("item_ids"))
 require_unlocked(t, items)
@@ -27,18 +26,12 @@ def route(item, channel):
     return call(item, "SetSourceAudioChannelMapping", json.dumps(mapping))
 
 
-def still_scale(item):
-    """Timeline pixels one unit of Pan and Tilt moves a still: Resolve counts them in the still's own pixels, then sizes
-    the still to the timeline as its timelineInputResMismatchBehavior says. None for other clips."""
-    clip = call(item, "GetMediaPoolItem")
-    size = re.match(r"\s*(\d+)\s*[x×]\s*(\d+)", str(call(clip, "GetClipProperty", "Resolution") or ""))
-    if call(clip, "GetClipProperty", "Type") != "Still" or not size:
-        return None
-    x = float(call(t, "GetSetting", "timelineResolutionWidth")) / int(size[1])
-    y = float(call(t, "GetSetting", "timelineResolutionHeight")) / int(size[2])
-    sizing = {"scaleToCrop": (max(x, y),) * 2, "centerCrop": (1, 1), "stretch": (x, y)}
-    pan, tilt = sizing.get(call(t, "GetSetting", "timelineInputResMismatchBehavior"), (min(x, y),) * 2)
-    return {"id": call(item, "GetUniqueId"), "pan": round(pan, 4), "tilt": round(tilt, 4)}
+def tilt_scale():
+    """Timeline pixels one unit of Tilt moves a clip. Pan counts timeline pixels, and so does Tilt on a timeline of the
+    project's shape; on another shape Resolve 21.1.2 scales Tilt by the timeline's width/height over the project's,
+    stills and video alike (measured: 0.316 on a 1080 x 1920 timeline in a 1920 x 1080 project, 0.5625 on a square one)."""
+    shape = lambda owner: float(call(owner, "GetSetting", "timelineResolutionWidth")) / float(call(owner, "GetSetting", "timelineResolutionHeight"))
+    return round(shape(t) / shape(need_project()), 4)
 
 
 refused = []
@@ -75,9 +68,9 @@ if retimed:
     result["retimed"] = retimed
 if short:
     result["short"] = short
-stills = [found for found in map(still_scale, items) if found] if "Pan" in properties or "Tilt" in properties else []
-if stills:
-    result["timeline_pixels_per_unit"] = stills
+tilt = tilt_scale() if "Tilt" in properties else 1
+if abs(tilt - 1) > 0.001:
+    result["tilt_pixels_per_unit"] = tilt
 if refused:
     result["refused"] = refused
     result["note"] = (

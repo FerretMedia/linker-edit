@@ -799,7 +799,8 @@ class Project:
         return self.pool
 
     def GetSetting(self, key):
-        return 25
+        defaults = {"timelineFrameRate": 25, "timelineResolutionWidth": "1920", "timelineResolutionHeight": "1080"}
+        return dict(defaults, **self.data.get("settings", {})).get(key)
 
     def GetTranscribeAudioStatus(self):
         return {"JobStatus": "Inactive"}
