@@ -1,6 +1,8 @@
 # add_clips: media pool clips onto a timeline, which becomes current. ARGS: timeline, clips
 # A clip is {media, source_start, source_end, start, track, type}: the same fields get_timeline and the
 # edit history's cuts.json and audio.json use, so a saved timeline's rows can be passed back as they are.
+# Resolve gives a still image its standard still length whatever frames it is asked for, so a still goes on by itself
+# and is trimmed to source_end - source_start before the clips after it go on.
 TYPES = {"video": 1, "audio": 2}
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
@@ -13,6 +15,7 @@ early = [s for s in (float(c["start"]) for c in clips if c.get("start") is not N
 if early:
     raise Refused(f"A clip can't start at frame {early[0]:.12g}: this timeline's first frame is {first}. Nothing was added.")
 infos = []
+lengths = []
 for clip in clips:
     kind = clip.get("type") or "both"
     if kind not in ("video", "audio", "both"):
@@ -35,8 +38,30 @@ for clip in clips:
                 if not t.AddTrack(track_type):
                     raise Refused(f"Resolve couldn't add {track_type} track {track}.")
     infos.append(info)
+    still = call(info["mediaPoolItem"], "GetClipProperty", "Type") == "Still" and clip.get("source_end") is not None
+    length = float(clip["source_end"]) - float(clip.get("source_start") or 0) if still else 0
+    lengths.append(length if length > 0 else None)
 p.SetCurrentTimeline(t)
-added = p.GetMediaPool().AppendToTimeline(infos) or []
+pool = p.GetMediaPool()
+
+
+def append(batch):
+    return (pool.AppendToTimeline(batch) or []) if batch else []
+
+
+added, run = [], []
+for info, length in zip(infos, lengths):
+    if length is None:
+        run.append(info)
+        continue
+    added += append(run)
+    run = []
+    for item in append([info]):
+        have, available = call(item, "GetEnd") - call(item, "GetStart"), call(item, "GetRightOffset")
+        if have != length and available is not None:
+            call(item, "SetRightOffset", available + have - length)
+        added.append(item)
+added += append(run)
 if not added:
     raise Refused(
         "Resolve added none of the clips. Check the media ids and frames, "

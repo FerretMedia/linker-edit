@@ -1,8 +1,9 @@
 # place_fusion: Linker-Edit's Fusion macros onto a timeline, which becomes current. Node writes each macro's
 # .setting file; Fusion pastes it whole.
 # - An overlay starts as Resolve's own Text+ title, which every Resolve has, so a macro made a moment ago needs no
-#   restart: it is inserted at its frame and made its length, and its comp gets the macro in place of the Text+. Overlays
-#   go on the video track `track`, or the top track named track_name when it is free for all of them, or a new top track.
+#   restart: it is put at its frame for its length without moving anything else (insert_title, place_title), and its comp
+#   gets the macro in place of the Text+. Overlays go on the video track `track`, or the top track named track_name when it
+#   is free for all of them, or a new top track.
 # - A clip's effect goes into the clip's own comp, between MediaOut1 and what fed it, and the macro's MainInput1 reads
 #   that. Its earlier macro of the same name is replaced; anything else in the comp stays.
 # Each placement says which of the macro's tools Fusion didn't make, and which inputs the ones it made don't have.
@@ -11,23 +12,11 @@ p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 placements = ARGS["placements"]
 overlays = [x for x in placements if "item" not in x]
-
-
-def free(index):
-    items = [(call(i, "GetStart"), call(i, "GetEnd")) for i in call(t, "GetItemListInTrack", "video", index) or []]
-    return all(end <= x["start"] or start >= x["start"] + x["frames"] for x in overlays for start, end in items)
-
-
 track = ARGS.get("track")
 if overlays and not track:
-    name = ARGS["track_name"]
-    track = int(call(t, "GetTrackCount", "video") or 0)
-    if not (track and call(t, "GetTrackName", "video", track) == name and free(track)):
-        if not t.AddTrack("video"):
-            raise Refused("Resolve couldn't add a video track.")
-        track = int(t.GetTrackCount("video"))
-        call(t, "SetTrackName", "video", track, name)
+    track = title_track(t, ARGS["track_name"], [(x["start"], x["start"] + x["frames"]) for x in overlays])
 p.SetCurrentTimeline(t)
+playhead = call(t, "GetCurrentTimecode")
 
 
 def regid(tool):
@@ -66,30 +55,11 @@ def check(comp, expect):
 
 def overlay(x):
     start, frames = int(x["start"]), int(x["frames"])
-    if not call(t, "SetCurrentTimecode", frame_timecode(t, start)):
-        raise Refused(f"Resolve couldn't move the playhead to frame {start}.")
-    item = call(t, "InsertFusionTitleIntoTimeline", "Text+")
-    if not item:
-        raise Refused(f"Resolve didn't insert a Text+ title at frame {start}. Is a video track there locked?")
+    item = insert_title(t, "Text+")
+    made = place_title(t, item, track, start, frames)
     notes = []
-
-    def length():
-        return int(call(item, "GetEnd") - call(item, "GetStart"))
-
-    def set_length(want):
-        # SetRightOffset takes the frames left available past the end, as GetRightOffset gives them.
-        available = call(item, "GetRightOffset")
-        return available is not None and bool(call(item, "SetRightOffset", available + length() - want))
-
-    # Shorter first, so the title fits where it goes; longer once it is there.
-    if length() > frames:
-        set_length(frames)
-    if not call(item, "SetPosition", {"trackIndex": track, "startFrame": start}):
-        notes.append(f"Resolve didn't move the title at frame {start} to video track {track}, so it is where Resolve put it. Moving one needs Resolve 21.1.2 or later.")
-    if length() < frames:
-        set_length(frames)
-    if length() != frames:
-        notes.append(f"Resolve made the title at frame {start} {length()} frames long, not {frames}. It still comes in at its start and goes at its end: drag its end in Resolve for another length.")
+    if made != frames:
+        notes.append(f"Resolve made the title at frame {start} {made} frames long, not {frames}. It still comes in at its start and goes at its end: drag its end in Resolve for another length.")
     comp = call(item, "GetFusionCompByIndex", 1)
     before = list((call(comp, "GetToolList", False) or {}).values()) if comp else []
     group = paste(comp, x) if comp else None
@@ -136,3 +106,5 @@ def effect(x):
 
 
 result = {"timeline": call(t, "GetName"), "track": track, "placed": [effect(x) if "item" in x else overlay(x) for x in placements]}
+if overlays:
+    call(t, "SetCurrentTimecode", playhead)

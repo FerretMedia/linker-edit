@@ -260,18 +260,49 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     });
   });
 
-  it("adds a Text+ title with its text at a frame", async () => {
-    const { tool, calls } = setup();
-    const result = await tool("add_title", { timeline: "AI - Cut", text: "Hello", frame: 90100, size: 0.1 });
-    expect(result.json).toMatchObject({ id: "title-1", track: 1, start: 90100, end: 90225 });
-    expect(calls()).toEqual([
-      ["SetCurrentTimeline", "AI - Cut"],
-      ["SetCurrentTimecode", "AI - Cut", "01:00:04:00"],
-      ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:04:00"],
-      ["SetInput", "title-1", "StyledText", "Hello"],
-      ["SetInput", "title-1", "Size", 0.1],
-    ]);
-    expect(await refusal(tool("add_title", { timeline: "AI - Cut", text: "Hi", title: "Nope" }))).toMatch(/couldn't insert the title "Nope"/);
+  describe("titles", () => {
+    type Read = { video: { name: string; items: { id: string; start: number; end: number }[] }[] };
+    /** Each video track's name and its clips as [id, start, end], read back from Resolve. */
+    const videoOf = async (tool: ReturnType<typeof setup>["tool"], timeline: string) =>
+      (await tool<Read>("get_timeline", { timeline, track_type: "video" })).json.video.map((track) => [track.name, track.items.map(({ id, start, end }) => [id, start, end])]);
+
+    it("adds a Text+ title with its text from a frame for a length, on a Titles track on top, moving no other clip", async () => {
+      const { tool, calls } = setup({ ...STATE, persist: true });
+      const result = await tool("add_title", { timeline: "AI - Cut", text: "Hello", frame: 90010, duration: 50, size: 0.1 });
+      expect(result.json).toMatchObject({ id: "title-1", track: 2, start: 90010, end: 90060 });
+      expect(await videoOf(tool, "AI - Cut")).toEqual([
+        ["Video 1", [["i2", 90000, 90025], ["i3", 90025, 90050]]],
+        ["Titles", [["title-1", 90010, 90060]]],
+      ]);
+      expect(calls()).toContainEqual(["SetInput", "title-1", "StyledText", "Hello"]);
+      expect(calls()).toContainEqual(["SetInput", "title-1", "Size", 0.1]);
+      // The playhead is back where it was.
+      expect(calls().at(-1)).toEqual(["SetCurrentTimecode", "AI - Cut", "01:00:00:00"]);
+    });
+
+    it("adds a title to a new, empty timeline, at a frame past its end, for Resolve's standard 5 seconds", async () => {
+      const { tool } = setup({ ...STATE, persist: true });
+      const created = await tool<{ id: string }>("create_timeline", { name: "Promo" });
+      const result = await tool("add_title", { timeline: created.json.id, text: "Soon", frame: 90100 });
+      expect(result.json).toMatchObject({ timeline: "AI - Promo", start: 90100, end: 90225 });
+      expect(await videoOf(tool, "AI - Promo")).toEqual([
+        ["Video 1", []],
+        ["Titles", [["title-1", 90100, 90225]]],
+      ]);
+    });
+
+    it("says when the title isn't installed, apart from when no title goes in at all, and leaves nothing behind", async () => {
+      const { tool } = setup({ ...STATE, persist: true });
+      expect(await refusal(tool("add_title", { timeline: "AI - Cut", text: "Hi", title: "Brand Lower Third" }))).toBe(
+        'refused: Resolve has no Fusion title "Brand Lower Third". Install it, or pass the name its Effects library lists under Titles.',
+      );
+      expect(await videoOf(tool, "AI - Cut")).toEqual([["Video 1", [["i2", 90000, 90025], ["i3", 90025, 90050]]]]);
+      const locked = structuredClone(STATE);
+      Object.assign(locked.project.timelines[1]!, { locked: ["video 1"] });
+      expect(await refusal(setup(locked).tool("add_title", { timeline: "AI - Cut", text: "Hi", title: "Brand Lower Third" }))).toBe(
+        "refused: Resolve couldn't insert a title, not even Text+. Is a video track locked?",
+      );
+    });
   });
 
   it("grades clips with a LUT, a CDL, or another clip's grade", async () => {
@@ -364,7 +395,7 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     const pasted = (calls: unknown[][]) => calls.filter((call) => call[0] === "Paste").map((call) => String(call[3]));
 
     it("adds a lower third as a Text+ title at the frame and length asked for, on a new Titles track on top, with the design pasted in", async () => {
-      const { tool, calls } = setup();
+      const { tool, calls } = setup({ ...STATE, persist: true });
       const result = await tool<Record<string, unknown>>("add_animated_title", lowerThird);
       expect(result.json).toEqual({
         timeline: "AI - Cut",
@@ -380,14 +411,21 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         ["AddTrack", "AI - Cut", "video"],
         ["SetTrackName", "video", 2, "Titles"],
         ["SetCurrentTimeline", "AI - Cut"],
-        ["SetCurrentTimecode", "AI - Cut", "01:00:00:10"],
-        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:00:10"],
-        ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90010 }],
+        // In at the timeline's end, where it pushes nothing later, then made its length and moved into place.
+        ["SetCurrentTimecode", "AI - Cut", "01:00:02:00"],
+        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:02:00"],
         // Resolve made it 125 frames with 10000 to spare; 50 more leave 9950.
         ["SetRightOffset", "title-1", 9950],
+        ["MoveItems", "AI - Cut", ["title-1"], { trackIndex: 2, startFrame: 90010 }],
         ["Paste", "title-1", "LinkerTitle"],
         ["ConnectInput", "title-1", "MediaOut1", "Input", "LinkerTitle"],
         ["Delete", "title-1", "Template"],
+        ["SetCurrentTimecode", "AI - Cut", "01:00:00:00"],
+      ]);
+      const read = await tool<{ video: { items: { id: string; start: number; end: number }[] }[] }>("get_timeline", { timeline: "AI - Cut", track_type: "video" });
+      expect(read.json.video.map((track) => track.items.map(({ id, start, end }) => [id, start, end]))).toEqual([
+        [["i2", 90000, 90025], ["i3", 90025, 90050]],
+        [["title-1", 90010, 90185]],
       ]);
       const [setting] = pasted(calls());
       expect(setting).toContain('StyledText = Input { Value = "Maya Jensen", },');
@@ -433,14 +471,19 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(calls()).toContainEqual(["SetTrackName", "video", 3, "Titles"]);
     });
 
-    it("says what Resolve didn't do: move the title or make it as long as asked, and refuses when the design didn't take", async () => {
-      const { tool } = setup({ ...STATE, title_extends: 0, no_set_position: true });
+    it("says when Resolve didn't make the title as long as asked, and refuses when it can't move it into place or the design didn't take", async () => {
+      const { tool } = setup({ ...STATE, title_extends: 0 });
       const result = await tool<{ notes: string[]; start: number; end: number }>("add_animated_title", lowerThird);
       expect(result.json).toMatchObject({ start: 90010, end: 90135 });
       expect(result.json.notes).toEqual([
-        "Resolve didn't move the title at frame 90010 to video track 2, so it is where Resolve put it. Moving one needs Resolve 21.1.2 or later.",
         "Resolve made the title at frame 90010 125 frames long, not 175. It still comes in at its start and goes at its end: drag its end in Resolve for another length.",
       ]);
+      // A Resolve that can't move clips: the title it put at the timeline's end is taken off again.
+      const { tool: old, calls: oldCalls } = setup({ ...STATE, resolve_before_21_1_2: true });
+      expect(await refusal(old("add_animated_title", lowerThird))).toBe(
+        "refused: Resolve couldn't move a title to frame 90010 on video track 2, so it isn't added. That needs Resolve 21.1.2 or later, and room on the track.",
+      );
+      expect(oldCalls()).toContainEqual(["DeleteClips", "AI - Cut", ["title-1"], false]);
       const { tool: other, calls } = setup({ ...STATE, no_paste: true });
       expect(await refusal(other("add_animated_title", lowerThird))).toBe(
         "Resolve added a Text+ title at frame 90010 (id title-1) but didn't take the design into it. Take it off with remove_clips.",
@@ -511,13 +554,14 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         ["AddTrack", "AI - Cut", "video"],
         ["SetTrackName", "video", 2, "Graphics"],
         ["SetCurrentTimeline", "AI - Cut"],
-        ["SetCurrentTimecode", "AI - Cut", "01:00:00:10"],
-        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:00:10"],
+        ["SetCurrentTimecode", "AI - Cut", "01:00:02:00"],
+        ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:02:00"],
         ["SetRightOffset", "title-1", 10065],
-        ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90010 }],
+        ["MoveItems", "AI - Cut", ["title-1"], { trackIndex: 2, startFrame: 90010 }],
         ["Paste", "title-1", "LinkerFusion"],
         ["ConnectInput", "title-1", "MediaOut1", "Input", "LinkerFusion"],
         ["Delete", "title-1", "Template"],
+        ["SetCurrentTimecode", "AI - Cut", "01:00:00:00"],
       ]);
       expect(pasted(calls())[0]).toContain("Box = sRectangle {");
     });
@@ -693,9 +737,9 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       // is used again rather than adding another, and the subtitles go off once the captions are there.
       expect(calls()[1]).toEqual(["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_ENGLISH", SUBTITLE_CHARS_PER_LINE: 27, SUBTITLE_LINE_BREAK: "AUTO_CAPTION_LINE_SINGLE" }]);
       expect(calls()).toContainEqual(["SetName", "s1", "Hello Ferret."]);
-      expect(calls().filter((call) => call[0] === "SetPosition")).toEqual([
-        ["SetPosition", "title-1", { trackIndex: 2, startFrame: 90005 }],
-        ["SetPosition", "title-2", { trackIndex: 2, startFrame: 90055 }],
+      expect(calls().filter((call) => call[0] === "MoveItems")).toEqual([
+        ["MoveItems", "AI - Talk", ["title-1"], { trackIndex: 2, startFrame: 90005 }],
+        ["MoveItems", "AI - Talk", ["title-2"], { trackIndex: 2, startFrame: 90055 }],
       ]);
       expect(calls().filter((call) => call[0] === "InsertFusionTitleIntoTimeline").map((call) => call[2])).toEqual(["Text+", "Text+"]);
       expect(calls().map((call) => call[0])).not.toContain("AddTrack");
@@ -727,12 +771,12 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       delete talk.track_names;
       long.auto_captions = Array.from({ length: 45 }, (_, i) => ({ id: `s${i}`, start: 90000 + 10 * i, end: 90008 + 10 * i, name: `Word${i}.` }));
       const heard = Array.from({ length: 45 }, (_, i) => ({ text: ` Word${i}.`, start: (10 * i + 1) / 25, end: (10 * i + 6) / 25 }));
-      const { tool, calls } = setup(long);
+      const { tool, calls } = setup({ ...long, persist: true });
       const first = await tool<{ ids: string[]; subtitles: string }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe: transcriber(heard) });
       expect(first.json.ids).toHaveLength(45);
       expect(first.json.subtitles).toMatch(/^made/);
       expect(calls().filter((call) => call[0] === "AddTrack")).toEqual([["AddTrack", "AI - Talk", "video"]]);
-      expect(new Set(calls().flatMap((call) => (call[0] === "SetPosition" ? [(call[2] as { trackIndex: number }).trackIndex] : [])))).toEqual(new Set([2]));
+      expect(new Set(calls().flatMap((call) => (call[0] === "MoveItems" ? [(call[3] as { trackIndex: number }).trackIndex] : [])))).toEqual(new Set([2]));
       const again = await tool<{ subtitles: string }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe: transcriber(heard) });
       expect(again.json.subtitles).toMatch(/^kept/);
       expect(calls().filter((call) => call[0] === "CreateSubtitlesFromAudio")).toHaveLength(1);
