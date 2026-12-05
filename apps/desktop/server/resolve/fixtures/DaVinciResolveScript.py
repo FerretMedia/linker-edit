@@ -732,13 +732,24 @@ class MediaPool:
                 continue
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
-            start = info.get("recordFrame", 90000)
-            # A still image gets Resolve's standard still length, whatever frames it is given, and can be any length.
-            still = info["mediaPoolItem"].GetClipProperty("Type") == "Still"
-            length = STATE.get("still_frames", 125) if still else info.get("endFrame", 10) - info.get("startFrame", 0)
+            # Without recordFrame, after the timeline's last clip. A source frame lasts timeline fps / its own fps
+            # timeline frames, and a clip is rounded to whole frames. A still image gets Resolve's standard still
+            # length, whatever frames it is given, and can be any length.
+            last = [i["end"] for k in ("video", "audio") for lane in timeline.tracks(k) for i in lane]
+            start = info.get("recordFrame", max(last, default=90000))
+            still = clip.GetClipProperty("Type") == "Still"
+            fps = float(timeline.GetSetting("timelineFrameRate"))
+            rate = fps / float(clip.GetClipProperty("FPS") or fps)
+            length = STATE.get("still_frames", 125) if still else round((info.get("endFrame", 10) - info.get("startFrame", 0)) * rate)
             n = STATE["appended"] = STATE.get("appended", -1) + 1
-            data = {"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length, "media": info["mediaPoolItem"].GetUniqueId()}
-            out.append(Item(dict(data, right_offset=10000) if still else data, kind, track, self))
+            data = {"id": f"added-{n}", "name": clip.GetName(), "start": start, "end": start + length, "media": clip.GetUniqueId()}
+            if still:
+                data["right_offset"] = 10000
+            lanes = timeline.tracks(kind)
+            while len(lanes) < track:
+                lanes.append([])
+            lanes[track - 1].append(data)
+            out.append(Item(data, kind, track, self, timeline))
         return out
 
 
