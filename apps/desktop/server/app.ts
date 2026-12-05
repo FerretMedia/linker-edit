@@ -2408,6 +2408,10 @@ export function createApp(options: AppOptions) {
         if (refusal) toast(client, refusal);
         break;
       }
+      case "set_model_favorite":
+        if (!isProvider(message.provider) || typeof message.model !== "string" || typeof message.favorite !== "boolean") break;
+        agents.setModelFavorite(message.provider, message.model, message.favorite);
+        break;
       case "check_agents":
         agents.check();
         break;
