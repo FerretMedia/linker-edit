@@ -306,6 +306,11 @@ async function smartReframe(connection: ResolveConnection, timeline: string, ite
 /** Tools that do part or all of their work in Node, around Resolve's scripts. */
 const HANDLERS: Record<string, Handler> = {
   // Reads the timeline as get_timeline does, with every clip's details, and works the numbers out here.
+  // Resolve's Python can't load unicodedata, so the search goes in both of Unicode's spellings of an accented letter.
+  async list_media(connection, input) {
+    const search = text(input.search);
+    return connection.runScript("tool_list_media", { ...input, ...(search ? { search: [...new Set([search.normalize("NFC"), search.normalize("NFD")])] } : {}) }, 30);
+  },
   async study_timeline(connection, input) {
     return analyzeTimeline(await connection.runScript("tool_get_timeline", { timeline: input.timeline, properties: true }, 60));
   },

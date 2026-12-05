@@ -303,6 +303,15 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(added.json).toMatchObject({ one_channel: [{ media: "mic", channel: 1, item_ids: ["added-0", "added-2"] }] });
   });
 
+  it("finds media however an accent is spelled, without unicodedata, which Resolve's Python can't load", async () => {
+    // "é" as one character, and as "e" and an accent, as macOS spells file names.
+    const cafe = { id: "m3", name: "Cafe\u0301.wav", path: "D:/Music/Cafe\u0301.wav", props: { Type: "Audio" } };
+    const { tool } = setup({ ...STATE, media: { ...STATE.media, clips: [...STATE.media.clips, cafe] } });
+    for (const search of ["caf\u00e9", "Cafe\u0301"]) {
+      expect((await tool<{ clips: { id: string }[] }>("list_media", { search })).json.clips.map((clip) => clip.id)).toEqual(["m3"]);
+    }
+  });
+
   it("names, switches and locks tracks, adding missing ones", async () => {
     const { tool, calls } = setup();
     const result = await tool("set_tracks", {

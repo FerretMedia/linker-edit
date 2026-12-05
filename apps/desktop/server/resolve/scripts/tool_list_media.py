@@ -1,16 +1,10 @@
-# list_media: media pool folders and clips. Read-only. ARGS: bin (folder path), search, limit
+# list_media: media pool folders and clips. Read-only. ARGS: bin (folder path), search (text, or a list of its spellings:
+# an accented letter may be one character or a letter and an accent, as macOS spells file names), limit
 import re
-import unicodedata
 
 KEEP = ["Type", "File Path", "FPS", "Frames", "Duration", "Resolution", "Start TC", "Audio Ch"]
-
-
-def folded(text):
-    # An accented letter may be one character or a letter and an accent, as macOS spells file names.
-    return unicodedata.normalize("NFC", str(text)).lower()
-
-
-search = folded(ARGS.get("search") or "")
+asked = ARGS.get("search") or []
+searches = [str(text).lower() for text in (asked if isinstance(asked, list) else [asked]) if text]
 wanted_bin = str(ARGS.get("bin") or "").strip("/")
 limit = int(ARGS.get("limit") or 200)
 folders = media_folders()
@@ -22,7 +16,8 @@ for path, folder in folders:
     for clip in call(folder, "GetClipList") or []:
         name = call(clip, "GetName") or ""
         props = call(clip, "GetClipProperty") or {}
-        if search and search not in folded(name) and search not in folded(props.get("File Path", "")):
+        where = (name + "|" + str(props.get("File Path", ""))).lower()
+        if searches and not any(text in where for text in searches):
             continue
         if len(clips) >= limit:
             more += 1

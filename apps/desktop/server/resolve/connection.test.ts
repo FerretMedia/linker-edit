@@ -60,6 +60,12 @@ describe("scriptSource", () => {
     const literal = /^ARGS = json\.loads\((".*")\)$/m.exec(scriptSource("status", args))![1]!;
     expect(JSON.parse(JSON.parse(literal) as string)).toEqual(args);
   });
+
+  it("imports only modules Resolve's MCP server runs: it refuses sys, and fails to load unicodedata", () => {
+    const names = fs.readdirSync(path.join(APP_ROOT, "server", "resolve", "scripts")).map((file) => file.replace(/\.py$/, ""));
+    const imported = new Set(names.flatMap((name) => [...scriptSource(name).matchAll(/^\s*(?:import|from) (\w+)/gm)].map((match) => match[1])));
+    expect([...imported].sort()).toEqual(["json", "re", "time"]);
+  });
 });
 
 describe("parseScriptResult", () => {
