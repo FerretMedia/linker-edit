@@ -1,4 +1,4 @@
-# place_fusion: Linker-Edit's Fusion macros onto an AI timeline, which becomes current. Node writes each macro's
+# place_fusion: Linker-Edit's Fusion macros onto a timeline, which becomes current. Node writes each macro's
 # .setting file; Fusion pastes it whole.
 # - An overlay starts as Resolve's own Text+ title, which every Resolve has, so a macro made a moment ago needs no
 #   restart: it is inserted at its frame and made its length, and its comp gets the macro in place of the Text+. Overlays
@@ -9,7 +9,6 @@
 # ARGS: timeline, track_name, track, placements [{start, frames | item, setting, macro, expect {tool: [input ids]}}]
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 placements = ARGS["placements"]
 overlays = [x for x in placements if "item" not in x]
 

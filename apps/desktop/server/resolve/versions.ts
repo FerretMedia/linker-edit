@@ -1,5 +1,5 @@
-// Full access without mistakes: the project is backed up before agents change it, agents work on "AI - "
-// timelines, and an AI timeline only becomes the main one when the user says so, keeping the old one.
+// Full access without mistakes: the project is backed up before agents change it, and an agent's new version
+// of a timeline only becomes the main one when the user says so, keeping the old one.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { STATE_DIR } from "../projects/store.ts";
@@ -10,7 +10,6 @@ export const BACKUPS_DIR = "backups";
 /** How many backups a project folder keeps; the oldest go first. */
 export const KEEP_BACKUPS = 30;
 
-const AI_PREFIX = "AI - ";
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 // Windows file names can't hold ":", and neither need timeline names.
@@ -59,7 +58,7 @@ export interface TimelineRef {
   name: string;
 }
 
-/** For each AI timeline, by id: the main timeline it's a new version of. */
+/** For each new version, by id: the main timeline it's a new version of. */
 type Origins = Record<string, TimelineRef>;
 
 const originsFile = (dir: string) => path.join(dir, STATE_DIR, "timeline-origins.json");
@@ -77,27 +76,23 @@ function writeOrigins(dir: string, origins: Origins) {
   fs.writeFileSync(originsFile(dir), `${JSON.stringify(origins, null, 2)}\n`);
 }
 
-/**
- * Remembers what a new AI timeline is a version of. A version of an AI timeline replaces what that one
- * would have; one of a timeline nothing is known about replaces nothing.
- */
+/** Remembers what a new timeline is a version of. A version of a version replaces what that one would have. */
 export function recordOrigin(dir: string, aiId: string, source: TimelineRef) {
   const origins = readOrigins(dir);
-  const main = origins[source.id] ?? (source.name.startsWith(AI_PREFIX) ? undefined : source);
-  if (!main) return;
+  const main = origins[source.id] ?? source;
   writeOrigins(dir, { ...origins, [aiId]: { id: main.id, name: main.name } });
 }
 
 export interface Applied {
   main: TimelineRef;
   previous: TimelineRef;
-  /** The AI timeline's name before it took the main one's. */
+  /** The new version's name before it took the main one's. */
   was: string;
 }
 
 /**
- * Makes an approved AI timeline the main one: the main one is renamed "<name> (before AI <date>)" and the
- * AI one takes its name. The user starts this; back the project up first.
+ * Makes an approved new version the main one: the main one is renamed "<name> (before AI <date>)" and the
+ * new version takes its name. The user starts this; back the project up first.
  */
 export async function applyTimeline(connection: ResolveConnection, dir: string, aiId: string, now = new Date()): Promise<Applied> {
   const origins = readOrigins(dir);

@@ -11,6 +11,7 @@ import { applyServerMessage } from "../src/lib/appState.ts";
 import type {
   AgentInstall,
   AgentModel,
+  Answers,
   AppState,
   ClientMessage,
   DriveSync,
@@ -21,6 +22,7 @@ import type {
   ModelChoice,
   PlayableTimeline,
   Provider,
+  Question,
   ResolveDatabase,
   ResolveLibrary,
   ResolveStatus,
@@ -592,6 +594,21 @@ describe("app approvals", () => {
     expect(client.state.approvals).toEqual([]);
   });
 
+  it("marks an approval that deletes, so the card can say so", async () => {
+    const { client, send, turnDone } = setup(async (sink) => {
+      await sink.requestApproval("mcp__resolve__run_script", { script: "pool.DeleteTimelines([old])" });
+      await sink.requestApproval("Bash", { command: "ls renders" });
+    });
+    send({ type: "send", text: "clean up" });
+    await client.until((state) => state.approvals.length > 0);
+    expect(client.state.approvals).toEqual([{ id: expect.any(String), tool: "mcp__resolve__run_script", input: { script: "pool.DeleteTimelines([old])" }, deletes: true }]);
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+    await client.until((state) => state.approvals[0]?.tool === "Bash");
+    expect(client.state.approvals[0]).not.toHaveProperty("deletes");
+    send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+    await turnDone();
+  });
+
   it("runs agents' Resolve tools for the thread working in Resolve, asking before changes", async () => {
     const results: { text: string; isError: boolean; images?: string[] }[] = [];
     const ran: string[] = [];
@@ -829,6 +846,73 @@ describe("app approvals", () => {
     expect(client.state.approvals).toEqual([]);
     await allDone();
     expect(answers).toEqual([false]);
+  });
+});
+
+describe("app questions", () => {
+  const ASKED: Question[] = [
+    {
+      question: "Which cut?",
+      header: "Cut",
+      options: [
+        { label: "Short", description: "30 seconds" },
+        { label: "Long", description: "2 minutes" },
+      ],
+      multiSelect: false,
+    },
+  ];
+
+  async function awaitingAnswers() {
+    const answers: (Answers | null)[] = [];
+    const harness = setup(async (sink) => {
+      answers.push(await sink.askQuestions(ASKED));
+    });
+    harness.send({ type: "send", text: "cut it" });
+    await harness.client.until((state) => !!state.questions?.length);
+    const waiting = () => harness.client.state.projects[0]!.threads.find((thread) => thread.id === harness.client.state.threadId)!.waiting;
+    return { ...harness, answers, waiting, id: harness.client.state.questions![0]!.id };
+  }
+
+  it("waits for the user's answers, which go to the agent", async () => {
+    const { client, send, turnDone, answers, waiting, id } = await awaitingAnswers();
+    expect(client.state.questions).toMatchObject([{ questions: ASKED }]);
+    expect(waiting()).toBe(true);
+    send({ type: "answer", id, answers: { "Which cut?": "Short" } });
+    await turnDone();
+    expect(answers).toEqual([{ "Which cut?": "Short" }]);
+    expect(client.state.questions).toEqual([]);
+    expect(waiting()).toBe(false);
+  });
+
+  it.each<[string, unknown]>([
+    ["a list", ["Short"]],
+    ["not text", { "Which cut?": 1 }],
+    ["for a question it didn't ask", { "Which song?": "Upbeat" }],
+    ["missing", undefined],
+  ])("ignores answers that are %s", async (_name, answers) => {
+    const harness = await awaitingAnswers();
+    harness.send({ type: "answer", id: harness.id, answers } as ClientMessage);
+    harness.send({ type: "answer", id: "another", answers: { "Which cut?": "Short" } });
+    harness.send({ type: "answer", id: harness.id, answers: null });
+    await harness.turnDone();
+    expect(harness.answers).toEqual([null]);
+  });
+
+  it("dismisses the questions when the turn stops", async () => {
+    const { client, send, turnDone, answers } = await awaitingAnswers();
+    send({ type: "stop" });
+    expect(client.state.questions).toEqual([]);
+    await turnDone();
+    expect(answers).toEqual([null]);
+  });
+
+  it("keeps the questions waiting when switched to full access", async () => {
+    const { send, turnDone, answers, id } = await awaitingAnswers();
+    send({ type: "set_approval_mode", mode: "ask" });
+    send({ type: "set_approval_mode", mode: "auto" });
+    send({ type: "answer", id, answers: { "Which cut?": "Long" } });
+    await turnDone();
+    expect(answers).toEqual([{ "Which cut?": "Long" }]);
   });
 });
 

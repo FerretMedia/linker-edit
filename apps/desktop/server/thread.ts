@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  Answers,
   ApprovalMode,
   ApprovalRequest,
   ChatItem,
@@ -7,11 +8,13 @@ import type {
   FollowUp,
   ModelChoice,
   Provider,
+  QuestionRequest,
   QueuedMessage,
   ThreadSidebarState,
   ThreadSummary,
 } from "../shared/protocol.ts";
 import { handoffSummary, withHandoff } from "./handoff.ts";
+import { isDeletion } from "./policy.ts";
 import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
 import { threadTitle, type SavedThread } from "./projects/store.ts";
 import { AGENTS } from "./providers/agents.ts";
@@ -68,7 +71,7 @@ const ms = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
 
 /**
  * When a quiet thread settles by itself, as T3 Code's auto-settle does (ThreadSettlementService): its last activity,
- * once that's more than `days` ago. Null when it stays: a turn running or an approval waiting, pinned, snoozed,
+ * once that's more than `days` ago. Null when it stays: a turn running or an approval or question waiting, pinned, snoozed,
  * archived or settled already. Taking it out of Settled counts as activity.
  */
 export function autoSettleAt(thread: ThreadSummary, nowMs: number, days: number | null): string | null {
@@ -118,6 +121,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   // Set once the thread is deleted, so a turn that is still winding down can't write into it.
   let disposed = false;
   const approvals = new Map<string, { request: ApprovalRequest; settle: (allow: boolean) => void }>();
+  const questions = new Map<string, { request: QuestionRequest; settle: (answers: Answers | null) => void }>();
   const chosen = () => choice;
   let session = host.createSession(provider, chosen, saved.resumeId ?? undefined);
   // Until a turn of it succeeds: the provider may have dropped the conversation since.
@@ -163,6 +167,15 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     }
   }
 
+  /** Denies the waiting approvals and dismisses the waiting questions, as when the turn ends. */
+  function settleAll() {
+    settleAllApprovals(false);
+    for (const [requestId, entry] of questions) {
+      questions.delete(requestId);
+      entry.settle(null);
+    }
+  }
+
   /** A new session knows nothing yet: it gets the edit history, and a summary of the chat when one is going. */
   async function primeNewSession(text: string, earlier: ChatItem[]): Promise<string> {
     const prompt = withHandoff(handoffSummary(earlier), text);
@@ -202,7 +215,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       if (disposed || controller.signal.aborted) return Promise.resolve(false);
       return new Promise<boolean>((settle) => {
         const requestId = randomUUID();
-        approvals.set(requestId, { request: { id: requestId, tool, input }, settle });
+        const deletes = typeof input === "object" && input !== null && isDeletion(tool, input as Record<string, unknown>);
+        approvals.set(requestId, { request: { id: requestId, tool, input, ...(deletes ? { deletes } : {}) }, settle });
         host.changed();
       });
     };
@@ -263,6 +277,14 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       requestApproval: ask,
       read: (readId) => {
         if (live()) read(readId);
+      },
+      askQuestions: (requested) => {
+        if (disposed || controller.signal.aborted) return Promise.resolve(null);
+        return new Promise((settle) => {
+          const requestId = randomUUID();
+          questions.set(requestId, { request: { id: requestId, questions: requested }, settle });
+          host.changed();
+        });
       },
       backup: async () => {
         // Before every change, not only the backed up first one: which project is open can change in between.
@@ -358,7 +380,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       for (const item of items) {
         if (item.kind === "tool" && item.status === "running") sink.upsert({ id: item.id, status: "error" });
       }
-      settleAllApprovals(false);
+      settleAll();
       const stuck = await host.endTurn();
       if (stuck) sink.notice(stuck, "error");
       const actions = [...tools.values()].flatMap(({ name, input }) => writeAction(name, input) ?? []);
@@ -396,7 +418,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     if (!session.steer && phase === "prompted" && !turn!.signal.aborted) {
       upsert({ id: randomUUID(), kind: "notice", text: "Cut off by a steer", tone: "info" });
       turn!.abort();
-      settleAllApprovals(false);
+      settleAll();
     }
     upsert({ ...message, kind: "user", steer: "waiting" });
     if (session.steer?.(message.id, text)) asked.push(text);
@@ -415,7 +437,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   function stop() {
     waiting = [];
     turn?.abort();
-    settleAllApprovals(false);
+    settleAll();
   }
 
   /**
@@ -485,6 +507,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       return items.length === 0;
     },
     approvals: () => [...approvals.values()].map((entry) => entry.request),
+    questions: () => [...questions.values()].map((entry) => entry.request),
     summary: (): ThreadSummary => ({
       id,
       title,
@@ -493,7 +516,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       ...sidebar,
       archived: archivedAt !== null,
       busy: turn !== null,
-      waiting: approvals.size > 0,
+      waiting: approvals.size > 0 || questions.size > 0,
     }),
     /** While a turn runs, the message steers it, or waits in the queue for a turn of its own. */
     send(text: string, { compactFirst = false, begin, mode = "steer" }: { compactFirst?: boolean; begin?: () => string | null; mode?: FollowUp } = {}) {
@@ -541,6 +564,15 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       return true;
     },
     settleAllApprovals,
+    /** True when the questions were this thread's. */
+    answer(requestId: string, answers: Answers | null): boolean {
+      const entry = questions.get(requestId);
+      if (!entry) return false;
+      questions.delete(requestId);
+      entry.settle(answers);
+      host.changed();
+      return true;
+    },
     /** Asks the user during this thread's turn; false when no turn is running. */
     requestApproval: (tool: string, input: unknown): Promise<boolean> =>
       activeSink ? activeSink.requestApproval(tool, input) : Promise.resolve(false),

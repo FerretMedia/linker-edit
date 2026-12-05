@@ -1,9 +1,9 @@
-# create_timeline: a new, empty "AI - " timeline, made current. ARGS: name, width, height, frame_rate, start_timecode, replaces
+# create_timeline: a new, empty timeline, made current. ARGS: name, width, height, frame_rate, start_timecode, replaces
 p = need_project()
 pool = p.GetMediaPool()
 # The timeline this one is a new version of, which it may replace once the user approves it.
 replaces = find_timeline(ARGS["replaces"]) if ARGS.get("replaces") else None
-name = ai_name(ARGS.get("name"))
+name = unique_name(ARGS.get("name"))
 t = pool.CreateEmptyTimeline(name, ARGS["start_timecode"]) if ARGS.get("start_timecode") else pool.CreateEmptyTimeline(name)
 if not t:
     raise Refused(f'Resolve couldn\'t create the timeline "{name}".')

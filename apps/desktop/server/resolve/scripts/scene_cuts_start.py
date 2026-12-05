@@ -1,8 +1,7 @@
-# detect_scene_cuts: has Resolve cut an AI timeline's clips at scene changes. Node polls scene_cuts_status.py.
+# detect_scene_cuts: has Resolve cut a timeline's clips at scene changes. Node polls scene_cuts_status.py.
 # ARGS: timeline
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 p.SetCurrentTimeline(t)
 before = len(track_items(t, "video"))
 if not t.DetectSceneCuts():

@@ -7,6 +7,7 @@ import * as readline from "node:readline";
 import type { AgentModel, ApprovalMode, ModelChoice, ToolStatus } from "../../shared/protocol.ts";
 import { linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import type { AppConfig } from "../config.ts";
+import { isDeletion } from "../policy.ts";
 import { EDITING_RULES, LINKER_MCP_NAME } from "../rules.ts";
 import { VERSION } from "../updates.ts";
 import {
@@ -655,8 +656,10 @@ export function createAntigravitySession(
     const toolName = tracked?.isLinkerMcp ? tracked.name : normalized.name;
     const toolInput = rawTool.rawInput !== undefined ? normalized.input : (tracked?.input ?? normalized.input);
 
-    // Linker's own server enforces guardrails and asks the user in supervised mode itself.
-    if (isLinkerMcp || approvalMode() === "auto" || (kind && READ_ONLY_KINDS.has(kind))) {
+    // Linker's own server enforces guardrails and asks the user in supervised mode itself. A deletion asks in
+    // both modes.
+    const deletes = !isLinkerMcp && isRecord(toolInput) && isDeletion(toolName, toolInput);
+    if (!deletes && (isLinkerMcp || approvalMode() === "auto" || (kind && READ_ONLY_KINDS.has(kind)))) {
       return { outcome: selectPermissionOption(optionsList, ["allow_once", "allow_always"]) };
     }
 

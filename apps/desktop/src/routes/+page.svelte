@@ -24,6 +24,7 @@
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
   import ApprovalCard from "#lib/components/ApprovalCard.svelte";
+  import QuestionCard from "#lib/components/QuestionCard.svelte";
   import Composer from "#lib/components/Composer.svelte";
   import GraphicPreview from "#lib/components/GraphicPreview.svelte";
   import HistoryPanel from "#lib/components/HistoryPanel.svelte";
@@ -334,7 +335,7 @@
   const followKey = $derived.by(() => {
     const last = app?.items.at(-1);
     const size = last ? ("text" in last ? last.text.length : last.kind === "tool" ? `${last.status}${last.output?.length}` : "") : "";
-    return `${app?.items.length}:${size}:${app?.approvals.length}:${app?.busy}`;
+    return `${app?.items.length}:${size}:${app?.approvals.length}:${app?.questions?.length}:${app?.busy}`;
   });
 
   $effect(() => {
@@ -807,7 +808,7 @@
                 {/if}
               {/each}
 
-              {#if app.busy && app.approvals.length === 0}
+              {#if app.busy && app.approvals.length === 0 && !app.questions?.length}
                 <WorkingIndicator />
               {/if}
             </div>
@@ -816,6 +817,10 @@
           <div class="mx-auto flex w-full max-w-[46rem] shrink-0 flex-col gap-2 px-5 pb-4">
             {#each app.approvals as request (request.id)}
               <ApprovalCard {request} program={PROGRAM_NAME[PROJECT_KINDS[project?.kind ?? "video"].worksIn]} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
+            {/each}
+            <!-- One at a time, as in T3 Code, so the number keys answer one card. -->
+            {#each app.questions?.slice(0, 1) ?? [] as request (request.id)}
+              <QuestionCard {request} onAnswer={(answers) => server.send({ type: "answer", id: request.id, answers })} />
             {/each}
             {#if app.blocked}
               <div class="flex items-center gap-3 rounded-lg border border-warning/30 bg-warning/8 px-3 py-2 text-sm">

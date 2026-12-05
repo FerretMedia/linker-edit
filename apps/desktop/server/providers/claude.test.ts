@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ApprovalMode } from "../../shared/protocol.ts";
+import type { Answers, ApprovalMode } from "../../shared/protocol.ts";
 import { linkerAccountMcpCommand, linkerMcpCommand } from "../agents/commands.ts";
 import { CONTEXT_OVERFLOW_NOTICE, createClaudeSession, type RunQuery } from "./claude.ts";
 import { readFixture, replayQuery } from "./replay.ts";
@@ -46,6 +46,13 @@ const reply = (said: string, uuids?: string[]) =>
   }) as unknown as SDKMessage;
 const LOGO = "5f0c6a52-0d43-4c4e-9a0e-7a4f0e1c2b3d";
 
+/** The canUseTool the first query got, called the way the SDK calls it. */
+function canUseToolOf(calls: { options: Options }[]) {
+  const canUseTool = calls[0]!.options.canUseTool!;
+  return (tool: string, input: Record<string, unknown>) =>
+    canUseTool(tool, input, { signal: signal(), suggestions: [], toolUseID: "t" } as unknown as Parameters<typeof canUseTool>[2]);
+}
+
 describe("Claude session", () => {
   it("turns a recorded turn into chat items, asking only for changes", async () => {
     const { sink, approvals, items } = collectingSink();
@@ -80,9 +87,7 @@ describe("Claude session", () => {
     const { calls, runQuery } = scripted([]);
     const { sink, approvals } = collectingSink();
     await session(runQuery, "auto").send("go", sink, signal());
-    const canUseTool = calls[0]!.options.canUseTool!;
-    const ask = (tool: string, input: Record<string, unknown>) =>
-      canUseTool(tool, input, { signal: signal(), suggestions: [], toolUseID: "t" } as unknown as Parameters<typeof canUseTool>[2]);
+    const ask = canUseToolOf(calls);
     expect(await ask("mcp__resolve__run_script", { script: "result = project.GetName()" })).toMatchObject({ behavior: "allow" });
     expect(approvals).toEqual([]);
     expect(await ask("mcp__resolve__run_script", { script: 'resolve.GetProjectManager().LoadProject("Other")' })).toMatchObject({ behavior: "deny" });
@@ -91,6 +96,32 @@ describe("Claude session", () => {
     expect(approvals).toEqual([]);
     expect(calls[0]!.options.disallowedTools).toContain("mcp__resolve__run_script_unsafe");
     expect(calls[0]!.options.disallowedTools).toContain("mcp__resolve__launch_resolve");
+  });
+
+  it.each<ApprovalMode>(["ask", "auto"])("in %s mode puts Claude's questions to the user, never as an approval", async (mode) => {
+    const input = {
+      questions: [
+        {
+          question: "Which cut?",
+          header: "Cut",
+          options: [
+            { label: "Short", description: "30 seconds", preview: "00:00 Hook\n00:20 Logo" },
+            { label: "Long", description: "2 minutes" },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+    let reply: Answers | null = { "Which cut?": "Short" };
+    const { calls, runQuery } = scripted([]);
+    const { sink, approvals, asked } = collectingSink(() => true, () => reply);
+    await session(runQuery, mode).send("go", sink, signal());
+    const ask = canUseToolOf(calls);
+    expect(await ask("AskUserQuestion", input)).toEqual({ behavior: "allow", updatedInput: { ...input, answers: { "Which cut?": "Short" } } });
+    reply = null;
+    expect(await ask("AskUserQuestion", input)).toMatchObject({ behavior: "deny" });
+    expect(asked).toEqual([input.questions, input.questions]);
+    expect(approvals).toEqual([]);
   });
 
   it.each<[ApprovalMode, string, boolean]>([
@@ -104,19 +135,20 @@ describe("Claude session", () => {
   });
 
   describe("its PreToolUse hook, which bypassPermissions doesn't skip", () => {
-    async function hook(backup?: () => Promise<void>) {
+    async function hook(backup?: () => Promise<void>, { mode = () => "auto" as ApprovalMode, answer = true } = {}) {
       const { calls, runQuery } = scripted([]);
-      const collected = collectingSink();
+      const collected = collectingSink(() => answer);
       const sink = { ...collected.sink, ...(backup ? { backup } : {}) };
-      await session(runQuery, "auto").send("go", sink, signal());
+      await createClaudeSession(testConfig, mode, { runQuery }).send("go", sink, signal());
       const [matcher] = calls[0]!.options.hooks!.PreToolUse!;
-      expect(matcher!.matcher).toBe("mcp__resolve__.*");
-      return (tool_name: string, tool_input: Record<string, unknown>) =>
+      expect(matcher!.matcher).toBe("mcp__resolve__.*|Bash|PowerShell");
+      const run = (tool_name: string, tool_input: Record<string, unknown>) =>
         matcher!.hooks[0]!(
           { hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: "t", session_id: "s", transcript_path: "", cwd: "" } as never,
           "t",
           { signal: signal() },
         );
+      return Object.assign(run, { approvals: collected.approvals });
     }
     const denied = (reason: unknown) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 
@@ -139,6 +171,41 @@ describe("Claude session", () => {
     it("refuses a script when the backup fails", async () => {
       const run = await hook(() => Promise.reject(new Error("Linker-Edit couldn't back up.")));
       expect(await run("mcp__resolve__run_script", { script: "result = 1" })).toEqual(denied("Linker-Edit couldn't back up."));
+    });
+
+    it("asks before a script that deletes with full access, and backs up only after a yes", async () => {
+      const backups: string[] = [];
+      const script = { script: "pool.DeleteTimelines([old])" };
+      const yes = await hook(async () => void backups.push("backup"));
+      expect(await yes("mcp__resolve__run_script", script)).toEqual({});
+      expect(yes.approvals).toEqual([{ tool: "mcp__resolve__run_script", input: script }]);
+      expect(backups).toEqual(["backup"]);
+
+      const no = await hook(async () => void backups.push("backup"), { answer: false });
+      expect(await no("mcp__resolve__run_script", script)).toEqual(denied("The user declined this deletion."));
+      expect(no.approvals).toHaveLength(1);
+      expect(backups).toEqual(["backup"]);
+    });
+
+    it("asks before a shell command that deletes files with full access, and lets other commands through", async () => {
+      const run = await hook(undefined, { answer: false });
+      expect(await run("Bash", { command: "rm -rf renders/old" })).toEqual(denied("The user declined this deletion."));
+      expect(await run("PowerShell", { command: "Remove-Item renders/old" })).toEqual(denied("The user declined this deletion."));
+      expect(await run("Bash", { command: "ls renders" })).toEqual({});
+      expect(run.approvals.map(({ tool }) => tool)).toEqual(["Bash", "PowerShell"]);
+    });
+
+    it("leaves the asking to canUseTool in ask mode, so a deletion asks once", async () => {
+      const run = await hook(undefined, { mode: () => "ask" });
+      expect(await run("Bash", { command: "rm -rf renders/old" })).toEqual({});
+      expect(run.approvals).toEqual([]);
+    });
+
+    it("keeps asking for the rest of a full-access turn after a switch to ask mode", async () => {
+      let mode: ApprovalMode = "auto";
+      const run = await hook(undefined, { mode: () => mode, answer: false });
+      mode = "ask";
+      expect(await run("Bash", { command: "rm x" })).toEqual(denied("The user declined this deletion."));
     });
   });
 

@@ -1,8 +1,7 @@
-# add_title: a Fusion title (Text+ by default) with text at a frame of an AI timeline, which becomes current.
+# add_title: a Fusion title (Text+ by default) with text at a frame of a timeline, which becomes current.
 # ARGS: timeline, text, frame, title, size, font
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 text = str(ARGS.get("text") or "")
 if not text.strip():
     raise Refused("Pass the title's text.")

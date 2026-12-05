@@ -82,11 +82,11 @@ describe.skipIf(!hasPython)("timeline versions", () => {
     const { connection, workspace } = setup();
     await runResolveTool(connection, "duplicate_timeline", { timeline: "Edit", name: "Tight" }, { dir: workspace });
     expect(Object.values(readOrigins(workspace))).toEqual([{ id: "t1", name: "Edit" }]);
-    recordOrigin(workspace, "t4", { id: Object.keys(readOrigins(workspace))[0]!, name: "AI - Tight" });
+    recordOrigin(workspace, "t4", { id: Object.keys(readOrigins(workspace))[0]!, name: "Tight" });
     expect(readOrigins(workspace).t4).toEqual({ id: "t1", name: "Edit" });
-    // A copy of an AI timeline nothing is known about replaces nothing.
+    // A copy of a timeline nothing is known about is a version of that timeline, whatever its name.
     recordOrigin(workspace, "t5", { id: "t3", name: "AI - Other" });
-    expect(readOrigins(workspace).t5).toBeUndefined();
+    expect(readOrigins(workspace).t5).toEqual({ id: "t3", name: "AI - Other" });
   });
 
   it("remembers what a new timeline replaces, and refuses one that doesn't exist", async () => {
@@ -112,11 +112,9 @@ describe.skipIf(!hasPython)("timeline versions", () => {
     expect(readOrigins(workspace)).toEqual({ t9: { id: "t2", name: "Edit" } });
   });
 
-  it("only applies an AI timeline it knows the main timeline of", async () => {
+  it("only applies a timeline it knows the main timeline of", async () => {
     const { connection, calls, workspace } = setup();
     await expect(applyTimeline(connection, workspace, "t2", NOW)).rejects.toThrow(/doesn't know which timeline/);
-    recordOrigin(workspace, "t1", { id: "t3", name: "Edit" });
-    await expect(applyTimeline(connection, workspace, "t1", NOW)).rejects.toThrow(/isn't an AI timeline/);
     expect(calls()).toEqual([]);
   });
 

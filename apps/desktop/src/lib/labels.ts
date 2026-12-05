@@ -101,6 +101,10 @@ export function toolSummary(name: string, input: unknown): string {
     return input.script.split("\n").find((line) => line.trim() && !line.trim().startsWith("#"))?.trim() ?? "";
   }
   const record = input as Record<string, unknown>;
+  if (name === "AskUserQuestion") {
+    const [first] = Array.isArray(record.questions) ? record.questions : [];
+    return typeof first?.question === "string" ? first.question : "";
+  }
   if (isResolveTool(name) || isGraphicTool(name) || name.startsWith(LINKER_ACCOUNT_PREFIX)) return compactJson(record);
   for (const key of ["command", "file_path", "path", "pattern", "query", "url", "description"]) {
     if (typeof record[key] === "string") return record[key];

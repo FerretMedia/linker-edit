@@ -1,6 +1,6 @@
 # Exports stills of timeline frames for view_frames, the preview's compare and thumbnails. Reads only. ARGS: timeline,
 # frames (timeline frames) or seconds (from the timeline's start) or count (that many, spread over the timeline), dir
-# (Node made it), size (longest edge in pixels, 640 unless said), main (an AI timeline's id -> its main timeline's id:
+# (Node made it), size (longest edge in pixels, 640 unless said), main (a new version's id -> its main timeline's id:
 # a thumbnail's stills come from the main timeline)
 p = need_project()
 if ARGS.get("count") and not p.GetCurrentTimeline():

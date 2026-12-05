@@ -1,7 +1,6 @@
-# set_clip_properties: transform, crop, opacity, speed and the like on an AI timeline's clips.
+# set_clip_properties: transform, crop, opacity, speed and the like on a timeline's clips.
 # ARGS: timeline, item_ids, properties ({name: value}), enabled (bool), fade_in, fade_out (frames)
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 items = items_by_id(t, ARGS.get("item_ids"))
 properties = ARGS.get("properties") or {}
 enabled = ARGS.get("enabled")

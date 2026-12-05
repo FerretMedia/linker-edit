@@ -466,7 +466,7 @@
               <SettingsRow
                 label="Approvals"
                 description={app.approvalMode === "auto"
-                  ? "Full access: changes run without asking. The project is backed up first, and agents only change their own AI timelines."
+                  ? "Full access: changes run without asking, but deletions wait for your OK. The project is backed up first."
                   : "Supervised: you Allow or Deny each change to Resolve, and Codex stays in the project's folder."}
               >
                 <Segmented

@@ -1,10 +1,9 @@
-# subtitles: an AI timeline's own Resolve subtitles, the captions' text of record. The user edits them in Resolve, and
+# subtitles: a timeline's own Resolve subtitles, the captions' text of record. The user edits them in Resolve, and
 # each run reads them as they are now. With make, Resolve makes them from the timeline's audio when it has none; it
 # does that in the background, and Node calls again without make until the job is done.
 # ARGS: timeline, make, settings {SUBTITLE_*: AUTO_CAPTION_* or number}, renames {id: text}, enabled
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 
 
 def first_track():

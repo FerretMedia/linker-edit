@@ -1,4 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
 test("a turn streams in, waits for each change to be approved, and finishes", async ({ page }) => {
   await page.goto("/");
@@ -68,4 +72,81 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await sidebar.getByRole("button", { name: /Check whether Resolve is reachable/ }).click();
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();
   await expect(effort).toHaveText("Max");
+});
+
+test.describe("Claude's questions", () => {
+  // Its own server, replaying a turn that asks: the shared one replays the turn above.
+  const port = 4392;
+  const home = path.join(os.tmpdir(), "linker-edit-e2e-questions");
+  let server: ChildProcess | undefined;
+
+  test.beforeAll(async () => {
+    fs.rmSync(home, { recursive: true, force: true });
+    // A video editor's speech engine downloads by itself: these stand for it.
+    const tools = path.join(home, "tools");
+    fs.mkdirSync(path.join(tools, "models"), { recursive: true });
+    for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(tools, file), "");
+    const configFile = path.join(home, "linker-edit.config.json");
+    fs.writeFileSync(
+      configFile,
+      JSON.stringify({
+        port,
+        workspaceDir: path.join(home, "workspace"),
+        projectsDir: path.join(home, "projects"),
+        previewDir: path.join(home, "previews"),
+        transcriptsDir: path.join(home, "transcripts"),
+        toolsDir: tools,
+        whisperCli: path.join(tools, "whisper-cli"),
+        resolveMcp: "",
+      }),
+    );
+    server = spawn(process.execPath, ["server/index.ts"], {
+      env: {
+        ...process.env,
+        LINKER_EDIT_CONFIG: configFile,
+        LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-question-turn.jsonl"),
+        // The shared server's agents, signed in.
+        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await new Promise<void>((resolve, reject) => {
+      server!.stdout!.on("data", (chunk: Buffer) => {
+        if (chunk.toString().includes(`on http://127.0.0.1:${port}`)) resolve();
+      });
+      server!.on("exit", (code) => reject(new Error(`The questions test's server stopped (exit ${code}).`)));
+    });
+  });
+
+  test.afterAll(() => {
+    server?.kill();
+  });
+
+  test("a question waits for an answer, and the turn goes on with it", async ({ page }) => {
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.getByRole("textbox").fill("Cut a teaser");
+    await page.getByRole("button", { name: "Send" }).click();
+
+    const card = page.getByRole("group", { name: "Claude's question" });
+    await expect(card).toContainText("Which cut should I make first?");
+    await expect(card).toContainText("1 of 2");
+    await expect(page.getByText(/^Working for/)).toHaveCount(0);
+    const tool = page.getByRole("button", { name: /AskUserQuestion\s*Which cut should I make first\?/ });
+    await expect(tool).toContainText("Running");
+
+    // A single pick moves on; several can be picked, by click or number key, and each shows its preview.
+    await card.getByRole("radio", { name: /Short/ }).click();
+    await expect(card).toContainText("2 of 2");
+    await expect(card.getByRole("button", { name: "Submit" })).toBeDisabled();
+    await card.getByRole("checkbox", { name: /The hook/ }).click();
+    await expect(card.getByLabel("Preview")).toContainText("I tried every way to edit with AI.");
+    await page.keyboard.press("3");
+    await expect(card.getByRole("checkbox", { name: /B-roll/ })).toBeChecked();
+    await card.getByRole("button", { name: "Submit" }).click();
+
+    await expect(card).toHaveCount(0);
+    await expect(page.getByText("A short teaser it is, opening on the hook and then B-roll.")).toBeVisible();
+    await expect(tool).not.toContainText("Running");
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+  });
 });

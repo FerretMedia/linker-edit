@@ -83,7 +83,7 @@ projects/Reel 14/       # a Git repository (the edit history, in Vit's format)
 
 - **The project file is the agent's, the brand's files are yours.** The agent writes `PROJECT.md` without asking: it is about one video, and every change is a commit you can read and undo. Rules for a workspace or series still always ask.
 - **Fixed headings.** Workspace: Who, Voice, Must, Look, Sound, Assets. Series: Must, Structure, Style, How an edit goes. **Must** holds only what can be measured on a finished video, and the agent checks its cut against each line. Taste goes under the others, and is taught mostly by the examples.
-- **Later wins.** Project over series over workspace. Linker-Edit's own rules (only `AI - …` timelines change, nothing is deleted) can't be lifted by any of them.
+- **Later wins.** Project over series over workspace. Linker-Edit's own rules (nothing is deleted) can't be lifted by any of them.
 - **One name for both agents.** Not `CLAUDE.md`: Codex wouldn't read it. Linker-Edit puts the three files in `AGENTS.md` for Codex and gives Claude the same text.
 - A project made before `PROJECT.md` keeps its `RULES.md`; both are read.
 
@@ -160,7 +160,7 @@ A workspace or series gets a switch: **Works on its own**. With it on:
 3. **It checks its own work** before showing it: length against the format, frames of every title and the first and last frame, no black frames, no cut inside a word. It fixes what it finds.
 4. It hands over the preview with an **editor's note**: what it made, what it left out and why, and the guesses it made instead of asking ("I used the take from 12:40, the earlier one had a plane overhead").
 
-Rule 6 changes for these series: don't ask, decide from the brief, and list the decisions afterwards. Rules 1 to 5, 7 and 8 stay. It still only touches "AI - …" timelines and you still make it the main timeline yourself.
+For these series the agent doesn't ask: it decides from the brief and lists the decisions afterwards. Linker-Edit's own rules stay, and you still make its new version the main timeline yourself.
 
 ## Part 4: getting better from feedback
 

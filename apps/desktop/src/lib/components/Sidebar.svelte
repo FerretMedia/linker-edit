@@ -599,23 +599,24 @@
 {/snippet}
 
 <aside class="relative flex shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground" style:width="{shownWidth}px" data-testid="sidebar">
-  <div class="title-bar title-bar-start flex h-13 shrink-0 items-center gap-2 px-4">
-    <LinkerLogo class="size-5 text-foreground" />
-    <span class="text-sm font-medium tracking-tight">Linker-Edit</span>
-    <span class="rounded-full bg-[#4545e6] px-[0.5em] py-[0.25em] text-[0.55rem] leading-none font-semibold tracking-wider text-white uppercase">
+  <div class="title-bar title-bar-start @container flex h-13 shrink-0 items-center gap-2 px-4">
+    <LinkerLogo class="size-5 shrink-0 text-foreground" />
+    <span class="truncate text-sm font-medium tracking-tight">Linker-Edit</span>
+    <span class="shrink-0 rounded-full bg-[#4545e6] px-[0.5em] py-[0.25em] text-[0.55rem] leading-none font-semibold tracking-wider text-white uppercase">
       Beta
     </span>
+    <!-- Beside macOS's traffic lights the version has no room; Settings shows it too. -->
     {#if app?.appUpdate}
       <button
         type="button"
-        class="ml-auto rounded px-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        class="ml-auto rounded px-1 text-2xs text-muted-foreground transition-colors @max-[13.5rem]:hidden hover:bg-accent hover:text-foreground"
         title="Check for updates"
         onclick={checkForUpdates}
       >
         {app.version === "0.0.0" ? "dev" : releaseName(app.version)}
       </button>
     {:else if app}
-      <span class="ml-auto text-2xs text-muted-foreground">{app.version === "0.0.0" ? "dev" : releaseName(app.version)}</span>
+      <span class="ml-auto text-2xs text-muted-foreground @max-[13.5rem]:hidden">{app.version === "0.0.0" ? "dev" : releaseName(app.version)}</span>
     {/if}
   </div>
 

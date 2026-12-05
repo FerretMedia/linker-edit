@@ -61,7 +61,7 @@ function fakeResolve(timelines: { id: string }[]) {
         tool_list_timelines: () => timelines,
         tool_create_timeline: () => ({
           id: "new",
-          name: `AI - ${String(input.name)}`,
+          name: String(input.name),
           ...(input.replaces ? { replaces: { id: input.replaces, name: "Interview" } } : {}),
         }),
         // Media that left the media pool doesn't go on.
@@ -88,7 +88,7 @@ async function savedHistory() {
 }
 
 describe("restore_timeline", () => {
-  it("rebuilds a saved timeline as a new AI timeline: settings, clips on their tracks, properties and markers", async () => {
+  it("rebuilds a saved timeline as a new timeline: settings, clips on their tracks, properties and markers", async () => {
     const { dir, commit } = await savedHistory();
     const { connection, calls } = fakeResolve([{ id: "t1" }]);
     const result = JSON.parse((await runResolveTool(connection, "restore_timeline", { commit, timeline: "Interview" }, { dir })).text);
@@ -125,7 +125,7 @@ describe("restore_timeline", () => {
     expect(calls[5]![1]).toEqual({ timeline: "new", markers: [{ frame: 24, color: "Red", name: "Look", note: "", duration: 1 }] });
 
     expect(result).toMatchObject({
-      timeline: `AI - Interview (restored ${commit.slice(0, 7)})`,
+      timeline: `Interview (restored ${commit.slice(0, 7)})`,
       replaces: "t1",
       clips: { saved: 6, placed: 4 },
       properties_set: 2,
