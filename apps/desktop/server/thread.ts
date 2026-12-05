@@ -1,5 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { ApprovalMode, ApprovalRequest, ChatItem, ContextUsage, ModelChoice, Provider, ThreadSidebarState, ThreadSummary } from "../shared/protocol.ts";
+import type {
+  ApprovalMode,
+  ApprovalRequest,
+  ChatItem,
+  ContextUsage,
+  FollowUp,
+  ModelChoice,
+  Provider,
+  QueuedMessage,
+  ThreadSidebarState,
+  ThreadSummary,
+} from "../shared/protocol.ts";
 import { handoffSummary, withHandoff } from "./handoff.ts";
 import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
 import { threadTitle, type SavedThread } from "./projects/store.ts";
@@ -99,6 +110,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   let waiting: { id: string; text: string }[] = [];
   // What the user asked in the running turn, messages sent during it included, for the edit history.
   let asked: string[] = [];
+  // Messages for the turns after this one, one each, the next first.
+  const queue: QueuedMessage[] = [...(saved.queue ?? [])];
   // The running turn's sink, for approvals asked outside the provider session, as by the Resolve guard.
   let activeSink: TurnSink | null = null;
   let saveUserChanges: (() => Promise<void>) | null = null;
@@ -111,7 +124,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   let resumed = saved.resumeId != null;
 
   function record(): SavedThread {
-    return { id, title, provider, ...choice, resumeId: session.resumeId(), items, context, createdAt, updatedAt, archivedAt, ...sidebar };
+    return { id, title, provider, ...choice, resumeId: session.resumeId(), items, context, queue, createdAt, updatedAt, archivedAt, ...sidebar };
   }
 
   // An empty thread is kept in memory only, so unused new threads don't pile up across restarts.
@@ -160,17 +173,24 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
 
   /**
    * A null text only compacts the chat. begin runs once nothing else can refuse the turn; what it returns refuses it.
-   * steered: the messages sent during the turn before that make up the text, which are in the chat already.
+   * steered: the messages sent during the turn before that make up the text, which are in the chat already. queued:
+   * the queued message the text is, which goes back to the front of the queue when the turn is refused.
    */
   async function runTurn(
     text: string | null,
-    { compactFirst = false, begin = null, steered = [] }: { compactFirst?: boolean; begin?: (() => string | null) | null; steered?: string[] } = {},
+    {
+      compactFirst = false,
+      begin = null,
+      steered = [],
+      queued,
+    }: { compactFirst?: boolean; begin?: (() => string | null) | null; steered?: string[]; queued?: QueuedMessage } = {},
   ) {
     if (turn || disposed) return;
     if (text === null && !(session.compact && session.resumeId())) return;
     // Resolve does one thing at a time: a render switches timelines and pages while it runs.
     if (!host.claim()) {
-      if (text !== null) host.refused(begin ? "" : text, "Resolve is busy with another thread's turn or a render. Send again when it's done.");
+      if (queued) queue.unshift(queued);
+      if (text !== null) host.refused(begin || queued ? "" : text, "Resolve is busy with another thread's turn or a render. Send again when it's done.");
       return;
     }
     const controller = new AbortController();
@@ -192,8 +212,12 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     if ("refusal" in checked || refusal !== null) {
       turn = null;
       host.release();
+      if (queued) {
+        queue.unshift(queued);
+        save();
+      }
       host.changed();
-      const back = [text !== null && !begin ? text : "", ...waiting.splice(0).map((message) => message.text)].filter(Boolean).join("\n\n");
+      const back = [text !== null && !begin && !queued ? text : "", ...waiting.splice(0).map((message) => message.text)].filter(Boolean).join("\n\n");
       unwait();
       if (text !== null || back) host.refused(back, refusal ?? "");
       return;
@@ -349,6 +373,11 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       const next = waiting.splice(0);
       if (live()) unwait(next.map((message) => message.id));
       if (next.length) void runTurn(next.map((message) => message.text).join("\n\n"), { steered: next.map((message) => message.id) });
+      // Then the queue, as in T3 Code, while the thread is still in use.
+      else if (queue.length && live() && archivedAt === null) {
+        const first = queue.shift()!;
+        void runTurn(first.text, { queued: first });
+      }
       host.changed();
       save();
       host.refreshResolve();
@@ -376,7 +405,13 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     save();
   }
 
-  /** Stop means stop: messages sent during the turn go too. */
+  /** Takes a queued message off the queue; undefined when it isn't on it. */
+  function unqueue(queuedId: string): QueuedMessage | undefined {
+    const index = queue.findIndex((message) => message.id === queuedId);
+    return index === -1 ? undefined : queue.splice(index, 1)[0];
+  }
+
+  /** Stops the turn, and the messages it hasn't read. The queue stays, and its next message starts after. */
   function stop() {
     waiting = [];
     turn?.abort();
@@ -427,6 +462,9 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     get context() {
       return context;
     },
+    get queue(): QueuedMessage[] {
+      return queue;
+    },
     get busy() {
       return turn !== null;
     },
@@ -457,8 +495,36 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       busy: turn !== null,
       waiting: approvals.size > 0,
     }),
-    /** While a turn runs, the message steers it. */
-    send: (text: string, compactFirst: boolean, begin?: () => string | null) => (turn ? steer(text) : void runTurn(text, { compactFirst, begin })),
+    /** While a turn runs, the message steers it, or waits in the queue for a turn of its own. */
+    send(text: string, { compactFirst = false, begin, mode = "steer" }: { compactFirst?: boolean; begin?: () => string | null; mode?: FollowUp } = {}) {
+      if (!turn) return void runTurn(text, { compactFirst, begin });
+      if (mode === "steer") return steer(text);
+      queue.push({ id: randomUUID(), text });
+      host.changed();
+      save();
+    },
+    removeQueued(queuedId: string) {
+      if (!unqueue(queuedId)) return;
+      host.changed();
+      save();
+    },
+    /** Into the running turn, or as a turn of its own. */
+    sendQueued(queuedId: string) {
+      const message = unqueue(queuedId);
+      if (!message) return;
+      if (turn) steer(message.text);
+      else void runTurn(message.text, { queued: message });
+      host.changed();
+      save();
+    },
+    /** Makes a queued message the next one. */
+    queueFirst(queuedId: string) {
+      const message = unqueue(queuedId);
+      if (!message) return;
+      queue.unshift(message);
+      host.changed();
+      save();
+    },
     compact: () => void runTurn(null),
     stop() {
       stop();

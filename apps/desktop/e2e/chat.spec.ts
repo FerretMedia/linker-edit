@@ -18,6 +18,21 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await expect(page.getByText("Keep the logo")).toBeVisible();
   await expect(page.getByText("Waiting for the agent to read this.")).toBeVisible();
   await expect(approval).toHaveText(/Allow Resolve:\s*run_script/);
+  // The modifier with Shift + Enter queues instead, for that message.
+  for (const text of ["Add a title", "Use the blue logo"]) {
+    await page.getByRole("textbox").fill(text);
+    await expect(page.getByRole("button", { name: "Steer message" })).toBeVisible();
+    await page.getByRole("textbox").press("ControlOrMeta+Shift+Enter");
+  }
+  const queued = page.getByRole("listitem", { name: /^Queued message \d of \d, not sent$/ });
+  await expect(queued).toHaveText([/Add a title/, /Use the blue logo/]);
+  // Steer sends one into the turn now; Edit puts one back in the composer.
+  await queued.first().getByRole("button", { name: "Steer" }).click();
+  await expect(page.getByText("Add a title")).toHaveCount(1);
+  await queued.first().getByRole("button", { name: "Edit queued message" }).click();
+  await expect(queued).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveValue("Use the blue logo");
+  await page.getByRole("textbox").fill("");
   await page.getByRole("button", { name: "Allow", exact: true }).click();
 
   await expect(approval).toHaveText(/Allow tool:\s*Write/);
@@ -25,7 +40,7 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
 
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();
   // The recorded turn's result says Claude took every message.
-  await expect(page.getByText("Steered the active turn")).toBeVisible();
+  await expect(page.getByText("Steered the active turn")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   await expect(approval).toHaveCount(0);
 

@@ -19,7 +19,7 @@
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
   import { PROGRAM_NAME, PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
-  import type { ChatItem, ClientMessage, HistoryEntry, ModelSelection, ProjectKind } from "#shared/protocol.ts";
+  import type { ChatItem, ClientMessage, FollowUp, HistoryEntry, ModelSelection, ProjectKind, QueuedMessage } from "#shared/protocol.ts";
   import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
@@ -30,6 +30,7 @@
   import ProjectFilePanel from "#lib/components/ProjectFilePanel.svelte";
   import LibraryPage from "#lib/components/LibraryPage.svelte";
   import PreviewPanel from "#lib/components/PreviewPanel.svelte";
+  import QueuedMessages from "#lib/components/QueuedMessages.svelte";
   import ProjectSettingsDialog from "#lib/components/ProjectSettingsDialog.svelte";
   import SettingsPage from "#lib/components/SettingsPage.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
@@ -417,11 +418,19 @@
     stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
   }
 
-  function send() {
+  /** mode: what the message does while the agent works. */
+  function send(mode: FollowUp) {
     if (!canSend) return;
-    server.send({ type: "send", text: draft.trim(), compactFirst: compactChip === "compact" });
+    server.send({ type: "send", text: draft.trim(), compactFirst: compactChip === "compact", mode });
     setDraft("");
     stickToBottom = true;
+  }
+
+  /** Back in the composer, after anything already typed there, and off the queue. */
+  function editQueued(message: QueuedMessage) {
+    setDraft(draft.trim() ? `${draft.trimEnd()}\n\n${message.text}` : message.text);
+    server.send({ type: "queue_remove", id: message.id });
+    composer?.focus();
   }
 
   function selectProvider(selection: ModelSelection) {
@@ -848,6 +857,16 @@
                 </button>
               </div>
             {/if}
+            {#if app.queue?.length}
+              <QueuedMessages
+                queue={app.queue}
+                busy={app.busy}
+                onSteer={(id) => server.send({ type: "queue_steer", id })}
+                onEdit={editQueued}
+                onRemove={(id) => server.send({ type: "queue_remove", id })}
+                onToFront={(id) => server.send({ type: "queue_to_front", id })}
+              />
+            {/if}
             <Composer
               bind:this={composer}
               bind:draft={() => draft, (value) => setDraft(value)}
@@ -857,6 +876,7 @@
               agents={app.agents}
               approvalMode={app.approvalMode}
               busy={app.busy}
+              followUp={app.followUp ?? "steer"}
               {canSend}
               context={app.context}
               {compactChip}
