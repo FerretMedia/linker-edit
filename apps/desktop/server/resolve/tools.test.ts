@@ -165,14 +165,24 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       { at: 8, removed: 2 },
     ]);
     expect(json.audio.j_and_l_cuts).toMatchObject({ j: 1, l: 0 });
-    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types|Tracks turned off/);
+    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types/);
     expect(calls()).toEqual([]);
 
-    // Resolve 21.2 has said every track is off on a timeline that plays: the study counts the clips and says so.
-    const misread = (await setup({ ...state, every_track_reads_off: true }).tool<TimelineStudy>("study_timeline", { timeline: "Edit" })).json;
-    expect(misread.timeline).toMatchObject({ video_clips: json.timeline.video_clips, audio_clips: 3 });
-    expect(misread.disabled.tracks_off).toEqual([]);
-    expect(misread.could_not_read.join(" ")).toMatch(/Tracks turned off/);
+    // Resolve reads tracks as on or off only on the timeline it has open, and every one as off on another: the study
+    // opens "Edit" to read them, then the timeline that was open again.
+    const [edit] = state.project.timelines;
+    const elsewhere = setup({
+      ...state,
+      project: { ...state.project, current: "AI - Cut", timelines: [{ ...edit!, tracks_off: ["video 2"] }, { id: "t2", name: "AI - Cut", video: [[]], audio: [[]] }] },
+    });
+    const study = (await elsewhere.tool<TimelineStudy>("study_timeline", { timeline: "Edit" })).json;
+    // The title on V2, which is off, isn't counted.
+    expect(study.timeline).toMatchObject({ video_clips: 3, audio_clips: 3 });
+    expect(study.disabled.tracks_off).toEqual(["V2"]);
+    expect(elsewhere.calls()).toEqual([
+      ["SetCurrentTimeline", "Edit"],
+      ["SetCurrentTimeline", "AI - Cut"],
+    ]);
   });
 
   it("shows timeline frames as small JPEGs, leaving the playhead alone", async () => {
@@ -301,6 +311,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     });
     expect(result.json).toMatchObject({ refused: ["subtitle 1: locked"] });
     expect(calls()).toEqual([
+      // Resolve turns tracks on or off and locks them only on the timeline it has open.
+      ["SetCurrentTimeline", "AI - Cut"],
       ["AddTrack", "AI - Cut", "video"],
       ["SetTrackName", "video", 2, "Titles"],
       ["SetTrackLock", "video", 2, true],

@@ -268,7 +268,7 @@ const tools: ResolveTool[] = [
   {
     name: "remove_clips",
     kind: "write",
-    description: "Takes clips and subtitles off a timeline. Their media stays in the media pool.",
+    description: "Takes clips and subtitles off a timeline and opens it. Their media stays in the media pool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -283,7 +283,7 @@ const tools: ResolveTool[] = [
     name: "set_clip_properties",
     kind: "write",
     description:
-      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). Pan and Tilt move clips in timeline pixels, except Tilt on a timeline whose shape isn\'t the project\'s: there one unit moves tilt_pixels_per_unit pixels, so divide the pixels you want by it. enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
+      'Sets clip properties on a timeline\'s clips and opens it, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). Pan and Tilt move clips in timeline pixels, except Tilt on a timeline whose shape isn\'t the project\'s: there one unit moves tilt_pixels_per_unit pixels, so divide the pixels you want by it. enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
     inputSchema: {
       type: "object",
       properties: {
@@ -555,7 +555,7 @@ const tools: ResolveTool[] = [
   {
     name: "set_tracks",
     kind: "write",
-    description: "Names, turns on or off, and locks a timeline's tracks. Tracks that don't exist yet are added.",
+    description: "Names, turns on or off, and locks a timeline's tracks, and opens it. Tracks that don't exist yet are added.",
     inputSchema: {
       type: "object",
       properties: {

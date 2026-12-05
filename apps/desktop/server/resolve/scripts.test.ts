@@ -255,9 +255,11 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     const unlock = 'refused: Resolve changes no clip on a locked track, so nothing was changed. These are locked; set_tracks unlocks them: [{"type": "video", "index": 2, "locked": false}].';
     expect(await refusal(tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["free", "held"], properties: { ZoomX: 2 } }))).toBe(unlock);
     expect(await refusal(tool("remove_clips", { timeline: "AI - Cut", item_ids: ["held"] }))).toBe(unlock);
-    expect(calls()).toEqual([]);
+    // Each opens the timeline, where Resolve reads its locks, and changes nothing.
+    const opened = ["SetCurrentTimeline", "AI - Cut"];
+    expect(calls()).toEqual([opened, opened]);
     await tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["free"], properties: { ZoomX: 2 } });
-    expect(calls()).toEqual([["SetProperty", "free", "ZoomX", 2]]);
+    expect(calls()).toEqual([opened, opened, opened, ["SetProperty", "free", "ZoomX", 2]]);
   });
 
   it("puts history rows back on a timeline as they are, adding missing tracks", async () => {
@@ -401,6 +403,7 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
       ],
     });
     expect(calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
       ["SetSpeed", "a", { Percentage: 250, RippleTimeline: false }],
       ["SetRightOffset", "a", 15],
       ["SetSpeed", "b", { Percentage: 250, RippleTimeline: false }],
@@ -417,7 +420,10 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(await rippled.tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["b"], speed: 50, ripple: true })).toMatchObject({
       retimed: [{ id: "b", start: 90025, end: 90125 }],
     });
-    expect(rippled.calls()).toEqual([["SetSpeed", "b", { Percentage: 50, RippleTimeline: true }]]);
+    expect(rippled.calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["SetSpeed", "b", { Percentage: 50, RippleTimeline: true }],
+    ]);
     expect(await refusal(tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a"], speed: 0 }))).toMatch(/^refused: speed is a percentage above 0/);
   });
 
@@ -440,7 +446,10 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(await tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a", "v", "two"], audio_channel: 1 })).toMatchObject({
       refused: ["v: audio_channel", "two: audio_channel"],
     });
-    expect(calls()).toEqual([["SetSourceAudioChannelMapping", "a", { track_mapping: { "1": { channel_idx: [1, 1], mute: false, type: "Stereo" } } }]]);
+    expect(calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["SetSourceAudioChannelMapping", "a", { track_mapping: { "1": { channel_idx: [1, 1], mute: false, type: "Stereo" } } }],
+    ]);
   });
 
   it("says how far one unit of Tilt moves a clip on a timeline whose shape isn't the project's", async () => {

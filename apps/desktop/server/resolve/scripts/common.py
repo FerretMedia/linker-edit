@@ -117,7 +117,9 @@ def items_by_id(t, ids):
 
 
 def require_unlocked(t, items):
-    """Resolve changes no clip on a locked track, and only answers False: say which track and how to unlock it."""
+    """Resolve changes no clip on a locked track, and only answers False: say which track and how to unlock it. Opens
+    the timeline: Resolve reads a track as locked only on the timeline it has open."""
+    need_project().SetCurrentTimeline(t)
     locked = []
     for item in items:
         kind, index = call(item, "GetTrackTypeAndIndex") or [None, None]

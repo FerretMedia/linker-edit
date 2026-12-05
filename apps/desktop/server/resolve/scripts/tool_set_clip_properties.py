@@ -1,4 +1,4 @@
-# set_clip_properties: transform, crop, opacity, speed and the like on a timeline's clips.
+# set_clip_properties: transform, crop, opacity, speed and the like on a timeline's clips; the timeline becomes current.
 # ARGS: timeline, item_ids, properties ({name: value}), enabled (bool), fade_in, fade_out (frames), speed (percent), ripple (bool),
 # audio_channel
 t = find_timeline(ARGS.get("timeline"))

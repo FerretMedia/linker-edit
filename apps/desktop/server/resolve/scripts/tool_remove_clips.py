@@ -1,4 +1,4 @@
-# remove_clips: clips off a timeline. Their media stays in the media pool. ARGS: timeline, item_ids, ripple
+# remove_clips: clips off a timeline, which becomes current. Their media stays in the media pool. ARGS: timeline, item_ids, ripple
 t = find_timeline(ARGS.get("timeline"))
 items = items_by_id(t, ARGS.get("item_ids"))
 require_unlocked(t, items)

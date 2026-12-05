@@ -58,8 +58,6 @@ export interface TimelineRead {
   audio: ReadTrack[];
   markers: { frame: number; color?: string; name?: string; note?: string }[];
   media: Record<string, ReadMedia>;
-  /** Why no track is marked off, when Resolve's answer couldn't be taken. */
-  track_state_unknown?: string;
 }
 
 /** One bar of a histogram: how many of the values fall in range, and their share of them all. */
@@ -1036,7 +1034,6 @@ function couldNotRead({ read, video, audio }: Edit): string[] {
   if (raw.length && raw.every((item) => item.speed === undefined)) {
     notes.push("Clip speed: this Resolve doesn't give it (21.1 and later do), so it is worked out from source and timeline frames; a clip whose media has no frame rate has none.");
   }
-  if (read.track_state_unknown) notes.push(`Tracks turned off: ${read.track_state_unknown}`);
   if (!items.some((clip) => clip.kind === "transition")) {
     notes.push("Transitions: Resolve listed none on the tracks. If the edit has dissolves or other transitions, export_timeline as fcpxml lists them with their lengths.");
   }

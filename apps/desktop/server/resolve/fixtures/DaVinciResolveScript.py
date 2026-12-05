@@ -486,14 +486,16 @@ class Timeline:
     def GetTrackName(self, kind, index):
         return self.data.get("track_names", {}).get(f"{kind} {index}", f"{kind.title()} {index}")
 
+    def is_open(self):
+        """Resolve reads and changes whether a track is on or locked only on the timeline it has open: on another every
+        track reads as off and unlocked, and changing one fails (21.1.2)."""
+        return self.project.current is not None and self.project.current.GetUniqueId() == self.GetUniqueId()
+
     def GetIsTrackEnabled(self, kind, index):
-        # STATE "every_track_reads_off": Resolve 21.2 answering off for every track of a timeline that plays.
-        if STATE.get("every_track_reads_off"):
-            return False
-        return f"{kind} {index}" not in self.data.get("tracks_off", [])
+        return self.is_open() and f"{kind} {index}" not in self.data.get("tracks_off", [])
 
     def GetIsTrackLocked(self, kind, index):
-        return f"{kind} {index}" in self.data.get("tracks_locked", [])
+        return self.is_open() and f"{kind} {index}" in self.data.get("tracks_locked", [])
 
     # An audio track's channel format; blank for other tracks.
     def GetTrackSubType(self, kind, index):
@@ -591,11 +593,11 @@ class Timeline:
 
     def SetTrackEnable(self, kind, index, value):
         log("SetTrackEnable", kind, index, value)
-        return True
+        return self.is_open()
 
     def SetTrackLock(self, kind, index, value):
         log("SetTrackLock", kind, index, value)
-        return kind != "subtitle"
+        return self.is_open() and kind != "subtitle"
 
     def DeleteMarkerAtFrame(self, frame):
         markers = self.data.get("markers", [])
