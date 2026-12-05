@@ -1,6 +1,7 @@
 # set_clip_properties: transform, crop, opacity, speed and the like on a timeline's clips.
 # ARGS: timeline, item_ids, properties ({name: value}), enabled (bool), fade_in, fade_out (frames), speed (percent), ripple (bool),
 # audio_channel
+import re
 t = find_timeline(ARGS.get("timeline"))
 items = items_by_id(t, ARGS.get("item_ids"))
 require_unlocked(t, items)
@@ -24,6 +25,20 @@ def route(item, channel):
     ((key, track),) = tracks.items()
     mapping = {"track_mapping": {key: dict(track, channel_idx=[channel] * len(track.get("channel_idx") or []))}}
     return call(item, "SetSourceAudioChannelMapping", json.dumps(mapping))
+
+
+def still_scale(item):
+    """Timeline pixels one unit of Pan and Tilt moves a still: Resolve counts them in the still's own pixels, then sizes
+    the still to the timeline as its timelineInputResMismatchBehavior says. None for other clips."""
+    clip = call(item, "GetMediaPoolItem")
+    size = re.match(r"\s*(\d+)\s*[x×]\s*(\d+)", str(call(clip, "GetClipProperty", "Resolution") or ""))
+    if call(clip, "GetClipProperty", "Type") != "Still" or not size:
+        return None
+    x = float(call(t, "GetSetting", "timelineResolutionWidth")) / int(size[1])
+    y = float(call(t, "GetSetting", "timelineResolutionHeight")) / int(size[2])
+    sizing = {"scaleToCrop": (max(x, y),) * 2, "centerCrop": (1, 1), "stretch": (x, y)}
+    pan, tilt = sizing.get(call(t, "GetSetting", "timelineInputResMismatchBehavior"), (min(x, y),) * 2)
+    return {"id": call(item, "GetUniqueId"), "pan": round(pan, 4), "tilt": round(tilt, 4)}
 
 
 refused = []
@@ -60,6 +75,9 @@ if retimed:
     result["retimed"] = retimed
 if short:
     result["short"] = short
+stills = [found for found in map(still_scale, items) if found] if "Pan" in properties or "Tilt" in properties else []
+if stills:
+    result["timeline_pixels_per_unit"] = stills
 if refused:
     result["refused"] = refused
     result["note"] = (

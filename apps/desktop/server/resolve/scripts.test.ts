@@ -419,6 +419,29 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(calls()).toEqual([["SetSourceAudioChannelMapping", "a", { track_mapping: { "1": { channel_idx: [1, 1], mute: false, type: "Stereo" } } }]]);
   });
 
+  it("says how far one unit of Pan and Tilt moves a still, which Resolve counts in the still's own pixels", async () => {
+    const vertical = (sizing?: string) => ({
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t2",
+            name: "AI - Cut",
+            settings: { timelineResolutionWidth: "1080", timelineResolutionHeight: "1920", ...(sizing ? { timelineInputResMismatchBehavior: sizing } : {}) },
+            video: [[clip(90000, 90025, "photo", "s1"), clip(90025, 90050, "video")]],
+            audio: [],
+          },
+        ],
+      },
+      media: { ...STATE.media, clips: [...STATE.media.clips, { id: "s1", name: "s1.png", path: "D:/s1.png", props: { Type: "Still", Resolution: "1920x1080" } }] },
+    });
+    const move = { timeline: "AI - Cut", item_ids: ["photo", "video"], properties: { Pan: 100 } };
+    expect(await resolve(vertical()).tool("set_clip_properties", move)).toMatchObject({ timeline_pixels_per_unit: [{ id: "photo", pan: 0.5625, tilt: 0.5625 }] });
+    expect(await resolve(vertical("scaleToCrop")).tool("set_clip_properties", move)).toMatchObject({ timeline_pixels_per_unit: [{ id: "photo", pan: 1.7778, tilt: 1.7778 }] });
+    expect(await resolve(vertical()).tool("set_clip_properties", { ...move, properties: { ZoomX: 2 } })).not.toHaveProperty("timeline_pixels_per_unit");
+  });
+
   it("imports into a bin it makes, then goes back to the bin that was open", async () => {
     const { tool, calls } = resolve();
     expect(await tool("import_media", { paths: ["D:/Music/song.wav"], bin: "AI imports/Music" })).toEqual({

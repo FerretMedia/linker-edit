@@ -283,7 +283,7 @@ const tools: ResolveTool[] = [
     name: "set_clip_properties",
     kind: "write",
     description:
-      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
+      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). Pan and Tilt are timeline pixels on video, but a still\'s own pixels on a still: timeline_pixels_per_unit says how far one unit moves each still. enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
     inputSchema: {
       type: "object",
       properties: {
