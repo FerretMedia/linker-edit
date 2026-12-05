@@ -286,6 +286,28 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(calls()).toContainEqual(["AddMarker", "AI - Cut", 20, "Red", "Here", "", 1]);
   });
 
+  it("plays a mic recorded on one channel on both sides of an audio clip", async () => {
+    const mixed = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t2",
+            name: "AI - Cut",
+            video: [[clip(90000, 90025, "v")]],
+            audio: [[clip(90000, 90025, "a"), { ...clip(90025, 90050, "two"), audio_mapping: { track_mapping: { "1": {}, "2": {} } } }]],
+          },
+        ],
+      },
+    };
+    const { tool, calls } = resolve(mixed);
+    expect(await tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a", "v", "two"], audio_channel: 1 })).toMatchObject({
+      refused: ["v: audio_channel", "two: audio_channel"],
+    });
+    expect(calls()).toEqual([["SetSourceAudioChannelMapping", "a", { track_mapping: { "1": { channel_idx: [1, 1], mute: false, type: "Stereo" } } }]]);
+  });
+
   it("imports into a bin it makes, then goes back to the bin that was open", async () => {
     const { tool, calls } = resolve();
     expect(await tool("import_media", { paths: ["D:/Music/song.wav"], bin: "AI imports/Music" })).toEqual({

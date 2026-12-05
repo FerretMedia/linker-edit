@@ -158,6 +158,17 @@ class Item:
     def GetTrackTypeAndIndex(self):
         return [self.track_type, self.track]
 
+    # An audio clip's sound as one source track (STATE item "audio_mapping"); Resolve sets exactly one track.
+    def GetSourceAudioChannelMapping(self):
+        if self.track_type != "audio":
+            return ""
+        stereo = {"embedded_audio_channels": 2, "linked_audio": {}, "track_mapping": {"1": {"channel_idx": [1, 2], "mute": False, "type": "Stereo"}}}
+        return json.dumps(self.data.get("audio_mapping", stereo))
+
+    def SetSourceAudioChannelMapping(self, mapping):
+        log("SetSourceAudioChannelMapping", self.data["id"], json.loads(mapping))
+        return self.track_type == "audio" and len(json.loads(mapping).get("track_mapping", {})) == 1
+
     # A title can grow by its "right_offset" frames (STATE "title_extends", 10000 by default).
     def GetRightOffset(self, subframe=False):
         return self.data.get("right_offset", 0)
@@ -570,7 +581,8 @@ class MediaPool:
             track = info.get("trackIndex", 1)
             start = info.get("recordFrame", 90000)
             length = info.get("endFrame", 10) - info.get("startFrame", 0)
-            out.append(Item({"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length}, kind, track, self))
+            data = {"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length, "media": info["mediaPoolItem"].GetUniqueId()}
+            out.append(Item(data, kind, track, self))
         return out
 
 
