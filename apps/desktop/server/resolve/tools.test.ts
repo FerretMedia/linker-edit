@@ -284,8 +284,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       const { tool } = setup({ ...STATE, persist: true });
       const created = await tool<{ id: string }>("create_timeline", { name: "Promo" });
       const result = await tool("add_title", { timeline: created.json.id, text: "Soon", frame: 90100 });
-      expect(result.json).toMatchObject({ timeline: "AI - Promo", start: 90100, end: 90225 });
-      expect(await videoOf(tool, "AI - Promo")).toEqual([
+      expect(result.json).toMatchObject({ timeline: "Promo", start: 90100, end: 90225 });
+      expect(await videoOf(tool, "Promo")).toEqual([
         ["Video 1", []],
         ["Titles", [["title-1", 90100, 90225]]],
       ]);
