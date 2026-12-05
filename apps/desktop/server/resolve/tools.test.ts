@@ -867,6 +867,10 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       });
       expect(result.json.tell_user).toMatch(/drag one of Resolve's animated subtitle styles, such as Word Highlight/);
       expect(calls()).toContainEqual(["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_DUTCH" }]);
+      // Czech is one of the languages Resolve 21 subtitles only with its extended language support.
+      const czech = setup(state);
+      await czech.tool("add_captions", { timeline: "AI - Talk", language: "cs" });
+      expect(czech.calls()).toContainEqual(["CreateSubtitlesFromAudio", "AI - Talk", { SUBTITLE_LANGUAGE: "AUTO_CAPTION_CZECH", SUBTITLE_EXTENDED_LANGUAGE_SUPPORT: true }]);
       expect(calls()).toContainEqual(["SetName", "s1", "Hello Ferret."]);
       expect(calls().at(-1)).toEqual(["SetTrackEnable", "subtitle", 1, true]);
       expect(calls().map((call) => call[0])).not.toContain("AppendToTimeline");
