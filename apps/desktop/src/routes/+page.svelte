@@ -15,6 +15,7 @@
   import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
   import Network from "@lucide/svelte/icons/network";
+  import PanelLeft from "@lucide/svelte/icons/panel-left";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
@@ -188,11 +189,25 @@
   let panel = $state<ProjectPanel | null>(null);
   const historyOpen = $derived(panel === "history");
 
-  // T3 Code's breakpoint: up to 1180px a side panel opens over the chat instead of squeezing it (its
-  // DIFF_INLINE_LAYOUT_MEDIA_QUERY).
+  // T3 Code's breakpoints: narrower than 768px the chat has the window to itself and the sidebar opens over it (its
+  // useIsMobile), and up to 1180px a side panel opens over the chat instead of squeezing it (DIFF_INLINE_LAYOUT_MEDIA_QUERY).
+  const DRAWER_BELOW = 768;
   const SHEET_UP_TO = 1180;
   let innerWidth = $state(window.innerWidth);
+  const sidebarLayout = $derived(innerWidth < DRAWER_BELOW ? "drawer" : "inline");
   const panelLayout = $derived(innerWidth <= SHEET_UP_TO ? "sheet" : "inline");
+  let drawerOpen = $state(false);
+  $effect(() => {
+    // Narrowed again after growing past it, the window shows the chat first.
+    if (sidebarLayout === "inline") drawerOpen = false;
+  });
+  /** A sidebar action that opens a thread, a page or a dialog closes the drawer first. */
+  const fromDrawer =
+    <A extends unknown[]>(action: (...args: A) => void) =>
+    (...args: A) => {
+      drawerOpen = false;
+      action(...args);
+    };
 
   const app = $derived(server.state);
   const roles = $derived(app ? rolesOf(app) : []);
@@ -515,7 +530,7 @@
     onClose={closeSettings}
   />
 {:else}
-  <div class="title-bar-row flex h-full">
+  {#snippet sidebar()}
     <Sidebar
       meta={active && app ? { machineId: active.id, app } : null}
       machines={sidebarMachines}
@@ -525,20 +540,39 @@
       loading={machines.list.some((entry) => entry.status !== "offline" && !entry.server.state && !entry.cached)}
       selected={active && app?.threadId ? { machineId: active.id, threadId: app.threadId } : null}
       send={sendTo}
-      onSelect={selectThread}
-      onNewThread={(machineId, projectId) => {
+      onSelect={fromDrawer(selectThread)}
+      onNewThread={fromDrawer((machineId, projectId) => {
         sendAndOpen(machineId, { type: "new_thread", projectId });
         composer?.focus();
-      }}
-      onAddProject={() => (dialog = { kind: "add" })}
-      onAddOpen={(machineId) => (dialog = { kind: "add", open: machineId })}
-      onMirror={(machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } })}
-      onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
-      onSettings={openSettings}
-      onBrands={openBrands}
-      onUsage={() => (location.hash = "#usage")}
+      })}
+      onAddProject={fromDrawer(() => (dialog = { kind: "add" }))}
+      onAddOpen={fromDrawer((machineId) => (dialog = { kind: "add", open: machineId }))}
+      onMirror={fromDrawer((machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } }))}
+      onProjectSettings={fromDrawer((machineId, projectId) => (dialog = { kind: "settings", machineId, projectId }))}
+      onSettings={fromDrawer(openSettings)}
+      onBrands={fromDrawer(openBrands)}
+      onUsage={fromDrawer(() => (location.hash = "#usage"))}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
+      drawer={sidebarLayout === "drawer"}
     />
+  {/snippet}
+  {#snippet sidebarToggle()}
+    <button
+      type="button"
+      class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      title="Threads"
+      aria-label="Toggle sidebar"
+      aria-expanded={drawerOpen}
+      onclick={() => (drawerOpen = !drawerOpen)}
+    >
+      <PanelLeft class="size-4" />
+    </button>
+  {/snippet}
+
+  <div class="title-bar-row flex h-full">
+    {#if sidebarLayout === "inline"}
+      {@render sidebar()}
+    {/if}
 
     <main class="flex min-w-0 flex-1 flex-col">
       {#if web.networkNotice || web.listProblem}
@@ -558,7 +592,10 @@
         </div>
       {/if}
       {#if !app}
-        <div class="title-bar grid flex-1 place-items-center px-5">
+        <div class="title-bar relative grid flex-1 place-items-center px-5">
+          {#if sidebarLayout === "drawer"}
+            <div class="absolute top-3 left-3">{@render sidebarToggle()}</div>
+          {/if}
           {#if noComputers}
             <div class="flex max-w-sm flex-col items-center gap-3 text-center">
               <Monitor class="size-7 text-muted-foreground/70" />
@@ -586,8 +623,13 @@
           {/if}
         </div>
       {:else}
-        <!-- Narrow, its buttons show only their icons. -->
-        <header class="title-bar @container flex h-13 shrink-0 items-center gap-2 border-b px-5">
+        <!-- Leftmost without the sidebar, it clears macOS's traffic lights; narrow, its buttons show only their icons. -->
+        <header
+          class="title-bar @container flex h-13 shrink-0 items-center gap-2 border-b px-5 {sidebarLayout === 'drawer' ? 'title-bar-start pl-3' : ''}"
+        >
+          {#if sidebarLayout === "drawer"}
+            {@render sidebarToggle()}
+          {/if}
           <h1 class="min-w-0 truncate text-sm font-medium">{chatTitle}</h1>
           {#if project}
             <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground @max-[42rem]:hidden" title={project.dir}>
@@ -918,6 +960,11 @@
     {/if}
   </div>
 
+  {#if sidebarLayout === "drawer"}
+    <Sheet side="left" label="Sidebar" open={drawerOpen} onClose={() => (drawerOpen = false)}>
+      {@render sidebar()}
+    </Sheet>
+  {/if}
   {#if panelLayout === "sheet"}
     <Sheet
       side="right"
