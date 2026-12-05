@@ -82,6 +82,7 @@
     onProjectSettings,
     onSettings,
     onBrands,
+    onLibrary,
     onUsage,
     onSignOut = null,
   }: {
@@ -112,6 +113,7 @@
     /** Opens Settings, at a section when given. */
     onSettings: (section?: SettingsSection) => void;
     onBrands: () => void;
+    onLibrary: () => void;
     onUsage: () => void;
     /** On a web address: signs this browser out of Linker. */
     onSignOut?: (() => void) | null;
@@ -840,6 +842,7 @@
     {asked}
     {onSettings}
     {onBrands}
+    {onLibrary}
     {onUsage}
     {onSignOut}
     send={sendHere}

@@ -73,8 +73,8 @@ test("a graphic project shows each render as the agent makes it, GIMP's state in
   await expect(page.getByText(/^Saved to edit history/)).toHaveCount(2);
   expect(layers()).toBe(3);
 
-  await page.getByRole("button", { name: "History" }).click();
-  const history = page.getByRole("complementary").filter({ hasText: "Edit history" });
+  await page.getByRole("tab", { name: "History" }).click();
+  const history = page.getByRole("tabpanel", { name: "History" });
   const versions = history.getByRole("img", { name: /^Thumbnail in [0-9a-f]+$/ });
   await expect(versions).toHaveCount(2);
   await expect(versions.first()).toHaveJSProperty("naturalWidth", 1);
