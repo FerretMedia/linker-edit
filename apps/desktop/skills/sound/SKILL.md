@@ -34,7 +34,7 @@ You can't hear. You can read what is said, see where it is loud or quiet, and me
 
 - `render_timeline` with the picture or `audio_only`, then `study_media`. It gives the loudness of the whole and how quiet it gets.
 - Aim for what the rules say. With nothing said: about -14 LUFS for YouTube and social, -23 for broadcast in Europe. Off by more than 2: change all levels by the same amount, at most 6 dB up.
-- The true peak that `study_media` gives stays at -1 dB or lower, also when the loudness then misses its number: above 0 it distorts. Say what is left for a limiter.
+- The true peak that `study_media` gives stays at -1 dB or lower: above 0 it distorts. Resolve has no limiter for this, so render the delivery with `render_timeline`'s `loudness`, a LUFS and a true peak: it brings the file to both, limiting peaks where it must, and returns the loudness before and after. Levels still come first: it can't fix a mix where the music buries the voice.
 - A quiet stretch over a second that you didn't plan is usually a missing clip or a gap.
 
 In your note: the song and where it is from, its license note, the measured loudness, and "please listen to" with times: the start and end of music, and the loudest moment.

@@ -350,8 +350,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       const file = path.join(dir, name);
       execFileSync(ffmpeg!, [
         "-hide_banner", "-loglevel", "error",
-        "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=20",
-        "-f", "lavfi", "-i", `aevalsrc='${audio}':s=48000:d=20`,
+        "-f", "lavfi", "-i", "testsrc=size=160x90:rate=25:duration=10",
+        "-f", "lavfi", "-i", `aevalsrc='${audio}':s=48000:d=10`,
         "-map", "0:v", "-map", "1:a", "-ac", "2", "-c:v", "libx264", "-c:a", "aac", "-b:a", "192k", file,
       ]);
       return file;
@@ -373,14 +373,15 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     // A quiet bed with a loud click every two seconds: one gain change would push the clicks past -1 dBTP.
     const clicks = make("clicks.mp4", "0.03*sin(2*PI*440*t)+lt(mod(t,2),0.01)*0.9*sin(2*PI*2000*t)");
     const limited = await setup({ ...STATE, render_source: clicks }).tool<Rendered>("render_timeline", { timeline: "AI - Cut", loudness: { lufs: -14, true_peak: -1 } });
-    expect(limited.json.loudness.before.true_peak).toBeGreaterThan(-3);
+    const loud = limited.json.loudness.before;
+    expect(loud.true_peak + (-14 - loud.lufs)).toBeGreaterThan(-1);
     expect(Math.abs(limited.json.loudness.after.lufs - -14)).toBeLessThanOrEqual(0.5);
     expect(limited.json.loudness.after.true_peak).toBeLessThanOrEqual(-1);
     expect(limited.json.loudness.normalization).toBe("dynamic");
     expect(picture(limited.json.file)).toBe(picture(clicks));
 
     expect(await refusal(setup().tool("render_timeline", { loudness: { lufs: 3 } }))).toMatch(/^loudness takes lufs/);
-  });
+  }, 60_000);
 
   it("renders audio only, and with a preset", async () => {
     const { tool, calls } = setup();

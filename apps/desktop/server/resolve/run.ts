@@ -16,6 +16,7 @@ import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type Timeline
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
 import { analyzeTimeline } from "../study/timeline.ts";
+import { normalizeLoudness, type LoudnessTarget } from "../study/measure.ts";
 
 export interface ToolContext {
   /** The project's working folder, for exports and renders. */
@@ -821,6 +822,8 @@ const HANDLERS: Record<string, Handler> = {
     const audioOnly = input.audio_only === true;
     const dir = text(input.dir) ?? path.join(context.dir, "renders");
     if (!path.isAbsolute(dir)) throw new Error("dir must be an absolute folder.");
+    const loudness = loudnessTarget(input.loudness);
+    const ffmpeg = loudness ? ffmpegOf(context) : null;
     const job = renderTimeline(
       connection,
       {
@@ -850,9 +853,27 @@ const HANDLERS: Record<string, Handler> = {
     });
     if (result.event === "error" && result.stopped && context.signal?.aborted) throw new Error("Render stopped by the user.");
     if (result.event !== "done") throw new Error(result.event === "error" ? result.message : "The render didn't finish.");
-    return { file: result.file, timeline: result.timeline.name, seconds: Math.round((Date.now() - started) / 1000) };
+    const rendered = { file: result.file, timeline: result.timeline.name, seconds: Math.round((Date.now() - started) / 1000) };
+    if (!loudness || !ffmpeg) return rendered;
+    try {
+      return { ...rendered, loudness: await normalizeLoudness(ffmpeg, result.file, loudness, context.signal) };
+    } catch (error) {
+      throw new Error(`Rendered ${result.file}, but its loudness is as Resolve made it: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
 };
+
+/** render_timeline's loudness, within what ffmpeg's loudnorm takes; null when there is none. */
+function loudnessTarget(value: unknown): LoudnessTarget | null {
+  if (value === undefined || value === null) return null;
+  const raw = typeof value === "object" ? (value as Input) : {};
+  const lufs = num(raw.lufs);
+  const truePeak = num(raw.true_peak) ?? -1;
+  if (lufs === undefined || lufs < -70 || lufs > -5 || truePeak < -9 || truePeak > 0) {
+    throw new Error("loudness takes lufs, from -70 to -5 such as -14, and true_peak in dBTP, from -9 to 0, by default -1.");
+  }
+  return { lufs, true_peak: truePeak };
+}
 
 /** Tools whose work starts in Node rather than in a tool_<name>.py script of their own. */
 export const NODE_TOOLS = new Set(Object.keys(HANDLERS));
