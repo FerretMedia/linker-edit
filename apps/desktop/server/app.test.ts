@@ -486,7 +486,7 @@ describe("app turns", () => {
     it("waits, saved with the thread, and starts a turn of its own after the running one, one per turn", async () => {
       const first = gate();
       const second = gate();
-      const { client, send, allDone, prompts, steers, store } = setup(() => first.opened, () => second.opened, async () => {});
+      const { client, send, prompts, steers, store } = setup(() => first.opened, () => second.opened, async () => {});
       send({ type: "send", text: "cut the intro" });
       await client.until((state) => asked(state).length === 1);
       send({ type: "send", text: "keep the logo", mode: "queue" });
@@ -500,7 +500,7 @@ describe("app turns", () => {
       expect(client.state).toMatchObject({ busy: true });
       expect(queued(client.state)).toEqual(["and the outro"]);
       second.open();
-      await allDone();
+      await client.until((state) => !state.busy && asked(state).length === 3);
       expect(prompts).toEqual(["cut the intro", "keep the logo", "and the outro"]);
       expect(steers).toEqual([]);
       expect(queued(client.state)).toEqual([]);
@@ -509,7 +509,7 @@ describe("app turns", () => {
 
     it("stays when the user interrupts, and its next message starts", async () => {
       const started = gate();
-      const { client, send, allDone, prompts } = setup((_sink, signal) => {
+      const { client, send, prompts } = setup((_sink, signal) => {
         started.open();
         return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
       }, async () => {});
@@ -517,7 +517,7 @@ describe("app turns", () => {
       await started.opened;
       send({ type: "send", text: "keep the logo", mode: "queue" });
       send({ type: "stop" });
-      await allDone();
+      await client.until((state) => !state.busy && asked(state).includes("keep the logo"));
       expect(prompts).toEqual(["cut the intro", "keep the logo"]);
       expect(client.state.items.map((item) => (item.kind === "user" || item.kind === "notice" ? item.text : item.kind))).toEqual([
         "cut the intro",
@@ -529,7 +529,7 @@ describe("app turns", () => {
     it("can be taken off, steered into the running turn now, or put first", async () => {
       const started = gate();
       const { open, opened } = gate();
-      const { client, send, allDone, prompts, steers } = setup(async () => {
+      const { client, send, prompts, steers } = setup(async () => {
         started.open();
         await opened;
       }, async () => {});
@@ -546,7 +546,7 @@ describe("app turns", () => {
       expect(steers.map((steer) => steer.text)).toEqual(["louder"]);
       expect(asked(client.state)).toEqual(["cut the intro", "louder"]);
       open();
-      await allDone();
+      await client.until((state) => !state.busy && asked(state).includes("brighter"));
       expect(prompts).toEqual(["cut the intro", "brighter"]);
     });
 
@@ -566,7 +566,7 @@ describe("app turns", () => {
       expect(second.prompts).toEqual([expect.stringMatching(/\n\nkeep the logo$/)]);
       expect(second.client.state.queue).toEqual([]);
       open();
-      await first.allDone();
+      await first.turnDone();
     });
   });
 });

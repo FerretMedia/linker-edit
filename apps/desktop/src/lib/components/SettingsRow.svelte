@@ -26,7 +26,7 @@
       {#if onReset}
         <button
           type="button"
-          class="-my-1 ml-1 inline-flex size-5 items-center justify-center rounded-md align-middle text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          class="-my-2 ml-1 inline-flex size-7 items-center justify-center rounded-md align-middle text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           aria-label="Reset to default"
           title="Reset to default"
           onclick={onReset}

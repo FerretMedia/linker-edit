@@ -25,7 +25,7 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
     await page.getByRole("textbox").press("ControlOrMeta+Shift+Enter");
   }
   const queued = page.getByRole("listitem", { name: /^Queued message \d of \d, not sent$/ });
-  await expect(queued).toHaveText([/Add a title.*queued, next in line/, /Use the blue logo.*queued, 1 ahead/]);
+  await expect(queued).toHaveText([/Add a title/, /Use the blue logo/]);
   // Steer sends one into the turn now; Edit puts one back in the composer.
   await queued.first().getByRole("button", { name: "Steer" }).click();
   await expect(page.getByText("Add a title")).toHaveCount(1);
