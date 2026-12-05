@@ -1,5 +1,5 @@
-# reframe, first step: the AI timeline to reframe at width × height, filling its frame, and its video clips with
-# their picture sizes. An AI timeline already that size is reframed itself; any other is copied to a new one.
+# reframe, first step: the timeline to reframe at width × height, filling its frame, and its video clips with
+# their picture sizes. A timeline already that size is reframed itself; any other is copied to a new one.
 # ARGS: timeline, width, height, name, shape, by_hand (only clips placed by hand change)
 SIZING = "timelineInputResMismatchBehavior"
 p = need_project()
@@ -7,8 +7,8 @@ source = find_timeline(ARGS.get("timeline"))
 source_name = call(source, "GetName") or "Timeline"
 wanted = [int(ARGS["width"]), int(ARGS["height"])]
 size = lambda t: [int(float(call(t, "GetSetting", key) or 0)) for key in ("timelineResolutionWidth", "timelineResolutionHeight")]
-in_place = source_name.startswith(AI_PREFIX) and size(source) == wanted
-t = source if in_place else source.DuplicateTimeline(ai_name(ARGS.get("name") or f"{source_name} {ARGS['shape']}"))
+in_place = size(source) == wanted
+t = source if in_place else source.DuplicateTimeline(unique_name(ARGS.get("name") or f"{source_name} {ARGS['shape']}"))
 if not t:
     raise Refused(f'Resolve couldn\'t copy "{source_name}".')
 settings = [] if in_place else [("timelineResolutionWidth", str(wanted[0])), ("timelineResolutionHeight", str(wanted[1]))]

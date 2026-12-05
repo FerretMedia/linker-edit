@@ -1,10 +1,9 @@
-# add_clips: media pool clips onto an AI timeline, which becomes current. ARGS: timeline, clips
+# add_clips: media pool clips onto a timeline, which becomes current. ARGS: timeline, clips
 # A clip is {media, source_start, source_end, start, track, type}: the same fields get_timeline and the
 # edit history's cuts.json and audio.json use, so a saved timeline's rows can be passed back as they are.
 TYPES = {"video": 1, "audio": 2}
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 clips = ARGS.get("clips") or []
 if not clips:
     raise Refused("Pass at least one clip in clips.")

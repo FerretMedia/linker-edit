@@ -3,9 +3,6 @@
 # and returns what the script puts in `result`. There is no os, sys or open() in there: Node does the
 # file work. Linker-Edit puts `ARGS` (the call's input) and this file in front of each script.
 
-AI_PREFIX = "AI - "
-
-
 class Refused(Exception):
     """A refusal or error meant for the agent or the user; Node shows only its message."""
 
@@ -65,30 +62,17 @@ def find_timeline(ref):
     raise Refused(f'There is no timeline "{ref}" in this project. list_timelines shows them.')
 
 
-def require_ai(timeline):
-    """Linker-Edit only changes timelines an agent made: those named "AI - ...". """
-    name = call(timeline, "GetName") or ""
-    if not name.startswith(AI_PREFIX):
-        raise Refused(
-            f'"{name}" isn\'t an AI timeline, so Linker-Edit won\'t change it. '
-            "Copy it with duplicate_timeline and work on the copy."
-        )
-
-
-def ai_name(name, taken=None):
-    """ "Cut" → "AI - Cut", without "/" (Resolve refuses it), made unique among the project's timelines."""
-    name = str(name or "").strip()
-    if name.startswith(AI_PREFIX):
-        name = name[len(AI_PREFIX):]
-    name = name.replace("/", "-").strip(" -")
+def unique_name(name, taken=None):
+    """The timeline name without "/" (Resolve refuses it), made unique among the project's timelines: "Cut", "Cut 2"."""
+    name = str(name or "").replace("/", "-").strip()
     if not name:
         raise Refused("Give the timeline a name.")
     if taken is None:
         taken = {call(t, "GetName") for t in all_timelines()}
-    candidate = AI_PREFIX + name
+    candidate = name
     number = 2
     while candidate in taken:
-        candidate = f"{AI_PREFIX}{name} {number}"
+        candidate = f"{name} {number}"
         number += 1
     return candidate
 

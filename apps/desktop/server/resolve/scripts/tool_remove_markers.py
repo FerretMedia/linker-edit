@@ -1,6 +1,5 @@
-# remove_markers: markers off an AI timeline, by frame or by color. ARGS: timeline, frames, color
+# remove_markers: markers off a timeline, by frame or by color. ARGS: timeline, frames, color
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 frames, color = ARGS.get("frames") or [], ARGS.get("color")
 if not frames and not color:
     raise Refused('Pass the markers\' frames, or a color ("All" for every marker).')

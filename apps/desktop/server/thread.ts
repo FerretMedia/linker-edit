@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ApprovalMode, ApprovalRequest, ChatItem, ContextUsage, ModelChoice, Provider, ThreadSidebarState, ThreadSummary } from "../shared/protocol.ts";
 import { handoffSummary, withHandoff } from "./handoff.ts";
+import { isDeletion } from "./policy.ts";
 import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
 import { threadTitle, type SavedThread } from "./projects/store.ts";
 import { AGENTS } from "./providers/agents.ts";
@@ -154,7 +155,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       if (disposed || controller.signal.aborted) return Promise.resolve(false);
       return new Promise<boolean>((settle) => {
         const requestId = randomUUID();
-        approvals.set(requestId, { request: { id: requestId, tool, input }, settle });
+        const deletes = typeof input === "object" && input !== null && isDeletion(tool, input as Record<string, unknown>);
+        approvals.set(requestId, { request: { id: requestId, tool, input, ...(deletes ? { deletes } : {}) }, settle });
         host.changed();
       });
     };

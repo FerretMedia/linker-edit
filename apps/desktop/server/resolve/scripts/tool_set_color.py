@@ -1,7 +1,6 @@
-# set_color: a LUT or CDL on an AI timeline's clips, or the grade of one clip copied onto them.
+# set_color: a LUT or CDL on a timeline's clips, or the grade of one clip copied onto them.
 # ARGS: timeline, item_ids, lut (path), cdl {slope, offset, power, saturation}, node, copy_from (item id)
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 items = items_by_id(t, ARGS.get("item_ids"))
 lut, cdl, source = ARGS.get("lut"), ARGS.get("cdl"), ARGS.get("copy_from")
 if not (lut or cdl or source):

@@ -437,7 +437,7 @@ describe("createAntigravitySession", () => {
     spawns[1]!.exit(0);
   });
 
-  it("enforces approvalMode live on session/request_permission while passing Linker MCP tools through", async () => {
+  it("enforces approvalMode live on session/request_permission while passing Linker MCP tools through, and asks before deletions in both modes", async () => {
     const outcomes: unknown[] = [];
     const options = [
       { optionId: "opt-allow", kind: "allow_once", name: "Allow once" },
@@ -464,11 +464,19 @@ describe("createAntigravitySession", () => {
             options,
           })).result,
         );
-        // 3. Shell execute — allowed in auto mode, asks user in ask mode.
+        // 3. Shell execute that deletes: asks the user in both modes.
         outcomes.push(
           (await handle.request("session/request_permission", {
             sessionId: "perm-sess",
             toolCall: { toolCallId: "p3", title: "Run command", kind: "execute", rawInput: { CommandLine: "rm -rf tmp" } },
+            options,
+          })).result,
+        );
+        // 4. Other shell execute: allowed in auto mode, asks the user in ask mode.
+        outcomes.push(
+          (await handle.request("session/request_permission", {
+            sessionId: "perm-sess",
+            toolCall: { toolCallId: "p4", title: "Run command", kind: "execute", rawInput: { CommandLine: "ls tmp" } },
             options,
           })).result,
         );
@@ -482,33 +490,24 @@ describe("createAntigravitySession", () => {
       spawnAcp,
     });
 
+    const allow = { outcome: { outcome: "selected", optionId: "opt-allow" } };
+    const reject = { outcome: { outcome: "selected", optionId: "opt-reject" } };
+    const rm = { tool: "shell", input: { CommandLine: "rm -rf tmp", command: "rm -rf tmp" } };
     const autoSink = collectingSink(() => false);
     await session.send("Auto turn", autoSink.sink, new AbortController().signal);
-    expect(autoSink.approvals).toEqual([]);
-    expect(outcomes.splice(0)).toEqual([
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-    ]);
+    expect(autoSink.approvals).toEqual([rm]);
+    expect(outcomes.splice(0)).toEqual([allow, allow, reject, allow]);
 
     mode = "ask";
     const denySink = collectingSink(() => false);
     await session.send("Ask deny turn", denySink.sink, new AbortController().signal);
-    expect(denySink.approvals).toEqual([{ tool: "shell", input: { CommandLine: "rm -rf tmp", command: "rm -rf tmp" } }]);
-    expect(outcomes.splice(0)).toEqual([
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-      { outcome: { outcome: "selected", optionId: "opt-reject" } },
-    ]);
+    expect(denySink.approvals).toEqual([rm, { tool: "shell", input: { CommandLine: "ls tmp", command: "ls tmp" } }]);
+    expect(outcomes.splice(0)).toEqual([allow, allow, reject, reject]);
 
     const allowSink = collectingSink(() => true);
     await session.send("Ask allow turn", allowSink.sink, new AbortController().signal);
-    expect(allowSink.approvals).toHaveLength(1);
-    expect(outcomes.splice(0)).toEqual([
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-      { outcome: { outcome: "selected", optionId: "opt-allow" } },
-    ]);
+    expect(allowSink.approvals).toHaveLength(2);
+    expect(outcomes.splice(0)).toEqual([allow, allow, allow, allow]);
     spawns[0]!.exit(0);
   });
 

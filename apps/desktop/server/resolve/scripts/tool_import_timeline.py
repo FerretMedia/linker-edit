@@ -1,8 +1,8 @@
-# import_timeline: a new AI timeline from an OTIO, EDL, FCPXML, FCP 7 XML or AAF file, made current.
+# import_timeline: a new timeline from an OTIO, EDL, FCPXML, FCP 7 XML or AAF file, made current.
 # ARGS: path (absolute, checked by Node), name, import_media (bool)
 p = need_project()
 pool = p.GetMediaPool()
-name = ai_name(ARGS.get("name"))
+name = unique_name(ARGS.get("name"))
 options = {"timelineName": name, "importSourceClips": bool(ARGS.get("import_media"))}
 if not options["importSourceClips"]:
     # Link to clips already in the media pool rather than importing the files again.

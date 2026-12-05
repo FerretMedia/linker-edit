@@ -1,6 +1,5 @@
-# add_markers: markers on an AI timeline. ARGS: timeline, markers [{frame, color, name, note, duration}]
+# add_markers: markers on a timeline. ARGS: timeline, markers [{frame, color, name, note, duration}]
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 markers = ARGS.get("markers") or []
 if not markers:
     raise Refused("Pass at least one marker.")

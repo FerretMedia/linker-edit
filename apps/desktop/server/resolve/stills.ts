@@ -5,7 +5,7 @@ import { readOrigins } from "./versions.ts";
 
 /**
  * count stills spread over a video project's main timeline, as PNGs in dir, in the order they come in the video. The
- * main timeline is the one Resolve has open or, when that's an AI timeline, the one it's a new version of.
+ * main timeline is the one Resolve has open or, when that's an agent's new version of another, that other one.
  */
 export async function mainTimelineStills(connection: ResolveConnection, projectDir: string, dir: string, count: number): Promise<{ timeline: string; files: string[] }> {
   const main = Object.fromEntries(Object.entries(readOrigins(projectDir)).map(([ai, origin]) => [ai, origin.id]));

@@ -15,9 +15,9 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.
 - **Graphic designs in Figma.** A project can also work in a Figma file, through Linker-Edit's own plugin in your Figma: no MCP quota, and the whole file.
-- **Your existing work is safe.** The agent never modifies, renames or deletes your timelines, media, bins or projects. It builds new `AI - …` timelines next to yours instead, and Linker-Edit's tools refuse to change any other timeline.
-- **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking. The project is backed up before each turn's first change, agents work on their own `AI - …` copies, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
-- **You decide what becomes the real edit.** When you're happy with an AI version of a timeline, click **Use as main timeline** in the preview. It takes your timeline's name, and your old one stays next to it as `<name> (before AI …)`.
+- **Your work is safe.** The agent asks before it deletes a timeline, media, a bin or a file, says first what goes and why, and never deletes a project. Whether it changes a timeline or builds a new one next to it is the agent's call, unless [your rules](#teaching-it-a-brand) say how.
+- **No Allow clicks, no surprises.** Like T3 Code, agents start with **Full access**: changes run without asking, deletions aside. The project is backed up before each turn's first change, and the edit history keeps every version. Switch to **Supervised** in the composer to Allow or Deny each change yourself.
+- **You decide what becomes the real edit.** When the agent built a new version of a timeline and you're happy with it, click **Use as main timeline** in the preview. It takes your timeline's name, and your old one stays next to it as `<name> (before AI …)`.
 - **Transcripts.** The agent hears what's said in your footage, in most languages, on your own GPU, with a time for every word.
 - **The agent sees.** It looks at frames of your footage, and at its own timelines exactly as Resolve renders them, titles and grade included, to pick shots and check its work.
 - **Your library.** Point Linker-Edit at the folders where you keep music, sound effects, logos and LUTs. The agent looks there first and brings files into the project, and you play, star and tag them on the library page.
@@ -130,12 +130,11 @@ The repository is an npm workspaces monorepo. Run `npm install` and the `npm run
 
 ## How approvals work
 
-Like T3 Code, there are two modes, switched in the composer. **Full access** (the default) runs every allowed change without asking: Claude runs with `bypassPermissions`, Codex without a sandbox, and Antigravity allows tool calls automatically. **Supervised** shows Allow/Deny before each change (and before Antigravity's shell commands and file edits), and keeps Codex sandboxed to the project's folder. The mode you pick is kept across restarts, in `~/LinkerEdit/settings.json`. What Linker-Edit refuses, it refuses in both modes, so full access never means anything goes.
+Like T3 Code, there are two modes, switched in the composer. **Full access** (the default) runs every allowed change without asking: Claude runs with `bypassPermissions`, Codex without a sandbox, and Antigravity allows tool calls automatically. **Supervised** shows Allow/Deny before each change (and before Antigravity's shell commands and file edits), and keeps Codex sandboxed to the project's folder. The mode you pick is kept across restarts, in `~/LinkerEdit/settings.json`. What Linker-Edit refuses, it refuses in both modes, and a deletion asks in both, so full access never means anything goes.
 
-Three things keep full access safe:
+Two things keep full access safe:
 - **Backups.** Before the first change to Resolve in each turn, Linker-Edit saves the project and exports it as a `.drp` file into `backups/` in the project's folder (the newest 30 are kept). If that fails, the change doesn't run. Restore one with **File → Import Project** in Resolve.
-- **AI copies.** Agents only change `AI - …` timelines: a copy of yours (`duplicate_timeline`), or a new one that says which of yours it replaces (`create_timeline` with `replaces`).
-- **You apply.** Only you make an AI timeline the main one, with **Use as main timeline** in the preview panel (it asks once more). Nothing is overwritten: your timeline is renamed `<name> (before AI <date>)` and the AI one takes its name. Agents have no tool for this.
+- **You apply.** When an agent builds a new version of a timeline, a copy of it (`duplicate_timeline`) or a new one that says which it replaces (`create_timeline` with `replaces`), only you make that version the main one, with **Use as main timeline** in the preview panel (it asks once more). Nothing is overwritten: your timeline is renamed `<name> (before AI <date>)` and the new version takes its name. Agents have no tool for this.
 
 Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server. Each tool either reads the project or changes it:
 
@@ -152,23 +151,24 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude, Codex and Antigravity alike.
   - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
-  - Editing an AI timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_fusion`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and in a design also adds each caption as a Fusion title, the word being said highlighted. `add_fusion` puts a Fusion comp on a clip of its own or into one of the timeline's clips. Text and animation in the picture are always Resolve's own titles, Fusion comps and subtitles, never rendered into a video or image file.
+  - Editing a timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_fusion`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and in a design also adds each caption as a Fusion title, the word being said highlighted. `add_fusion` puts a Fusion comp on a clip of its own or into one of the timeline's clips. Text and animation in the picture are always Resolve's own titles, Fusion comps and subtitles, never rendered into a video or image file.
   - The media pool: `import_media`, `library_import`, `organize_media`, `transcribe_in_resolve`.
   - `render_timeline`, which puts Resolve's timeline, page and render settings back afterwards.
 - **Changes to a brief always ask**, with full access too: new rules for a brand, sub-brand or series (`save_brief`) and a lesson from your feedback (`add_lesson`) steer every later edit, so you accept or decline each. The agent's own notes on an example video (`save_example`) don't ask. See [Teaching it a brand](#teaching-it-a-brand).
 - **Reading the edit history** (`git log`, `git show`, `git diff`, `git status`) runs straight away. Claude's and Antigravity's other file edits and commands ask only in Supervised mode; Codex's shell commands and file edits run without a sandbox with full access, and sandboxed to the project's folder in Supervised mode.
+- **Deleting files asks**, with full access too: a Claude or Antigravity shell command with `rm`, `rmdir`, `unlink`, `del`, `Remove-Item`, `git clean`, or `find … -delete`. Codex's shell has no hook, so with full access its deletions run unchecked; its instructions tell it to ask in the chat first.
 
 The rules are built into the tools, not only into the agent's instructions:
-- they only change timelines named `AI - …`;
 - none of them deletes media, bins or projects;
 - an agent only ever changes its own thread's project. Others it can visit, read only; see [Projects and threads](#projects-and-threads).
 
 Claude also gets Resolve's own MCP server:
 - **Its scripting API and docs**, to look things up. These run straight away.
 - **Its `run_script` tool**, as an escape hatch for what Linker-Edit's tools can't do yet. The project is backed up first. With full access a script runs straight away; in Supervised mode it shows Allow/Deny with the full script.
-- **Refused outright, in both modes:** scripts that open, close or switch projects or databases, delete media, bins, timelines, render jobs or render presets, or replace a clip's media.
+- **Deletions ask, in both modes:** a script that deletes media, bins, timelines, render jobs or render presets, or replaces a clip's media, shows Allow/Deny with the script, with full access too, and the card says it deletes. The agent says in the chat first what goes and why, and doesn't try another way when you deny it.
+- **Refused outright, in both modes:** scripts that open, close, create, delete or switch projects or databases, and scripts that use `getattr`, `eval`, `exec`, `compile` or `__import__`, so these checks can't be dodged.
 
-These refusals run in a hook that Claude's `bypassPermissions` doesn't skip. Codex gets only Resolve's read-only docs tools, and Antigravity gets only Linker-Edit's own `linker` tools, because neither has a hook to check a script or back the project up first. No agent gets Resolve's `run_script_unsafe` tool, its `launch_resolve` tool (`start_resolve` replaces it), or its tools for deleting LUTs.
+These checks run in a hook that Claude's `bypassPermissions` doesn't skip. Codex gets only Resolve's read-only docs tools, and Antigravity gets only Linker-Edit's own `linker` tools, because neither has a hook to check a script or back the project up first. No agent gets Resolve's `run_script_unsafe` tool, its `launch_resolve` tool (`start_resolve` replaces it), or its tools for deleting LUTs.
 
 Signed in with Linker, Claude and Codex also get Linker's own tools, from `mcp.linker.cool`, in a `linker_cool` MCP server. They work on your Linker page, links, look, clients and numbers. Linker-Edit passes each call on with your sign-in. Tools Linker marks as read-only run straight away. Changes run straight away with full access and show Allow/Deny in Supervised mode. Your Linker plan and Linker's AI connector switch decide what answers. Signed out, the agents get no Linker tools.
 
@@ -242,7 +242,7 @@ A template is a GIMP file of yours that graphics start from: its text layers hol
 
 **Thumbnail**, at the top of a video project, starts its YouTube thumbnail in one click. Linker-Edit takes 6 stills of the video in Resolve and makes a graphic project, `<video> thumbnail`, in the video's brand, sub-brand or series, with the stills in its `stills/` folder. Its agent starts at once, with the video's title and the stills.
 
-- The stills are spread evenly over the video's main timeline. That's the timeline open in Resolve, or, when an AI timeline is open, the timeline it's a new version of. Taking them holds Resolve for a few seconds, like a preview render, so it waits until no thread is working in Resolve. Resolve's timeline, playhead and page are put back after.
+- The stills are spread evenly over the video's main timeline. That's the timeline open in Resolve or, when the open one is an agent's new version of another timeline, that other timeline. Taking them holds Resolve for a few seconds, like a preview render, so it waits until no thread is working in Resolve. Resolve's timeline, playhead and page are put back after.
 - The video has to be open in Resolve. When it isn't, or Resolve isn't running, nothing is made and Linker-Edit says what to open. A graphic's agent can't reach Resolve to take the stills later.
 - It starts from the template with "thumbnail" in its name, from the most specific folder that has one: the series', sub-brand's, brand's, then Your own. Without one, it starts from a blank 1280×720 graphic.
 - The title is the heading of the video's `PROJECT.md`, which **New video** writes from its brief, or else the project's name.
@@ -262,14 +262,14 @@ A project can be a **graphic design**: a thumbnail, a social post or a banner th
 
 Each project folder is a Git repository. Linker-Edit saves the open Resolve project in it:
 
-- **After every turn in which the agent changed Resolve.** The commit is authored by Claude, Codex or Antigravity and holds your prompt, the Resolve actions and a summary such as `"AI - Rough cut": 3 clips removed, length 4:02 → 3:41`.
+- **After every turn in which the agent changed Resolve.** The commit is authored by Claude, Codex or Antigravity and holds your prompt, the Resolve actions and a summary such as `"Rough cut": 3 clips removed, length 4:02 → 3:41`.
 - **Before every turn, if you changed something in Resolve yourself.** The agent can tell your edits from its own. In a Blackmagic Cloud project, these saves are labelled as changes made outside Linker-Edit, since a collaborator may have made them.
 
 Each timeline is a folder under `resolve/<project>/` with `cuts.json`, `audio.json`, `markers.json` and `metadata.json`, one clip per line, so `git log -p` reads like an edit decision list. Media is never stored.
 
 **History** in the top right lists the project's saves, newest first, with what changed per timeline; saves made in the open thread are marked. **Restore** on a save writes the undo request, naming its timelines, into the composer for you to send.
 
-Ask "what did you change?" or "undo the last change". The agent reads this history and rebuilds the earlier version with the `restore_timeline` tool, in one step: a new `AI - … (restored …)` timeline with the saved size, frame rate, clips on their tracks, clip settings, disabled clips and markers. When the saved timeline still exists, the restored one can replace it with **Use as main timeline**. It never edits or deletes a timeline to undo. Color grades, effects, titles and generators aren't saved yet; the tool lists what it left out.
+Ask "what did you change?" or "undo the last change". The agent reads this history and rebuilds the earlier version with the `restore_timeline` tool, in one step: a new `<name> (restored …)` timeline with the saved size, frame rate, clips on their tracks, clip settings, disabled clips and markers. When the saved timeline still exists, the restored one can replace it with **Use as main timeline**. It never edits or deletes a timeline to undo. Color grades, effects, titles and generators aren't saved yet; the tool lists what it left out.
 
 You can share the history like any Git repository (`git remote add`, `git push`), but merging two people's histories back into Resolve isn't supported yet.
 
@@ -355,7 +355,7 @@ The agent reads these files from the most general to the most specific, and the 
 
 **New video**, in an empty thread of a project that has no `PROJECT.md` yet, takes a title, the footage folder and, if you have them, a concept and a script. A project without a brand can start this way too. Linker-Edit writes them to `PROJECT.md` and `SCRIPT.md` in the project's folder, which are in its edit history, and the agent starts. It never changes your script.
 
-That project then **works on its own**, which is also a switch on a brand, a sub-brand, a series and in the project's settings. With it on, a new thread starts with New video, and the agent makes the whole first cut without asking questions: it imports and transcribes the footage, builds the cut the way the rules describe, checks its own work, renders it and measures the file against the rules' **Must** lines (length, aspect ratio, loudness, quiet stretches), and ends with a note of what it made, what it left out and what it decided for you. It still only changes `AI - …` timelines, and you still make one the main timeline yourself.
+That project then **works on its own**, which is also a switch on a brand, a sub-brand, a series and in the project's settings. With it on, a new thread starts with New video, and the agent makes the whole first cut without asking questions: it imports and transcribes the footage, builds the cut the way the rules describe, checks its own work, renders it and measures the file against the rules' **Must** lines (length, aspect ratio, loudness, quiet stretches), and ends with a note of what it made, what it left out and what it decided for you. When it builds a new version of a timeline, you still make that version the main timeline yourself.
 
 **It learns from your feedback, and you check what it learned.**
 

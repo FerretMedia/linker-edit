@@ -78,7 +78,7 @@
         ? provider === "codex"
           ? "Supervised: Resolve changes wait for your OK. Codex's shell commands and file edits run sandboxed in the project folder. Click for full access."
           : "Supervised: changes and scripts wait for your OK. Click for full access."
-        : "Full access: changes run without asking. Only AI timelines change, nothing is deleted, and the edit history keeps every version. Click to approve changes first."}
+        : "Full access: changes run without asking, but deletions wait for your OK. The project is backed up first, and the edit history keeps every version. Click to approve changes first."}
       onclick={() => onSetApprovalMode(asking ? "auto" : "ask")}
     >
       {#if asking}

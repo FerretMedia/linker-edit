@@ -101,15 +101,15 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(await refusal(tool("export_timeline", { format: "mp4" }))).toMatch(/^Export formats are otio/);
   });
 
-  it("imports a timeline file as a new AI timeline linked to the media pool", async () => {
+  it("imports a timeline file as a new timeline linked to the media pool", async () => {
     const { tool, project, calls } = setup();
     fs.writeFileSync(path.join(project, "rebuilt.otio"), "{}");
     const result = await tool<{ name: string; items: object }>("import_timeline", { path: "rebuilt.otio", name: "Rebuilt" });
-    expect(result.json).toMatchObject({ name: "AI - Rebuilt", items: { video: 1, audio: 0 } });
+    expect(result.json).toMatchObject({ name: "Rebuilt", items: { video: 1, audio: 0 } });
     expect(calls()).toEqual([
-      ["ImportTimelineFromFile", "rebuilt.otio", { timelineName: "AI - Rebuilt", importSourceClips: false, sourceClipsFolders: ["Master", "Interviews"] }],
-      ["SetName", "Timeline 1", "AI - Rebuilt"],
-      ["SetCurrentTimeline", "AI - Rebuilt"],
+      ["ImportTimelineFromFile", "rebuilt.otio", { timelineName: "Rebuilt", importSourceClips: false, sourceClipsFolders: ["Master", "Interviews"] }],
+      ["SetName", "Timeline 1", "Rebuilt"],
+      ["SetCurrentTimeline", "Rebuilt"],
     ]);
     fs.writeFileSync(path.join(project, "clip.mp4"), "");
     expect(await refusal(tool("import_timeline", { path: "clip.mp4", name: "X" }))).toMatch(/reads \.otio/);
@@ -235,9 +235,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(missing).toMatchObject({ error: expect.stringContaining("There is no file") });
   });
 
-  it("names, switches and locks tracks of AI timelines only, adding missing ones", async () => {
+  it("names, switches and locks tracks, adding missing ones", async () => {
     const { tool, calls } = setup();
-    expect(await refusal(tool("set_tracks", { tracks: [{ type: "video", index: 1, name: "A" }] }))).toMatch(/isn't an AI timeline/);
     const result = await tool("set_tracks", {
       timeline: "AI - Cut",
       tracks: [{ type: "video", index: 2, name: "Titles", locked: true }, { type: "subtitle", index: 1, locked: true }],
@@ -354,9 +353,8 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(await refusal(tool("render_timeline", { format: "mp4", codec: "ProRes" }))).toMatch(/no codec "ProRes" for mp4/);
   });
 
-  it("detects scene cuts on AI timelines only", async () => {
+  it("detects scene cuts", async () => {
     const { tool } = setup();
-    expect(await refusal(tool("detect_scene_cuts", {}))).toMatch(/isn't an AI timeline/);
     expect((await tool("detect_scene_cuts", { timeline: "AI - Cut" })).json).toMatchObject({ timeline: "AI - Cut", clips_before: 2, clips_after: 2 });
   });
 
@@ -463,7 +461,6 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
 
     it("refuses before adding or saving anything what it can't make, and says why", async () => {
       const { tool, dir, calls } = setup();
-      expect(await refusal(tool("add_animated_title", { ...lowerThird, timeline: "Edit" }))).toMatch(/^"Edit" isn't an AI timeline/);
       expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: undefined }))).toMatch(/^Pass frame/);
       expect(await refusal(tool("add_animated_title", { ...lowerThird, frame: 10 }))).toBe("frame counts on the timeline, which starts at frame 90000.");
       expect(await refusal(tool("add_animated_title", { ...lowerThird, duration: 0 }))).toMatch(/^duration is a whole number/);
@@ -611,11 +608,9 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(await refusal(tool("save_design", { name: "Punch Out", based_on: "Punch In" }))).toBe('"Punch In" is a graph design: pass graph to save one.');
     });
 
-    it("refuses before changing anything what it can't place, and timelines that aren't AI timelines", async () => {
+    it("refuses before changing anything what it can't place", async () => {
       const { tool, calls } = setup();
       const on = (target: object, extra: object = {}) => refusal(tool("add_fusion", { timeline: "AI - Cut", graph: punchIn, target, ...extra }));
-      expect(await refusal(tool("add_fusion", { timeline: "Edit", graph: punchIn, target: { clip: "i1" } }))).toMatch(/^"Edit" isn't an AI timeline/);
-      expect(await refusal(tool("add_fusion", { timeline: "Edit", graph: card, target: { frame: 90000, duration: 10 } }))).toMatch(/^"Edit" isn't an AI timeline/);
       expect(await on({ frame: 90000, duration: 30 })).toMatch(/^The graph reads MediaIn1, a clip's picture, so it is a clip's effect/);
       expect(await on({ clip: "nope" })).toBe('There is no video clip nope on "AI - Cut". get_timeline lists its clips.');
       expect(await on({ clip: "i2", frame: 90000 })).toMatch(/^target is/);
@@ -767,7 +762,6 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     it("refuses before transcribing or adding anything what it can't make, and says why", async () => {
       const { tool, calls } = setup(state);
       transcribed.length = 0;
-      expect(await refusal(tool("add_captions", { timeline: "Edit", design: "clean" }, { transcribe }))).toMatch(/^"Edit" isn't an AI timeline/);
       expect(await refusal(tool("add_captions", { timeline: "AI - Talk", design: "lower_third" }, { transcribe }))).toMatch(/^"lower_third" is a design for add_animated_title\. Titles: lower_third, title\. Captions: clean/);
       expect(await refusal(tool("add_animated_title", { timeline: "AI - Talk", text: "Sam", frame: 90000, design: "pop" }))).toMatch(/^"pop" is a design for add_captions\./);
       expect(await refusal(tool("add_captions", { timeline: "AI - Talk", design: "clean" }))).toMatch(/Transcription is off/);
@@ -814,12 +808,11 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       });
     });
 
-    it("refuses when Resolve makes no subtitles, on timelines that aren't AI timelines, and corrections of more than a word", async () => {
+    it("refuses when Resolve makes no subtitles, and corrections of more than a word", async () => {
       const noSubtitles = structuredClone(state);
       delete noSubtitles.auto_captions;
       expect(await refusal(setup(noSubtitles).tool("add_captions", { timeline: "AI - Talk" }))).toMatch(/^Resolve didn't make subtitles from the audio\. Making subtitles from speech needs/);
       const { tool } = setup(state);
-      expect(await refusal(tool("add_captions", { timeline: "Edit" }))).toMatch(/^refused: "Edit" isn't an AI timeline/);
       expect(await refusal(tool("add_captions", { timeline: "AI - Talk", corrections: { "two words": "x" } }))).toMatch(/one word each/);
     });
   });

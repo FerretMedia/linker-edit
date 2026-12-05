@@ -85,12 +85,13 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     });
   });
 
-  it("lists timelines, marking the current one and the AI ones", async () => {
-    const timelines = await resolve().tool<{ name: string; current: boolean; ai: boolean }[]>("list_timelines");
-    expect(timelines.map(({ name, current, ai }) => ({ name, current, ai }))).toEqual([
-      { name: "Edit", current: true, ai: false },
-      { name: "AI - Cut", current: false, ai: true },
+  it("lists timelines, marking the current one", async () => {
+    const timelines = await resolve().tool<{ name: string; current: boolean }[]>("list_timelines");
+    expect(timelines.map(({ name, current }) => ({ name, current }))).toEqual([
+      { name: "Edit", current: true },
+      { name: "AI - Cut", current: false },
     ]);
+    expect(timelines[1]).not.toHaveProperty("ai");
   });
 
   it("reads a timeline's clips with their media, narrowed to a track type and frame range", async () => {
@@ -168,7 +169,7 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(media.clips).toEqual([expect.objectContaining({ id: "m2", bin: "Master/Interviews", file_path: "D:/Footage/Interviews/m2.mov" })]);
   });
 
-  it("names new timelines AI - …, unique and without slashes, and opens them", async () => {
+  it("names new timelines as given, unique and without slashes, and opens them", async () => {
     const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [...STATE.project.timelines, { id: "t3", name: "AI - Cut 2" }] } });
     expect(await tool("create_timeline", { name: "AI - Cut", width: 1080, height: 1920, frame_rate: 30 })).toMatchObject({
       name: "AI - Cut 3",
@@ -177,61 +178,65 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(calls()).toContainEqual(["CreateEmptyTimeline", "AI - Cut 3"]);
     expect(calls().at(-1)).toEqual(["SetCurrentTimeline", "AI - Cut 3"]);
     expect(calls()).toContainEqual(["SetSetting", "AI - Cut 3", "timelineResolutionWidth", "1080"]);
-    expect(await refusal(resolve().tool("create_timeline", { name: " / " }))).toBe("refused: Give the timeline a name.");
+    expect(await tool("create_timeline", { name: "Rough/cut" })).toMatchObject({ name: "Rough-cut" });
+    expect(await refusal(resolve().tool("create_timeline", { name: " " }))).toBe("refused: Give the timeline a name.");
   });
 
-  it("copies any timeline to an AI one", async () => {
+  it("copies any timeline", async () => {
     const { tool, calls } = resolve();
-    expect(await tool("duplicate_timeline", {})).toMatchObject({ name: "AI - Edit copy", copied_from: { id: "t1", name: "Edit" } });
-    expect(calls()[0]).toEqual(["DuplicateTimeline", "Edit", "AI - Edit copy"]);
+    expect(await tool("duplicate_timeline", {})).toMatchObject({ name: "Edit copy", copied_from: { id: "t1", name: "Edit" } });
+    expect(calls()[0]).toEqual(["DuplicateTimeline", "Edit", "Edit copy"]);
   });
 
   it("reframes a copy of a timeline at the new size, set to fill its frame, and says which clip each came from", async () => {
     const { connection, calls } = resolve();
     const result = await connection.runScript<{ clips: unknown[] }>("reframe_prepare", { width: 1080, height: 1920, shape: "vertical" });
-    expect(result).toMatchObject({ name: "AI - Edit vertical", width: "1080", height: "1920", in_place: false, sizing: "scaleToCrop", copied_from: { id: "t1", name: "Edit" } });
+    expect(result).toMatchObject({ name: "Edit vertical", width: "1080", height: "1920", in_place: false, sizing: "scaleToCrop", copied_from: { id: "t1", name: "Edit" } });
     expect(result.clips).toEqual([
       { id: "i1-copy", source_id: "i1", name: "m1.mov", track: 1, start: 90000, end: 90050, resolution: "1920x1080" },
       { id: "i2-copy", source_id: "i2", name: "m2.mov", track: 1, start: 90050, end: 90100, resolution: null },
     ]);
     expect(calls()).toEqual([
-      ["DuplicateTimeline", "Edit", "AI - Edit vertical"],
-      ["SetSetting", "AI - Edit vertical", "useCustomSettings", "1"],
-      ["SetSetting", "AI - Edit vertical", "timelineResolutionWidth", "1080"],
-      ["SetSetting", "AI - Edit vertical", "timelineResolutionHeight", "1920"],
-      ["SetSetting", "AI - Edit vertical", "timelineInputResMismatchBehavior", "scaleToCrop"],
-      ["SetCurrentTimeline", "AI - Edit vertical"],
+      ["DuplicateTimeline", "Edit", "Edit vertical"],
+      ["SetSetting", "Edit vertical", "useCustomSettings", "1"],
+      ["SetSetting", "Edit vertical", "timelineResolutionWidth", "1080"],
+      ["SetSetting", "Edit vertical", "timelineResolutionHeight", "1920"],
+      ["SetSetting", "Edit vertical", "timelineInputResMismatchBehavior", "scaleToCrop"],
+      ["SetCurrentTimeline", "Edit vertical"],
     ]);
   });
 
-  it("reframes an AI timeline already at the size itself, and copies any other", async () => {
+  it("reframes a timeline already at the size itself, and copies any other", async () => {
     const vertical = { timelineResolutionWidth: "1080", timelineResolutionHeight: "1920" };
     const timelines = [
-      { id: "t3", name: "AI - Short", settings: vertical, video: [[clip(90000, 90050, "v1")]], audio: [] },
-      { id: "t4", name: "Short", settings: vertical, video: [[clip(90000, 90050, "v2")]], audio: [] },
+      { id: "t3", name: "Short", settings: vertical, video: [[clip(90000, 90050, "v1")]], audio: [] },
+      { id: "t4", name: "Wide", video: [[clip(90000, 90050, "v2")]], audio: [] },
     ];
     const { connection, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines } });
-    const inPlace = await connection.runScript<{ clips: { id: string; source_id: string }[] }>("reframe_prepare", { timeline: "AI - Short", width: 1080, height: 1920, shape: "vertical" });
-    expect(inPlace).toMatchObject({ name: "AI - Short", in_place: true, clips: [{ id: "v1", source_id: "v1" }] });
+    const inPlace = await connection.runScript<{ clips: { id: string; source_id: string }[] }>("reframe_prepare", { timeline: "Short", width: 1080, height: 1920, shape: "vertical" });
+    expect(inPlace).toMatchObject({ name: "Short", in_place: true, clips: [{ id: "v1", source_id: "v1" }] });
     expect(calls()).toEqual([
-      ["SetSetting", "AI - Short", "useCustomSettings", "1"],
-      ["SetSetting", "AI - Short", "timelineInputResMismatchBehavior", "scaleToCrop"],
-      ["SetCurrentTimeline", "AI - Short"],
+      ["SetSetting", "Short", "useCustomSettings", "1"],
+      ["SetSetting", "Short", "timelineInputResMismatchBehavior", "scaleToCrop"],
+      ["SetCurrentTimeline", "Short"],
     ]);
-    expect(await connection.runScript("reframe_prepare", { timeline: "Short", width: 1080, height: 1920, shape: "vertical" })).toMatchObject({ name: "AI - Short vertical", in_place: false });
+    expect(await connection.runScript("reframe_prepare", { timeline: "Wide", width: 1080, height: 1920, shape: "vertical" })).toMatchObject({ name: "Wide vertical", in_place: false });
   });
 
-  it("changes only AI timelines", async () => {
+  it("changes any timeline, whatever its name", async () => {
     const { tool, calls } = resolve();
-    for (const [name, input] of [
-      ["add_clips", { clips: [{ media: "m1" }] }],
-      ["remove_clips", { item_ids: ["i1"] }],
-      ["set_clip_properties", { item_ids: ["i1"], properties: { ZoomX: 2 } }],
-      ["add_markers", { markers: [{ frame: 1 }] }],
-    ] as const) {
-      expect(await refusal(tool(name, input))).toMatch(/^refused: "Edit" isn't an AI timeline/);
-    }
-    expect(calls()).toEqual([]);
+    await tool("set_clip_properties", { item_ids: ["i1"], properties: { ZoomX: 2 } });
+    await tool("add_markers", { markers: [{ frame: 1 }] });
+    await tool("add_clips", { clips: [{ media: "m1" }] });
+    await tool("remove_clips", { item_ids: ["i2"] });
+    expect(calls()).toEqual(
+      expect.arrayContaining([
+        ["SetProperty", "i1", "ZoomX", 2],
+        ["AddMarker", "Edit", 1, "Blue", "", "", 1],
+        ["AppendToTimeline", "Edit", [{ mediaPoolItem: "m1" }]],
+        ["DeleteClips", "Edit", ["i2"], false],
+      ]),
+    );
   });
 
   it("puts history rows back on a timeline as they are, adding missing tracks", async () => {
