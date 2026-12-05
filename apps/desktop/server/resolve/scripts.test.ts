@@ -169,22 +169,26 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(media.clips).toEqual([expect.objectContaining({ id: "m2", bin: "Master/Interviews", file_path: "D:/Footage/Interviews/m2.mov" })]);
   });
 
-  it("names new timelines as given, unique and without slashes, and opens them", async () => {
+  it("names new timelines as given, unique and without slashes, sets their size and frame rate, and opens them", async () => {
     const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [...STATE.project.timelines, { id: "t3", name: "AI - Cut 2" }] } });
-    expect(await tool("create_timeline", { name: "AI - Cut", width: 1080, height: 1920, frame_rate: 30 })).toMatchObject({
-      name: "AI - Cut 3",
-      refused_settings: ["timelineFrameRate"],
-    });
+    const made = await tool("create_timeline", { name: "AI - Cut", width: 1080, height: 1920, frame_rate: 59.94 });
+    expect(made).toMatchObject({ name: "AI - Cut 3", width: "1080", height: "1920", frame_rate: 59.94 });
+    expect(made).not.toHaveProperty("refused_settings");
     expect(calls()).toContainEqual(["CreateEmptyTimeline", "AI - Cut 3"]);
     expect(calls().at(-1)).toEqual(["SetCurrentTimeline", "AI - Cut 3"]);
     expect(calls()).toContainEqual(["SetSetting", "AI - Cut 3", "timelineResolutionWidth", "1080"]);
+    expect(await tool("create_timeline", { name: "Odd", frame_rate: 31 })).toMatchObject({ frame_rate: 25, refused_settings: ["timelineFrameRate"] });
     expect(await tool("create_timeline", { name: "Rough/cut" })).toMatchObject({ name: "Rough-cut" });
     expect(await refusal(resolve().tool("create_timeline", { name: " " }))).toBe("refused: Give the timeline a name.");
   });
 
-  it("copies any timeline", async () => {
+  it("copies any timeline, saying its clips have new ids", async () => {
     const { tool, calls } = resolve();
-    expect(await tool("duplicate_timeline", {})).toMatchObject({ name: "Edit copy", copied_from: { id: "t1", name: "Edit" } });
+    expect(await tool("duplicate_timeline", {})).toMatchObject({
+      name: "Edit copy",
+      copied_from: { id: "t1", name: "Edit" },
+      note: expect.stringMatching(/new id.*get_timeline/),
+    });
     expect(calls()[0]).toEqual(["DuplicateTimeline", "Edit", "Edit copy"]);
   });
 
@@ -239,6 +243,25 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     );
   });
 
+  it("says a clip's track is locked and how to unlock it, before changing anything", async () => {
+    const locked = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [{ id: "t2", name: "AI - Cut", tracks_locked: ["video 2"], video: [[clip(90000, 90025, "free")], [clip(90000, 90025, "held")]], audio: [] }],
+      },
+    };
+    const { tool, calls } = resolve(locked);
+    const unlock = 'refused: Resolve changes no clip on a locked track, so nothing was changed. These are locked; set_tracks unlocks them: [{"type": "video", "index": 2, "locked": false}].';
+    expect(await refusal(tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["free", "held"], properties: { ZoomX: 2 } }))).toBe(unlock);
+    expect(await refusal(tool("remove_clips", { timeline: "AI - Cut", item_ids: ["held"] }))).toBe(unlock);
+    // Each opens the timeline, where Resolve reads its locks, and changes nothing.
+    const opened = ["SetCurrentTimeline", "AI - Cut"];
+    expect(calls()).toEqual([opened, opened]);
+    await tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["free"], properties: { ZoomX: 2 } });
+    expect(calls()).toEqual([opened, opened, opened, ["SetProperty", "free", "ZoomX", 2]]);
+  });
+
   it("puts history rows back on a timeline as they are, adding missing tracks", async () => {
     const { tool, calls } = resolve();
     const result = await tool<{ added: { track: number; start: number }[] }>("add_clips", {
@@ -266,6 +289,81 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     ]);
   });
 
+  it("makes a still image as long as its source range asks, before the clip after it goes on", async () => {
+    const state = structuredClone(STATE);
+    state.media.clips.push({ id: "m3", name: "logo.png", path: "D:/Footage/logo.png", props: { Type: "Still" } } as (typeof state.media.clips)[number]);
+    const { tool, calls } = resolve(state);
+    const result = await tool<{ added: { start: number; end: number }[] }>("add_clips", {
+      timeline: "AI - Cut",
+      clips: [{ media: "m3", source_start: 0, source_end: 50, start: 90100 }, { media: "m1", source_start: 10, source_end: 60, start: 90150 }],
+    });
+    expect(result.added.map(({ start, end }) => [start, end])).toEqual([[90100, 90150], [90150, 90200]]);
+    expect(calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "m3", startFrame: 0, endFrame: 50, recordFrame: 90100 }]],
+      // Resolve made the still its standard 125 frames, with any length to spare.
+      ["SetRightOffset", "added-0", 10075],
+      ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "m1", startFrame: 10, endFrame: 60, recordFrame: 90150 }]],
+    ]);
+  });
+
+  it("places a subtitle file at the frame and subtitle track asked, and reads and removes subtitles like clips", async () => {
+    const srt = { id: "srt", name: "captions.srt", path: "D:/captions.srt", props: { Type: "Subtitle" }, cues: [{ text: "Hi", start: 0, end: 50 }, { text: "there", start: 60, end: 100 }] };
+    const subtitled = {
+      ...STATE,
+      project: { ...STATE.project, timelines: [{ ...STATE.project.timelines[1]!, subtitle: [[{ id: "s1", name: "Hello there", start: 90000, end: 90020 }]] }] },
+      media: { ...STATE.media, clips: [...STATE.media.clips, srt] },
+    };
+    const { tool, calls } = resolve(subtitled);
+    const placed = await tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "srt", start: 90100, track: 2 }] });
+    expect(placed.added).toEqual([
+      { id: "srt-1", name: "Hi", type: "subtitle", track: 2, start: 90100, end: 90150, media: null },
+      { id: "srt-2", name: "there", type: "subtitle", track: 2, start: 90160, end: 90200, media: null },
+    ]);
+    expect(calls()).toEqual([
+      ["AddTrack", "AI - Cut", "subtitle"],
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "srt" }]],
+      ["MoveItems", "AI - Cut", ["srt-1", "srt-2"], { trackIndex: 2, startFrame: 90100 }],
+    ]);
+    const unmoved = await resolve({ ...subtitled, no_move_items: true }).tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "srt", start: 90100 }] });
+    expect(unmoved).toMatchObject({ added: [{ start: 90025 }, { start: 90085 }], notes: [expect.stringContaining("where Resolve put them")] });
+
+    expect(await tool("get_timeline", { timeline: "AI - Cut", track_type: "subtitle" })).toMatchObject({
+      video: [],
+      subtitle: [{ track: 1, items: [{ id: "s1", start: 90000, end: 90020, text: "Hello there" }] }],
+    });
+    expect(await tool("remove_clips", { timeline: "AI - Cut", item_ids: ["s1", "i4"] })).toMatchObject({ removed: 2 });
+    expect(calls()).toContainEqual(["DeleteClips", "AI - Cut", ["s1", "i4"], false]);
+  });
+
+  it("lays clips without a start back to back from exact times: 50 pieces of a 25 fps file on a 59.94 timeline don't drift", async () => {
+    const fps = 59.94;
+    // Speech between silences, in seconds of the file, with lengths that fall between frames.
+    const speech = Array.from({ length: 50 }, (_, i) => [i * 3.1 + 0.013 * i, i * 3.1 + 0.7 + ((i * 0.377) % 1.9)] as const);
+    const timeline = { id: "t2", name: "AI - Cut", settings: { timelineFrameRate: "59.94" }, video: [[clip(90000, 90060, "first")]], audio: [[]] };
+    const media = { ...STATE.media, clips: [{ ...STATE.media.clips[0]!, props: { ...STATE.media.clips[0]!.props, Frames: "6000" } }] };
+    const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [timeline] }, media });
+    const { added } = await tool<{ added: { start: number; end: number }[] }>("add_clips", {
+      timeline: "AI - Cut",
+      clips: speech.map(([from, to]) => ({ media: "m1", source_start: from * 25, source_end: to * 25 })),
+    });
+    let elapsed = 0;
+    added.forEach((piece, i) => {
+      const [from, to] = speech[i]!;
+      expect(Math.abs(piece.start - (90060 + elapsed * fps))).toBeLessThanOrEqual(0.5);
+      elapsed += to - from;
+      expect(piece.end).toBe(added[i + 1]?.start ?? 90060 + Math.round(elapsed * fps));
+    });
+    // Each goes on by itself, then is trimmed to end where the next starts.
+    const infos = calls().flatMap(([name, , batch]) => (name === "AppendToTimeline" ? (batch as { startFrame: number }[]) : []));
+    expect(infos).toHaveLength(50);
+    infos.forEach((info, i) => {
+      expect(Number.isInteger(info.startFrame)).toBe(true);
+      expect(Math.abs(info.startFrame - speech[i]![0] * 25)).toBeLessThanOrEqual(0.5);
+    });
+  });
+
   it("says which media or clips don't exist", async () => {
     const { tool } = resolve();
     expect(await refusal(tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "m1", start: 90000 }, { media: "m1", start: "50" }] }))).toBe(
@@ -289,6 +387,89 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     });
     expect(calls()).toContainEqual(["SetClipEnabled", "i4", false]);
     expect(calls()).toContainEqual(["AddMarker", "AI - Cut", 20, "Red", "Here", "", 1]);
+  });
+
+  it("changes clips' speed, trimming each to play the same part of its media", async () => {
+    const cut = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [{ id: "t2", name: "AI - Cut", video: [[clip(90000, 90025, "a"), clip(90025, 90075, "b"), clip(90075, 90100, "c")]], audio: [] }],
+      },
+    };
+    type Retimed = { retimed: { id: string; start: number; end: number }[]; short?: string[] };
+    const { tool, calls } = resolve(cut);
+    expect(await tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a", "b"], speed: 250 })).toMatchObject({
+      retimed: [
+        { id: "a", start: 90000, end: 90010 },
+        { id: "b", start: 90025, end: 90045 },
+      ],
+    });
+    expect(calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["SetSpeed", "a", { Percentage: 250, RippleTimeline: false }],
+      ["SetRightOffset", "a", 15],
+      ["SetSpeed", "b", { Percentage: 250, RippleTimeline: false }],
+      ["SetRightOffset", "b", 30],
+    ]);
+
+    // Slower without ripple, a clip keeps its length and says so.
+    const slower = await tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["c"], speed: 50 });
+    expect(slower.retimed).toEqual([{ id: "c", start: 90075, end: 90100 }]);
+    expect(slower.short).toEqual(["c: plays the first 25 of the 50 frames it needs at this speed; ripple: true lengthens it"]);
+
+    // With ripple, Resolve fits the length itself and moves the clips after it.
+    const rippled = resolve(cut);
+    expect(await rippled.tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["b"], speed: 50, ripple: true })).toMatchObject({
+      retimed: [{ id: "b", start: 90025, end: 90125 }],
+    });
+    expect(rippled.calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["SetSpeed", "b", { Percentage: 50, RippleTimeline: true }],
+    ]);
+    expect(await refusal(tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a"], speed: 0 }))).toMatch(/^refused: speed is a percentage above 0/);
+  });
+
+  it("plays a mic recorded on one channel on both sides of an audio clip", async () => {
+    const mixed = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t2",
+            name: "AI - Cut",
+            video: [[clip(90000, 90025, "v")]],
+            audio: [[clip(90000, 90025, "a"), { ...clip(90025, 90050, "two"), audio_mapping: { track_mapping: { "1": {}, "2": {} } } }]],
+          },
+        ],
+      },
+    };
+    const { tool, calls } = resolve(mixed);
+    expect(await tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a", "v", "two"], audio_channel: 1 })).toMatchObject({
+      refused: ["v: audio_channel", "two: audio_channel"],
+    });
+    expect(calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["SetSourceAudioChannelMapping", "a", { track_mapping: { "1": { channel_idx: [1, 1], mute: false, type: "Stereo" } } }],
+    ]);
+  });
+
+  it("says how far one unit of Tilt moves a clip on a timeline whose shape isn't the project's", async () => {
+    // Measured in Resolve 21.1.2, stills and video alike: Pan moves a clip one timeline pixel a unit on any timeline, and
+    // Tilt does on one of the project's shape; on a 1080 x 1920 timeline in a 1920 x 1080 project, 0.316 of one.
+    const shaped = (width: string, height: string) => ({
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [{ id: "t2", name: "AI - Cut", settings: { timelineResolutionWidth: width, timelineResolutionHeight: height }, video: [[clip(90000, 90025, "photo", "s1"), clip(90025, 90050, "video")]], audio: [] }],
+      },
+    });
+    const move = { timeline: "AI - Cut", item_ids: ["photo", "video"], properties: { Pan: 100, Tilt: 100 } };
+    expect(await resolve(shaped("1080", "1920")).tool("set_clip_properties", move)).toMatchObject({ tilt_pixels_per_unit: 0.3164 });
+    expect(await resolve(shaped("1080", "1080")).tool("set_clip_properties", move)).toMatchObject({ tilt_pixels_per_unit: 0.5625 });
+    expect(await resolve(shaped("1280", "720")).tool("set_clip_properties", move)).not.toHaveProperty("tilt_pixels_per_unit");
+    expect(await resolve(shaped("1080", "1920")).tool("set_clip_properties", { ...move, properties: { Pan: 100 } })).not.toHaveProperty("tilt_pixels_per_unit");
   });
 
   it("imports into a bin it makes, then goes back to the bin that was open", async () => {
@@ -358,9 +539,9 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
   it("moves the playhead to export stills on a Resolve without ExportFrame, and puts it back", async () => {
     const { connection, calls } = resolve({ ...STATE, resolve_before_21_1_2: true });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
-    const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [1.2], dir });
-    // 25 fps, starting at one hour: 1.2 s in is frame 90030.
-    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90030, ok: true }]);
-    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual(["01:00:01:05", "01:00:00:00"]);
+    const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [0.6], dir });
+    // 25 fps, starting at one hour: 0.6 s in is frame 90015.
+    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90015, ok: true }]);
+    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual(["01:00:00:15", "01:00:00:00"]);
   });
 });

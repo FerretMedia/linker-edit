@@ -245,4 +245,43 @@ describe.skipIf(!hasPython)("the library's agent tools with the stand-in Resolve
     const used = JSON.parse((await app.libraryTool("library_search", { query: "song" })).text) as { results: { used_in?: string[] }[] };
     expect(used.results[0]!.used_in).toEqual(["Doc · Edit", "Doc · AI - Cut"]);
   });
+
+  it("imports files whose names the disk spells another way, as the disk spells them", async () => {
+    const music = temp("import-unicode");
+    // macOS and some drives spell "é" as "e" and an accent (NFD); agents write it as one character (NFC).
+    const cafe = path.join(music, "Café.wav");
+    const ete = path.join(music, "Été.wav");
+    for (const file of [cafe, ete]) write(file);
+    const nfc = (file: string) => file.normalize("NFC");
+
+    // Été.wav is in the media pool already, imported under its NFC spelling.
+    const stateFile = path.join(temp("resolve"), "state.json");
+    fs.writeFileSync(
+      stateFile,
+      JSON.stringify({
+        project: { name: "Doc", id: "doc-id", current: "Edit", timelines: [{ id: "t1", name: "Edit", video: [[]], audio: [[]] }] },
+        media: { name: "Master", clips: [{ id: "m-ete", name: nfc("Été.wav"), path: nfc(ete), props: { Type: "Audio" } }], folders: [] },
+      }),
+    );
+    const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
+    const { app, send, library, turnStarted, endTurn } = setup({
+      resolveTools: (tool, input, dir) => runResolveTool(connection, tool, input, { dir }),
+      backupProject: async (dir) => path.join(dir, "backups", "1.drp"),
+    });
+    library.saveFolders([{ id: "music", kind: "music", label: "Songs", path: music, note: "" }]);
+    await app.scanLibrary();
+
+    send({ type: "send", text: "put the café song under it" });
+    await turnStarted;
+    const result = await app.libraryTool("library_import", { files: [nfc(cafe), nfc(ete)] });
+    endTurn();
+    expect(JSON.parse(result.text)).toEqual({
+      files: [
+        { path: ete, media_id: "m-ete", name: nfc("Été.wav"), bin: "Master", reused: true },
+        { path: cafe, media_id: "imported-0", name: "Café.wav", bin: "Library/Music", reused: false },
+      ],
+    });
+    const imports = fs.readFileSync(`${stateFile}.log`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown[]);
+    expect(imports.filter((call) => call[0] === "AddItemListToMediaPool")).toEqual([["AddItemListToMediaPool", "Music", [cafe]]]);
+  });
 });

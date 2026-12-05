@@ -1,5 +1,5 @@
-# get_timeline: a timeline's clips and markers. Read-only.
-# ARGS: timeline, track_type ("video" | "audio"), track, from_frame, to_frame, properties (bool: also clip, track and media details)
+# get_timeline: a timeline's clips, subtitles and markers. Read-only.
+# ARGS: timeline, track_type ("video" | "audio" | "subtitle"), track, from_frame, to_frame, properties (bool: also clip, track and media details)
 t = find_timeline(ARGS.get("timeline"))
 lo, hi = ARGS.get("from_frame"), ARGS.get("to_frame")
 details = ARGS.get("properties")
@@ -32,7 +32,20 @@ def clip_details(item, track_type):
     return found
 
 
-for track_type in ("video", "audio"):
+off = set()
+if details:
+    # Resolve reads a track as on or off only on the timeline it has open, and every track as off on another: this one
+    # is opened to read them, then the one that was open again.
+    p = need_project()
+    was = p.GetCurrentTimeline()
+    elsewhere = not was or call(was, "GetUniqueId") != call(t, "GetUniqueId")
+    if elsewhere:
+        p.SetCurrentTimeline(t)
+    off = {(kind, i) for kind in ("video", "audio") for i in range(1, int(call(t, "GetTrackCount", kind) or 0) + 1) if call(t, "GetIsTrackEnabled", kind, i) is False}
+    if elsewhere and was:
+        p.SetCurrentTimeline(was)
+
+for track_type in ("video", "audio", "subtitle"):
     tracks = []
     if ARGS.get("track_type") in (None, track_type):
         for index in range(1, int(call(t, "GetTrackCount", track_type) or 0) + 1):
@@ -42,6 +55,9 @@ for track_type in ("video", "audio"):
             for item in call(t, "GetItemListInTrack", track_type, index) or []:
                 start, end = call(item, "GetStart"), call(item, "GetEnd")
                 if (hi is not None and start is not None and start > hi) or (lo is not None and end is not None and end < lo):
+                    continue
+                if track_type == "subtitle":
+                    items.append({"id": call(item, "GetUniqueId"), "start": start, "end": end, "text": call(item, "GetName") or ""})
                     continue
                 source_start, source_end = source_range(item)
                 mpi = call(item, "GetMediaPoolItem")
@@ -61,7 +77,7 @@ for track_type in ("video", "audio"):
                 items.append(clip)
             track = {"track": index, "name": call(t, "GetTrackName", track_type, index), "items": items}
             if details:
-                if call(t, "GetIsTrackEnabled", track_type, index) is False:
+                if (track_type, index) in off:
                     track["enabled"] = False
                 fmt = call(t, "GetTrackSubType", track_type, index)
                 if fmt:

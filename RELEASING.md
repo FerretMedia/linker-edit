@@ -31,7 +31,7 @@ The app's `package.json` stays at `0.0.0`; the version is only stamped into what
 
 Before a release that changes any of this, run the update smoke test (see the README's Testing section). CI runs it on Linux.
 
-Before a release that changes how Linker-Edit drives Resolve (`apps/desktop/server/resolve/`), run `npm run test:live` against a scratch project.
+Before a release that changes how Linker-Edit drives Resolve (`apps/desktop/server/resolve/`), run `npm run test:resolve`, which checks each tool in the real Resolve Studio on this computer, and `npm run test:live` against a scratch project.
 
 ## Building an installer locally
 
@@ -68,7 +68,7 @@ The first publish needs a token, because npm only lets you set up trusted publis
 ## After a Resolve update
 
 Linker-Edit drives Resolve through the MCP server that comes with Resolve Studio, so a Resolve update can change how it behaves. After one:
-- run `npm run test:live -- --project "<scratch project>"`;
+- run `npm run test:resolve`, then `npm run test:live -- --project "<scratch project>"`;
 - check the Resolve status in the app.
 
 A newer Resolve may add tools to its MCP server. Agents don't get a new tool until it's added to `apps/desktop/server/policy.ts`.

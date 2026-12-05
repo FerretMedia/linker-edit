@@ -5,17 +5,18 @@ import { shortenText } from "../providers/shorten.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
-import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
+import { channelPeaks, findSilences, framesDir, mediaFrame, shrinkImage, soundChannel } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
 import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES, type TextDesign } from "./designs.ts";
 import { captionLimits, compileCaption, compileTitle, librarySetting } from "./fusion.ts";
-import { checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
+import { build, checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
 import { analyzeTimeline } from "../study/timeline.ts";
+import { normalizeLoudness, type LoudnessTarget } from "../study/measure.ts";
 
 export interface ToolContext {
   /** The project's working folder, for exports and renders. */
@@ -26,6 +27,8 @@ export interface ToolContext {
   ffmpeg?: () => string;
   /** How often long jobs are checked on. */
   pollMs?: number;
+  /** How long Resolve's subtitle job may sit at Initializing before it counts as stuck. */
+  stuckMs?: number;
   /** Aborts when the user stops the turn: long jobs such as renders stop with it. */
   signal?: AbortSignal;
   /** Resolve's folder for Edit page titles, where saved designs go; this computer's when left out. */
@@ -44,8 +47,9 @@ type Input = Record<string, unknown>;
 type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
-// Captions placed per script, so a long video's stay inside the time Resolve gives a script.
-const CAPTIONS_PER_SCRIPT = 20;
+// Captions placed per script, so a long video's stay inside the time Resolve gives a script: each is built from
+// hundreds of calls into Fusion.
+const CAPTIONS_PER_SCRIPT = 10;
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
 
@@ -101,9 +105,16 @@ const RESOLVE_LANGUAGES = new Map(
   ].map(([, code, name]) => [code!, `AUTO_CAPTION_${name}`]),
 );
 
-const languageSetting = (code: string | undefined): Record<string, string> => {
+// The languages Resolve subtitles without its extended language support: the AUTO_CAPTION_* before AFRIKAANS.
+const BASE_LANGUAGES = new Set(
+  `DANISH DUTCH ENGLISH FINNISH FRENCH GERMAN HINDI INDONESIAN ITALIAN JAPANESE KOREAN MALAY MANDARIN_SIMPLIFIED NORWEGIAN
+  POLISH PORTUGUESE ROMANIAN RUSSIAN SPANISH SWEDISH TAMIL THAI TURKISH VIETNAMESE`.split(/\s+/).map((name) => `AUTO_CAPTION_${name}`),
+);
+
+const languageSetting = (code: string | undefined): Record<string, string | boolean> => {
   const name = code && RESOLVE_LANGUAGES.get(code.trim().toLowerCase());
-  return name ? { SUBTITLE_LANGUAGE: name } : {};
+  if (!name) return {};
+  return BASE_LANGUAGES.has(name) ? { SUBTITLE_LANGUAGE: name } : { SUBTITLE_LANGUAGE: name, SUBTITLE_EXTENDED_LANGUAGE_SUPPORT: true };
 };
 
 /**
@@ -112,17 +123,24 @@ const languageSetting = (code: string | undefined): Record<string, string> => {
  */
 async function textOfRecord(
   connection: ResolveConnection,
-  args: { timeline: unknown; settings: Record<string, string | number>; enabled?: boolean },
+  args: { timeline: unknown; settings: Record<string, string | number | boolean>; enabled?: boolean },
   fixes: Record<string, string>,
   context: ToolContext,
 ): Promise<TextOfRecord> {
   let read = await connection.runScript<SubtitlesRead>("subtitles", { ...args, make: true }, 30);
   const kept = read.subtitles.length > 0;
-  // Resolve makes them in the background; a stopped turn only stops waiting for them.
-  const deadline = Date.now() + 30 * 60_000;
+  // Resolve makes them in the background; a stopped turn only stops waiting for them. No script can cancel the job.
+  const started = Date.now();
+  const stuckMs = context.stuckMs ?? 60_000;
   const running = () => /^(Initializing|Analyzing|Cancelling)$/.test(read.job.JobStatus ?? "");
-  while (read.subtitles.length === 0 && running() && Date.now() < deadline) {
+  while (read.subtitles.length === 0 && running() && Date.now() < started + 30 * 60_000) {
     if (context.signal?.aborted) throw new Error("Stopped by the user while Resolve was still making subtitles.");
+    // Resolve 21.2 kept one at Initializing behind its dialog for minutes.
+    if (read.job.JobStatus === "Initializing" && Date.now() - started >= stuckMs) {
+      return {
+        missing: `Resolve's subtitle job stayed at Initializing for ${Math.round(stuckMs / 1000)} seconds, so Linker-Edit stopped waiting for it. No script can cancel it: if Resolve shows its subtitle dialog, the user cancels it there. Subtitles it still makes go on a subtitle track: under captions in a design, turn that track off so the words don't show twice.`,
+      };
+    }
     await sleep(context.pollMs ?? 2000);
     read = await connection.runScript<SubtitlesRead>("subtitles", args, 30);
   }
@@ -138,20 +156,20 @@ async function textOfRecord(
   return { ...read, track, kept, uncorrected: read.subtitles.filter((item) => fixed(item) !== item.text).length };
 }
 
-/** Where a macro goes: on top of the timeline from a frame for a length, or into a clip as its effect. */
+/** Where a graph goes: on top of the timeline from a frame for a length, or into a clip as its effect. */
 type Where = { start: number; frames: number } | { item: string };
 
 /**
- * A macro place_fusion.py placed: a new clip with it (on a track), or a clip it is the effect of. pasted: false when
- * Fusion didn't take it. missing, unknown and unread: the macro's tools Fusion didn't make, the inputs the ones it made
- * don't have, and those whose inputs Resolve didn't list.
+ * A graph place_fusion.py placed: a new clip with it (on a track), or a clip it is the effect of. built: false when
+ * Fusion didn't make its output. missing, unknown and unread: the graph's tools Fusion didn't make, the inputs the ones
+ * it made don't have, and those whose inputs Resolve didn't list.
  */
 interface Placed {
   id: string;
   track?: number;
   start: number;
   end: number;
-  pasted: boolean;
+  built: boolean;
   /** An effect that replaced the clip's earlier one of the same name. */
   replaced?: boolean;
   notes: string[];
@@ -161,29 +179,22 @@ interface Placed {
 }
 
 /**
- * Places graphs as macros on a timeline with place_fusion.py. Each macro goes to a .setting file of its own for Fusion
- * to read, deleted once Resolve has it. Overlays go on the track `track`, or on the top track named track_name.
+ * Builds graphs on a timeline with place_fusion.py, tool by tool, each under its name. Overlays go on the track `track`,
+ * or on the top track named track_name.
  */
 async function placeFusion(
   connection: ResolveConnection,
   target: { timeline: string; track_name?: string; track?: number },
   placements: ({ graph: FusionGraph; macro: string } & Where)[],
 ): Promise<{ track: number | null; placed: Placed[] }> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-fusion-"));
-  try {
-    const files = placements.map(({ graph, macro, ...where }, i) => {
-      const file = path.join(dir, `${i}.setting`);
-      const { setting, expect } = serialize(graph, macro);
-      fs.writeFileSync(file, setting);
-      return { ...where, setting: file, macro, expect, picture: readsPicture(graph) };
-    });
-    return await connection.runScript<{ track: number | null; placed: Placed[] }>("place_fusion", { ...target, placements: files }, 60);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const built = placements.map(({ graph, ...rest }) => ({ ...rest, build: build(graph) }));
+  return connection.runScript<{ track: number | null; placed: Placed[] }>("place_fusion", { ...target, placements: built }, 60);
 }
 
-/** add_fusion's macro: a clip has one, which the next add_fusion on it replaces. */
+/** Fusion didn't make these of a graph's tools, as a sentence; empty when it made them all. */
+const notMade = (placed: Placed) => (placed.missing?.length ? ` Fusion didn't make ${placed.missing.join(", ")}.` : "");
+
+/** add_fusion's graph: a clip has one, which the next add_fusion on it replaces. */
 const GRAPH_MACRO = "LinkerFusion";
 
 /** add_fusion's target: a clip by id, or a new clip from a frame for a length on a named track. */
@@ -295,10 +306,40 @@ async function smartReframe(connection: ResolveConnection, timeline: string, ite
 /** Tools that do part or all of their work in Node, around Resolve's scripts. */
 const HANDLERS: Record<string, Handler> = {
   // Reads the timeline as get_timeline does, with every clip's details, and works the numbers out here.
+  // Resolve's Python can't load unicodedata, so the search goes in both of Unicode's spellings of an accented letter.
+  async list_media(connection, input) {
+    const search = text(input.search);
+    return connection.runScript("tool_list_media", { ...input, ...(search ? { search: [...new Set([search.normalize("NFC"), search.normalize("NFD")])] } : {}) }, 30);
+  },
   async study_timeline(connection, input) {
     return analyzeTimeline(await connection.runScript("tool_get_timeline", { timeline: input.timeline, properties: true }, 60));
   },
-  // Both remember what the new timeline is a version of, so the user can make it the main one later.
+  // A mic plugged into one side of a camera plays on one side only: says which clips' files have sound on one channel.
+  async add_clips(connection, input, context) {
+    type Added = { added: { id: string; type: string | null; media: string | null }[]; files: Record<string, string | null> };
+    const { files, ...result } = await connection.runScript<Added>("tool_add_clips", input, 60);
+    const heard = Map.groupBy(
+      result.added.filter((item) => item.type === "audio" && item.media),
+      (item) => item.media!,
+    );
+    let ffmpeg: string;
+    try {
+      ffmpeg = ffmpegOf(context);
+    } catch {
+      return result;
+    }
+    const found = await Promise.all(
+      [...heard].map(async ([media, items]) => {
+        const file = files[media];
+        const channel = file && fs.existsSync(file) ? soundChannel(await channelPeaks(ffmpeg, file)) : null;
+        return channel ? [{ media, channel, item_ids: items.map((item) => item.id) }] : [];
+      }),
+    );
+    const oneChannel = found.flat();
+    if (oneChannel.length === 0) return result;
+    return { ...result, one_channel: oneChannel, note: "These clips' sound is on one channel only, so it plays on one side. set_clip_properties with their item_ids and audio_channel plays it on both." };
+  },
+    // Both remember what the new timeline is a version of, so the user can make it the main one later.
   async duplicate_timeline(connection, input, context) {
     const result = await connection.runScript<{ id: string; copied_from: TimelineRef }>("tool_duplicate_timeline", input, 30);
     recordOrigin(context.dir, result.id, result.copied_from);
@@ -421,8 +462,8 @@ const HANDLERS: Record<string, Handler> = {
     const compiled = compileTitle(design, { text: words, subtitle: text(input.subtitle) }, frame, duration);
 
     const title = (await placeFusion(connection, { timeline: read.id, track_name: "Titles" }, [{ graph: compiled.graph, macro: compiled.macro, start, frames: compiled.frames }])).placed[0]!;
-    if (!title.pasted) {
-      throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it. Take it off with remove_clips.`);
+    if (!title.built) {
+      throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it.${notMade(title)} Take it off with remove_clips.`);
     }
     const check = [compiled.still.from, Math.floor(compiled.frames / 2), compiled.still.to - 1].map((offset) => start + offset);
     return {
@@ -480,7 +521,6 @@ const HANDLERS: Record<string, Handler> = {
     const target = fusionTarget(input.target);
     const onClip = "clip" in target;
     if (!onClip && readsPicture(graph)) throw new Error(`The graph reads ${PICTURE}, a clip's picture, so it is a clip's effect: pass target {"clip": its id}.`);
-    serialize(graph, GRAPH_MACRO);
 
     type Read = { id: string; name: string; start_frame: number; video: { items: { id: string; start: number; end: number }[] }[] };
     const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", ...(onClip ? {} : { from_frame: target.frame, to_frame: target.frame }) }, 30);
@@ -501,11 +541,11 @@ const HANDLERS: Record<string, Handler> = {
 
     const result = await placeFusion(connection, { timeline: read.id, track_name: onClip ? undefined : target.track }, [{ graph, macro: GRAPH_MACRO, ...where }]);
     const placed = result.placed[0]!;
-    if (!placed.pasted) {
+    if (!placed.built) {
       throw new Error(
         onClip
-          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.${placed.replaced ? " Its earlier add_fusion effect is gone; the clip shows its picture as it was before that." : ""}`
-          : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it. Take it off with remove_clips.`,
+          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.${notMade(placed)}${placed.replaced ? " Its earlier add_fusion effect is gone; the clip shows its picture as it was before that." : ""}`
+          : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it.${notMade(placed)} Take it off with remove_clips.`,
       );
     }
     const notes = [...placed.notes, ...(onClip && !readsPicture(graph) ? [`The graph doesn't read ${PICTURE}, so the clip's own picture doesn't show.`] : [])];
@@ -620,7 +660,7 @@ const HANDLERS: Record<string, Handler> = {
       placed.push(...result.placed);
     }
     if (!("missing" in record)) await connection.runScript("subtitles", { timeline: read.id, enabled: false }, 30);
-    const plain = placed.filter((title) => !title.pasted).map((title) => title.id);
+    const plain = placed.filter((title) => !title.built).map((title) => title.id);
     const notes = placed.flatMap((title) => title.notes);
     const frameOf = (at: number) => read.start_frame + Math.round(at * frame.fps);
     return {
@@ -648,7 +688,12 @@ const HANDLERS: Record<string, Handler> = {
     const files = strings(input.files);
     if (files.length === 0) throw new Error("Pass at least one file path in files.");
     const ffmpeg = ffmpegOf(context);
-    const options = { minSilence: num(input.min_silence) ?? 0.5, thresholdDb: num(input.threshold_db) ?? -35, padding: num(input.padding) ?? 0.1 };
+    const options = {
+      minSilence: num(input.min_silence) ?? 0.5,
+      thresholdDb: num(input.threshold_db) ?? -35,
+      padding: num(input.padding) ?? 0.1,
+      speechBand: input.speech_band === true,
+    };
     return Promise.all(
       files.map(async (file) => {
         try {
@@ -810,6 +855,8 @@ const HANDLERS: Record<string, Handler> = {
     const audioOnly = input.audio_only === true;
     const dir = text(input.dir) ?? path.join(context.dir, "renders");
     if (!path.isAbsolute(dir)) throw new Error("dir must be an absolute folder.");
+    const loudness = loudnessTarget(input.loudness);
+    const ffmpeg = loudness ? ffmpegOf(context) : null;
     const job = renderTimeline(
       connection,
       {
@@ -839,9 +886,27 @@ const HANDLERS: Record<string, Handler> = {
     });
     if (result.event === "error" && result.stopped && context.signal?.aborted) throw new Error("Render stopped by the user.");
     if (result.event !== "done") throw new Error(result.event === "error" ? result.message : "The render didn't finish.");
-    return { file: result.file, timeline: result.timeline.name, seconds: Math.round((Date.now() - started) / 1000) };
+    const rendered = { file: result.file, timeline: result.timeline.name, seconds: Math.round((Date.now() - started) / 1000) };
+    if (!loudness || !ffmpeg) return rendered;
+    try {
+      return { ...rendered, loudness: await normalizeLoudness(ffmpeg, result.file, loudness, context.signal) };
+    } catch (error) {
+      throw new Error(`Rendered ${result.file}, but its loudness is as Resolve made it: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
 };
+
+/** render_timeline's loudness, within what ffmpeg's loudnorm takes; null when there is none. */
+function loudnessTarget(value: unknown): LoudnessTarget | null {
+  if (value === undefined || value === null) return null;
+  const raw = typeof value === "object" ? (value as Input) : {};
+  const lufs = num(raw.lufs);
+  const truePeak = num(raw.true_peak) ?? -1;
+  if (lufs === undefined || lufs < -70 || lufs > -5 || truePeak < -9 || truePeak > 0) {
+    throw new Error("loudness takes lufs, from -70 to -5 such as -14, and true_peak in dBTP, from -9 to 0, by default -1.");
+  }
+  return { lufs, true_peak: truePeak };
+}
 
 /** Tools whose work starts in Node rather than in a tool_<name>.py script of their own. */
 export const NODE_TOOLS = new Set(Object.keys(HANDLERS));

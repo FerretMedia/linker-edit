@@ -38,8 +38,13 @@ describe("designs", () => {
     const captions = changeDesign(STOCK.highlight, "Loud", { words: 2, highlight: "none", reveal: true, enter: { motion: "pop", seconds: 0.3 } });
     expect(captions).toMatchObject({ kind: "caption", words: 2, highlight: null, reveal: true, enter: { fade: true, scale: 0.8, seconds: 0.3, easing: "overshoot" } });
     expect(captions.enter).not.toHaveProperty("write_on");
+    // A brand's pop-in in frames of the timeline, until seconds are passed again.
+    const framed = changeDesign(captions, "Loud", { enter: { frames: 3 } });
+    expect(framed.enter).toMatchObject({ scale: 0.8, frames: 3 });
+    expect(changeDesign(framed, "Loud", { enter: { seconds: 0.2 } }).enter).toMatchObject({ seconds: 0.2, frames: null });
+    expect(() => changeDesign(STOCK.clean, "X", { enter: { frames: 2.5 } })).toThrow("enter frames is a whole number from 0 to 180.");
     expect(() => changeDesign(STOCK.clean, "X", { accent: "#FFFFFF", enter: { write_on: true, stagger: 1 } })).toThrow(
-      /^accent isn't a field of a caption design; they are font, .*, words, lines, highlight, reveal, enter, exit\. enter write_on isn't a field of enter; they are fade, slide, scale, seconds, easing\. stagger isn't a field of enter;/,
+      /^accent isn't a field of a caption design; they are font, .*, words, lines, highlight, reveal, enter, exit\. enter write_on isn't a field of enter; they are fade, slide, scale, seconds, frames, easing\. stagger isn't a field of enter;/,
     );
     expect(() => changeDesign(STOCK.clean, "X", { exit: { motion: "typewriter" } })).toThrow("exit motion is one of slide, fade, pop, none.");
   });
@@ -61,7 +66,7 @@ describe("saved designs", () => {
     expect(fs.readFileSync(files.setting, "utf8")).toBe("{ setting }");
     expect(findDesign(dir, "northwind card")).toEqual(design);
     expect(findDesign(dir, "LOWER_THIRD")).toEqual(STOCK.lower_third);
-    const captions = changeDesign(STOCK.boxed, "Northwind Captions", { reveal: true });
+    const captions = changeDesign(STOCK.boxed, "Northwind Captions", { reveal: true, enter: { motion: "pop", frames: 3 } });
     saveDesign(dir, captions, "{ captions }");
     expect(findDesign(dir, "northwind captions", "caption")).toEqual(captions);
     expect(() => findDesign(dir, "Northwind Card", "caption")).toThrow(

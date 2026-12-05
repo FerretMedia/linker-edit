@@ -1,6 +1,5 @@
-// The compiler: a text design and its words as a FusionGraph, which graph.ts makes a macro like any other graph, so
-// scripts/place_fusion.py pastes it whole into the Fusion comp of a Text+ title, and Resolve's Effects library lists a
-// saved design's macro with sample words.
+// The compiler: a text design and its words as a FusionGraph, like any other graph, so scripts/place_fusion.py builds it
+// in the Fusion comp of a Text+ title, and Resolve's Effects library lists a saved design's macro with sample words.
 //
 // Each part (a title's accent, text and subtitle; a caption) is its own chain: the part, a Transform that slides and
 // scales it, and a Merge that fades it in over the parts before it, behind a mask when it slides from behind an edge.
@@ -151,6 +150,8 @@ function offset(slide: Slide, box: Box, short: number): { x: number; y: number }
   return across ? { x: sign * distance, y: 0 } : { x: 0, y: sign * distance };
 }
 
+/** A motion set in frames takes that many of the timeline's. */
+const inSeconds = <M extends CaptionMotion>(motion: M, fps: number): M => (motion.frames === null ? motion : { ...motion, seconds: motion.frames / fps });
 const moves = (motion: CaptionMotion) => motion.seconds > 0 && (motion.fade || motion.slide !== null || motion.scale !== 1 || ("write_on" in motion && (motion as TitleMotion).write_on));
 const stagger = (motion: CaptionMotion) => ("stagger" in motion ? (motion as TitleMotion).stagger : 0);
 /** How long a motion of `count` parts takes, in seconds. */
@@ -283,6 +284,7 @@ const COLOR = ["Red1", "Green1", "Blue1", "Alpha1"];
  * text doesn't fit.
  */
 export function compileTitle(design: TitleDesign, content: { text: string; subtitle?: string }, frame: Frame, frames?: number): Compiled {
+  design = { ...design, enter: inSeconds(design.enter, frame.fps), exit: inSeconds(design.exit, frame.fps) };
   const left = design.align === "left";
 
   // The layout, in pixels from the top left.
@@ -417,6 +419,7 @@ export function captionLimits(design: CaptionDesign, frame: Frame): CaptionLimit
  * its first frame, counted from the timeline's first.
  */
 export function compileCaption(design: CaptionDesign, caption: Caption, frame: Frame): Compiled & { start: number } {
+  design = { ...design, enter: inSeconds(design.enter, frame.fps), exit: inSeconds(design.exit, frame.fps) };
   const start = Math.round(caption.start * frame.fps);
   const length = Math.max(1, Math.round(caption.end * frame.fps) - start);
   const { area, font, outline, charWidth, step } = captionLayout(design, frame);

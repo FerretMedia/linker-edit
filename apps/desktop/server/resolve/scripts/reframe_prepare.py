@@ -1,4 +1,4 @@
-# reframe, first step: the timeline to reframe at width × height, filling its frame, and its video clips with
+# reframe, first step: the timeline to reframe at width x height, filling its frame, and its video clips with
 # their picture sizes. A timeline already that size is reframed itself; any other is copied to a new one.
 # ARGS: timeline, width, height, name, shape, by_hand (only clips placed by hand change)
 SIZING = "timelineInputResMismatchBehavior"
@@ -21,7 +21,7 @@ if settings:
 for key, value in settings:
     t.SetSetting(key, value)
 if size(t) != wanted:
-    raise Refused(f'Resolve made "{call(t, "GetName")}" but wouldn\'t change its size to {wanted[0]} × {wanted[1]}.')
+    raise Refused(f'Resolve made "{call(t, "GetName")}" but wouldn\'t change its size to {wanted[0]} \u00d7 {wanted[1]}.')
 items = track_items(t, "video")
 originals = items if in_place else track_items(source, "video")
 clips = []
