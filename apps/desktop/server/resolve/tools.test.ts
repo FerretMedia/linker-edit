@@ -440,7 +440,9 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         "-hide_banner", "-loglevel", "error",
         "-f", "lavfi", "-i", "testsrc=size=160x90:rate=25:duration=10",
         "-f", "lavfi", "-i", `aevalsrc='${audio}':s=48000:d=10`,
-        "-map", "0:v", "-map", "1:a", "-ac", "2", "-c:v", "libx264", "-c:a", "aac", "-b:a", "192k", file,
+        "-map", "0:v", "-map", "1:a", "-ac", "2", "-c:v", "libx264", "-c:a", "aac", "-b:a", "192k",
+        // A timecode track, as Resolve's renders have.
+        "-timecode", "01:00:00:00", "-write_tmcd", "1", file,
       ]);
       return file;
     };

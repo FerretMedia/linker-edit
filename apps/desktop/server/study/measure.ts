@@ -349,7 +349,8 @@ export async function normalizeLoudness(ffmpeg: string, file: string, target: Lo
       const encoded = await run(
         ffmpeg,
         [
-          "-hide_banner", "-nostats", "-y", "-i", file, "-map", "0", "-c", "copy",
+          // Not the timecode track Resolve writes: ffmpeg can't copy it into an mp4 again.
+          "-hide_banner", "-nostats", "-y", "-i", file, "-map", "0", "-map", "-0:d?", "-c", "copy",
           "-c:a:0", ENCODERS[codec] ?? codec,
           // A high bitrate, not the source's average: each lossy encode loses a little, and less loses less.
           ...(/^(pcm_|flac|alac)/.test(codec) ? [] : ["-b:a:0", "320k"]),
