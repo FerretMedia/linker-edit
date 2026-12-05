@@ -181,6 +181,63 @@ def frame_timecode(t, frame):
     return f"{f // (base * 3600):02d}:{f // (base * 60) % 60:02d}:{f // base % 60:02d}:{f % base:02d}"
 
 
+def timecode_frame(t, timecode):
+    """A playhead timecode as a timeline frame: frame_timecode the other way."""
+    base = int(round(float(call(t, "GetSetting", "timelineFrameRate") or 24)))
+    h, m, s, f = (int(part) for part in str(timecode).replace(";", ":").split(":"))
+    return ((h * 60 + m) * 60 + s) * base + f
+
+
+def title_track(t, name, spans, moving=None):
+    """The top video track when it is named `name` and free over every (start, end) span but for the item `moving`, or
+    a new top track so named."""
+    track = int(call(t, "GetTrackCount", "video") or 0)
+    own = call(moving, "GetUniqueId") if moving else None
+    items = [i for i in call(t, "GetItemListInTrack", "video", track) or [] if call(i, "GetUniqueId") != own] if track else []
+    taken = [(call(i, "GetStart"), call(i, "GetEnd")) for i in items]
+    if track and call(t, "GetTrackName", "video", track) == name and all(end <= a or start >= b for a, b in spans for start, end in taken):
+        return track
+    if not t.AddTrack("video"):
+        raise Refused("Resolve couldn't add a video track.")
+    track = int(t.GetTrackCount("video"))
+    call(t, "SetTrackName", "video", track, name)
+    return track
+
+
+def insert_title(t, name):
+    """The Fusion title `name`, inserted at the timeline's end. Resolve inserts at the playhead, pushing every clip after it
+    on every unlocked track later, and nothing comes after the end. place_title puts it where it goes."""
+    end = int(call(t, "GetEndFrame"))
+    if not call(t, "SetCurrentTimecode", frame_timecode(t, end)):
+        raise Refused(f"Resolve couldn't move the playhead to the timeline's end, frame {end}, where a title goes in without moving anything.")
+    item = call(t, "InsertFusionTitleIntoTimeline", name)
+    if not item:
+        # Every Resolve has Text+: when it goes in, the title asked for is what's missing.
+        control = name != "Text+" and call(t, "InsertFusionTitleIntoTimeline", "Text+")
+        if control:
+            call(t, "DeleteClips", [control], False)
+            raise Refused(f'Resolve has no Fusion title "{name}". Install it, or pass the name its Effects library lists under Titles.')
+        raise Refused("Resolve couldn't insert a title, not even Text+. Is a video track locked?")
+    at = call(item, "GetStart")
+    if at is not None and at < end:
+        raise Refused(f"Resolve put a title in at frame {at}, not at the timeline's end, frame {end}, so clips after it may have moved later. Undo that in Resolve.")
+    return item
+
+
+def place_title(t, item, track, start, frames):
+    """A title from insert_title made `frames` long, where Resolve allows, and moved to `start` on video track `track`
+    without moving anything else. When Resolve can't move it, it is taken off again."""
+    length = lambda: int(call(item, "GetEnd") - call(item, "GetStart"))
+    # SetRightOffset takes the frames left available past the end, as GetRightOffset gives them.
+    available = call(item, "GetRightOffset")
+    if length() != frames and available is not None:
+        call(item, "SetRightOffset", available + length() - frames)
+    if not call(t, "MoveItems", [item], {"trackIndex": track, "startFrame": start}):
+        call(t, "DeleteClips", [item], False)
+        raise Refused(f"Resolve couldn't move a title to frame {start} on video track {track}, so it isn't added. That needs Resolve 21.1.2 or later, and room on the track.")
+    return length()
+
+
 def ensure_folder(path):
     """The media pool bin at "Master/A/B" or "A/B" (under the root), made when missing."""
     pool = need_project().GetMediaPool()

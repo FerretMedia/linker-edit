@@ -4,6 +4,11 @@ import json
 import os
 
 STATE = json.load(open(os.environ["FAKE_RESOLVE"], encoding="utf8"))
+if STATE.get("persist"):
+    # What a script changed is there for the next one, as in Resolve.
+    import atexit
+
+    atexit.register(lambda: json.dump(STATE, open(os.environ["FAKE_RESOLVE"], "w", encoding="utf8")))
 # A small grey PNG, for exported stills.
 def png(width=4, height=4):
     import struct
@@ -21,6 +26,11 @@ PNG = png()
 # CreateSubtitlesFromAudio makes the subtitles in STATE["auto_captions"]. Since 21.1.1 Resolve makes them in the
 # background, so they appear from the next script on: this file says which timeline has them.
 MADE = os.environ["FAKE_RESOLVE"] + ".subtitles"
+
+
+def frame_of(timecode):
+    h, m, s, f = (int(part) for part in timecode.split(":"))
+    return ((h * 60 + m) * 60 + s) * 25 + f
 
 
 def log(*args):
@@ -168,19 +178,6 @@ class Item:
             return False
         self.data["end"] += self.data.get("right_offset", 0) - offset
         self.data["right_offset"] = offset
-        return True
-
-    def SetPosition(self, position, linked=True, subframe=False):
-        log("SetPosition", self.data["id"], position)
-        if STATE.get("no_set_position"):
-            return None
-        tracks = self.timeline.tracks(self.track_type)
-        tracks[self.track - 1].remove(self.data)
-        self.track = position.get("trackIndex", self.track)
-        length = self.data["end"] - self.data["start"]
-        self.data["start"] = position.get("startFrame", self.data["start"])
-        self.data["end"] = self.data["start"] + length
-        tracks[self.track - 1].append(self.data)
         return True
 
     def GetFusionCompCount(self):
@@ -347,7 +344,7 @@ class Comp:
 class Timeline:
     def __init__(self, data, project):
         self.data, self.project = data, project
-        if os.path.exists(MADE) and open(MADE).read() == data["id"]:
+        if os.path.exists(MADE) and open(MADE).read() == data["id"] and not data.get("subtitle"):
             self.tracks("subtitle").append([dict(item) for item in STATE["auto_captions"]])
 
     def GetUniqueId(self):
@@ -371,7 +368,7 @@ class Timeline:
         return 90000
 
     def GetEndFrame(self):
-        return 90000 + max([i["end"] - 90000 for t in self.data.get("video", []) for i in t] or [0])
+        return 90000 + max([i["end"] - 90000 for kind in ("video", "audio") for t in self.data.get(kind, []) for i in t] or [0])
 
     def GetStartTimecode(self):
         return "01:00:00:00"
@@ -402,6 +399,35 @@ class Timeline:
 
     def DeleteClips(self, items, ripple=False):
         log("DeleteClips", self.data["name"], [i.GetUniqueId() for i in items], ripple)
+        gone = [i.GetUniqueId() for i in items]
+        for kind in ("video", "audio"):
+            for track in self.tracks(kind):
+                track[:] = [i for i in track if i["id"] not in gone]
+        return True
+
+    def MoveItems(self, items, position, linked=True, subframe=False):
+        """Moves the leftmost item to position, the others with it, without moving anything else. Fails when one would
+        overlap a clip, or its track doesn't exist or is locked."""
+        if STATE.get("resolve_before_21_1_2"):
+            raise AttributeError("MoveItems")
+        log("MoveItems", self.data["name"], [i.GetUniqueId() for i in items], position)
+        first = min(items, key=lambda i: i.data["start"])
+        shift = position.get("startFrame", first.data["start"]) - first.data["start"]
+        rise = position.get("trackIndex", first.track) - first.track
+        moving = [i.data for i in items]
+        for i in items:
+            index, start, end = i.track + rise, i.data["start"] + shift, i.data["end"] + shift
+            tracks = self.tracks(i.track_type)
+            if not 1 <= index <= len(tracks) or f"{i.track_type} {index}" in self.data.get("locked", []):
+                return False
+            if any(other["start"] < end and start < other["end"] for other in tracks[index - 1] if other not in moving):
+                return False
+        for i in items:
+            self.tracks(i.track_type)[i.track - 1].remove(i.data)
+            i.track += rise
+            self.tracks(i.track_type)[i.track - 1].append(i.data)
+            i.data["start"] += shift
+            i.data["end"] += shift
         return True
 
     def GetMarkers(self):
@@ -416,6 +442,9 @@ class Timeline:
 
     def SetCurrentTimecode(self, timecode):
         log("SetCurrentTimecode", self.data["name"], timecode)
+        # The playhead stays on the timeline: on an empty one, at its start.
+        if frame_of(timecode) > self.GetEndFrame():
+            return False
         self.data["playhead"] = timecode
         return True
 
@@ -467,15 +496,25 @@ class Timeline:
         return True
 
     def InsertFusionTitleIntoTimeline(self, name):
-        """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track."""
+        """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track, unless that is
+        locked. As any insert edit, it pushes every clip at or after the playhead on the unlocked tracks later, splitting
+        one it falls in."""
         log("InsertFusionTitleIntoTimeline", self.data["name"], name, self.GetCurrentTimecode())
-        if name not in STATE.get("titles", ["Text+"]):
-            return None
-        h, m, s, f = (int(part) for part in self.GetCurrentTimecode().split(":"))
-        start = ((h * 60 + m) * 60 + s) * 25 + f
         tracks = self.tracks("video")
+        locked = self.data.get("locked", [])
+        if name not in STATE.get("titles", ["Text+"]) or f"video {len(tracks)}" in locked:
+            return None
+        start, length = frame_of(self.GetCurrentTimecode()), 125
+        for kind in ("video", "audio"):
+            for n, track in enumerate(self.tracks(kind), 1):
+                for item in [] if f"{kind} {n}" in locked else list(track):
+                    if item["start"] >= start:
+                        item.update(start=item["start"] + length, end=item["end"] + length)
+                    elif item["end"] > start:
+                        track.append(dict(item, id=item["id"] + "-split", start=start + length, end=item["end"] + length))
+                        item["end"] = start
         STATE["inserted"] = STATE.get("inserted", 0) + 1
-        data = {"id": f"title-{STATE['inserted']}", "name": name, "start": start, "end": start + 125, "title": True, "right_offset": STATE.get("title_extends", 10000)}
+        data = {"id": f"title-{STATE['inserted']}", "name": name, "start": start, "end": start + length, "title": True, "right_offset": STATE.get("title_extends", 10000)}
         tracks[-1].append(data)
         return Item(data, "video", len(tracks), self.project.pool, self)
 
@@ -565,12 +604,16 @@ class MediaPool:
         timeline = self.project.current
         log("AppendToTimeline", timeline.GetName(), [dict(info, mediaPoolItem=info["mediaPoolItem"].GetUniqueId()) for info in infos])
         out = []
-        for n, info in enumerate(infos):
+        for info in infos:
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
             start = info.get("recordFrame", 90000)
-            length = info.get("endFrame", 10) - info.get("startFrame", 0)
-            out.append(Item({"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length}, kind, track, self))
+            # A still image gets Resolve's standard still length, whatever frames it is given, and can be any length.
+            still = info["mediaPoolItem"].GetClipProperty("Type") == "Still"
+            length = STATE.get("still_frames", 125) if still else info.get("endFrame", 10) - info.get("startFrame", 0)
+            n = STATE["appended"] = STATE.get("appended", -1) + 1
+            data = {"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length}
+            out.append(Item(dict(data, right_offset=10000) if still else data, kind, track, self))
         return out
 
 
@@ -590,6 +633,8 @@ class Project:
         self.current = next((t for t in self.timelines if t.GetName() == data.get("current")), None)
 
     def add_timeline(self, data):
+        if not any(data is known for known in self.data["timelines"]):
+            self.data["timelines"].append(data)
         timeline = Timeline(data, self)
         self.timelines.append(timeline)
         return timeline

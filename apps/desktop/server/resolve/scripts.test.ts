@@ -261,6 +261,24 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     ]);
   });
 
+  it("makes a still image as long as its source range asks, before the clip after it goes on", async () => {
+    const state = structuredClone(STATE);
+    state.media.clips.push({ id: "m3", name: "logo.png", path: "D:/Footage/logo.png", props: { Type: "Still" } } as (typeof state.media.clips)[number]);
+    const { tool, calls } = resolve(state);
+    const result = await tool<{ added: { start: number; end: number }[] }>("add_clips", {
+      timeline: "AI - Cut",
+      clips: [{ media: "m3", source_start: 0, source_end: 50, start: 90100 }, { media: "m1", source_start: 10, source_end: 60, start: 90150 }],
+    });
+    expect(result.added.map(({ start, end }) => [start, end])).toEqual([[90100, 90150], [90150, 90200]]);
+    expect(calls()).toEqual([
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "m3", startFrame: 0, endFrame: 50, recordFrame: 90100 }]],
+      // Resolve made the still its standard 125 frames, with any length to spare.
+      ["SetRightOffset", "added-0", 10075],
+      ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "m1", startFrame: 10, endFrame: 60, recordFrame: 90150 }]],
+    ]);
+  });
+
   it("says which media or clips don't exist", async () => {
     const { tool } = resolve();
     expect(await refusal(tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "m1", start: 90000 }, { media: "m1", start: "50" }] }))).toBe(
@@ -353,9 +371,9 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
   it("moves the playhead to export stills on a Resolve without ExportFrame, and puts it back", async () => {
     const { connection, calls } = resolve({ ...STATE, resolve_before_21_1_2: true });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-stills-"));
-    const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [1.2], dir });
-    // 25 fps, starting at one hour: 1.2 s in is frame 90030.
-    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90030, ok: true }]);
-    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual(["01:00:01:05", "01:00:00:00"]);
+    const result = await connection.runScript<{ stills: { frame: number; ok: boolean }[] }>("timeline_stills", { timeline: "t2", seconds: [0.6], dir });
+    // 25 fps, starting at one hour: 0.6 s in is frame 90015.
+    expect(result.stills.map(({ frame, ok }) => ({ frame, ok }))).toEqual([{ frame: 90015, ok: true }]);
+    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual(["01:00:00:15", "01:00:00:00"]);
   });
 });

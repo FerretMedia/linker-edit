@@ -250,7 +250,7 @@ const tools: ResolveTool[] = [
             properties: {
               media: { type: "string", description: "Media pool item id." },
               source_start: { type: "number", description: "First frame of the media to use." },
-              source_end: { type: "number", description: "End frame in the media, as get_timeline reports it." },
+              source_end: { type: "number", description: "End frame in the media, as get_timeline reports it. A still image is source_end - source_start frames long." },
               start: { type: "number", description: "Timeline frame to place it at, counted as in get_timeline. A timeline begins at its start_frame, which is hardly ever 0." },
               track: { type: "integer", description: "Track number, starting at 1. Missing tracks are added." },
               type: { type: "string", enum: ["video", "audio", "both"], description: 'Which part of the clip. Defaults to "both".' },
@@ -426,13 +426,14 @@ const tools: ResolveTool[] = [
     name: "add_title",
     kind: "write",
     description:
-      "Adds a Fusion title (Text+ by default) with your text to an AI timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length and no animation; the result says where it went. For a lower third or title card at a length you choose, animated, use add_animated_title.",
+      'Adds a Fusion title (Text+ by default) with your text to an AI timeline from a frame for a length, with no animation. It goes on the top video track named "Titles", or a new top track when that one is taken then; no other clip moves. For an animated lower third or title card, use add_animated_title.',
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
         text: { type: "string" },
         frame: { type: "integer", description: "Timeline frame to start at. Defaults to the playhead." },
+        duration: { type: "integer", minimum: 1, description: "In frames. Defaults to Resolve's standard 5 seconds." },
         title: { type: "string", description: 'Another Fusion title by its name in Resolve\'s Effects library. Defaults to "Text+".' },
         size: { type: "number", description: "Text+ size, 0 to 0.5; Resolve's default is 0.08." },
         font: { type: "string" },
