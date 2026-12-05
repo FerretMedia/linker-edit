@@ -28,6 +28,11 @@ export interface TurnSink {
 
 export interface ProviderSession {
   send(text: string, sink: TurnSink, signal: AbortSignal): Promise<void>;
+  /**
+   * Hands the running send a message the user sent while the agent works, which changes its course; false when no
+   * send is running. Absent where the provider can't take a message mid-turn.
+   */
+  steer?(text: string): boolean;
   /** Summarizes the conversation so far to free context. Absent where the provider can't. */
   compact?(sink: TurnSink, signal: AbortSignal): Promise<void>;
   /** The provider's id for this conversation, to continue it after a restart; null before the first turn. */
