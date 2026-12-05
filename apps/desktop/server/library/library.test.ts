@@ -283,6 +283,11 @@ describe("library stores", () => {
     again.updateData("C:\\Music\\Song.wav", (data) => ({ ...data, star: false, tags: [] }));
     expect(JSON.parse(fs.readFileSync(file, "utf8")).files).toEqual({});
 
+    // A file noted before names were compared as NFC keeps what was noted on it.
+    const decomposed = path.resolve("c:\\music\\cafe\u0301.wav");
+    fs.writeFileSync(file, JSON.stringify({ version: 1, folders: [], files: { [decomposed]: { tags: [], star: true, note: "", usedIn: [] } } }));
+    expect(fileLibraryStore(file).data(decomposed.normalize("NFC")).star).toBe(true);
+
     fs.writeFileSync(file, "{ not json");
     const errors: unknown[] = [];
     expect(fileLibraryStore(file, (error) => errors.push(error)).folders()).toEqual([]);
@@ -319,5 +324,18 @@ describe("the library service", () => {
     expect(library.find(chain, path.join(own, "Nope.wav"))).toBeNull();
     expect(library.find(chain.slice(0, 1), path.join(own, "Theme.wav"))).toBeNull();
     expect(library.search(chain, { kind: "music" }).map((entry) => entry.name)).toEqual(["Theme.wav", "Song.wav"]);
+  });
+
+  it("finds a file whose name the disk spells another way, and keeps the disk's spelling", async () => {
+    const dir = temp("service-unicode");
+    // macOS and some drives spell "é" as "e" and an accent (NFD); agents write it as one character (NFC).
+    const onDisk = path.join(dir, "Café.wav");
+    const typed = path.join(dir, "Café.wav");
+    write(onDisk);
+    const library = createLibrary({ store: memoryLibraryStore([folder(dir)]), cacheDir: temp("cache"), probe: countingProbe() });
+    await library.scanAll(library.folders());
+    const chain = [{ scope: { kind: "universal" as const }, label: "Universal", folders: library.folders() }];
+    library.updateFile(typed, { star: true });
+    expect(library.find(chain, typed)).toMatchObject({ path: onDisk, star: true });
   });
 });

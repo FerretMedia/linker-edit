@@ -64,9 +64,12 @@ export function checkFolder(folder: LibraryFolder, others: LibraryFolder[]): voi
   if (same) throw new Error(`${folder.path} is already in this library as "${same.label}".`);
 }
 
-/** Windows paths are the same whatever their case. */
+/**
+ * Windows paths are the same whatever their case. "é" is one character (NFC) or "e" and an accent (NFD, as macOS
+ * and some drives spell names), so both are compared as NFC.
+ */
 export const pathKey = (file: string) => {
-  const resolved = path.resolve(file);
+  const resolved = path.resolve(file).normalize("NFC");
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 };
 export const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
@@ -129,7 +132,7 @@ export function fileLibraryStore(file: string, onError: (error: unknown) => void
     const files: Record<string, FileData> = {};
     for (const [key, value] of Object.entries(saved.files && typeof saved.files === "object" ? saved.files : {})) {
       const data = cleanData(value);
-      if (data) files[key] = data;
+      if (data) files[pathKey(key)] = data;
     }
     return { version: VERSION, folders, files };
   }
