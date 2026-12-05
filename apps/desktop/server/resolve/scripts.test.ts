@@ -298,8 +298,8 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     const { tool, calls } = resolve(subtitled);
     const placed = await tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "srt", start: 90100, track: 2 }] });
     expect(placed.added).toEqual([
-      { id: "srt-1", name: "Hi", type: "subtitle", track: 2, start: 90100, end: 90150 },
-      { id: "srt-2", name: "there", type: "subtitle", track: 2, start: 90160, end: 90200 },
+      { id: "srt-1", name: "Hi", type: "subtitle", track: 2, start: 90100, end: 90150, media: null },
+      { id: "srt-2", name: "there", type: "subtitle", track: 2, start: 90160, end: 90200, media: null },
     ]);
     expect(calls()).toEqual([
       ["AddTrack", "AI - Cut", "subtitle"],
