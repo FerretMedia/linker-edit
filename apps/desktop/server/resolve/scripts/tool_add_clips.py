@@ -90,7 +90,10 @@ for info, length in zip(infos, lengths):
 added += append(run)
 notes = []
 for info, place in subtitles:
-    items = list(pool.AppendToTimeline([info]) or [])
+    # Resolve returns only the first subtitle of the file, so the rest are the new ones on the subtitle tracks.
+    before = {call(item, "GetUniqueId") for _, item in track_items(t, "subtitle")}
+    pool.AppendToTimeline([info])
+    items = sorted((item for _, item in track_items(t, "subtitle") if call(item, "GetUniqueId") not in before), key=lambda item: call(item, "GetStart"))
     # The first subtitle goes to place and the rest keep their distance from it, rippling nothing.
     if items and place and not call(t, "MoveItems", items, place):
         notes.append(

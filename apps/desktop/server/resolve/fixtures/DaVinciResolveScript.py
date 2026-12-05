@@ -719,7 +719,7 @@ class MediaPool:
         for info in infos:
             clip = info["mediaPoolItem"]
             # A subtitle file's subtitles go on subtitle track 1 after the timeline's end, whatever recordFrame and
-            # trackIndex say, as in Resolve 21.2.
+            # trackIndex say, and only the first comes back, as in Resolve 21.1.2 and 21.2.
             if "cues" in clip.data:
                 tracks = timeline.tracks("subtitle")
                 if not tracks:
@@ -728,7 +728,8 @@ class MediaPool:
                 for k, cue in enumerate(clip.data["cues"]):
                     data = {"id": f"{clip.GetUniqueId()}-{k + 1}", "name": cue["text"], "start": end + cue["start"], "end": end + cue["end"]}
                     tracks[0].append(data)
-                    out.append(Item(data, "subtitle", 1, self, timeline))
+                    if k == 0:
+                        out.append(Item(data, "subtitle", 1, self, timeline))
                 continue
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
