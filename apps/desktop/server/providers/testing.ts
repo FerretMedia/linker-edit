@@ -29,6 +29,7 @@ export function collectingSink(answer: (tool: string, input: unknown) => boolean
   const items = new Map<string, ItemPatch>();
   const approvals: { tool: string; input: unknown }[] = [];
   const contexts: (ContextUsage | null)[] = [];
+  const reads: string[] = [];
   let notices = 0;
   const upsert = (patch: ItemPatch) => items.set(patch.id, { ...items.get(patch.id), ...patch });
   const sink: TurnSink = {
@@ -39,6 +40,7 @@ export function collectingSink(answer: (tool: string, input: unknown) => boolean
       return answer(tool, input);
     },
     context: (usage) => contexts.push(usage),
+    read: (id) => reads.push(id),
   };
-  return { sink, approvals, contexts, items: () => [...items.values()] as ChatItem[] };
+  return { sink, approvals, contexts, reads, items: () => [...items.values()] as ChatItem[] };
 }

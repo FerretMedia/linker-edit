@@ -93,7 +93,8 @@ export type ApprovalMode = "ask" | "auto";
 export type ToolStatus = "running" | "done" | "error";
 
 export type ChatItem =
-  | { id: string; kind: "user"; text: string }
+  /** steer: sent while the agent worked, and whether it has read it yet. */
+  | { id: string; kind: "user"; text: string; steer?: "waiting" | "read" }
   | { id: string; kind: "assistant"; text: string }
   | {
       id: string;

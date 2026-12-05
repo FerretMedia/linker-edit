@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -33,8 +34,17 @@ function scripted(...turns: unknown[][]) {
 
 const text = (message: SDKUserMessage) => message.message.content as string;
 const result = (uuids: string[]) => ({ type: "result", subtype: "success", is_error: false, result: "", session_id: "s", user_message_uuids: uuids }) as unknown as SDKMessage;
-const reply = (said: string) =>
-  ({ type: "assistant", uuid: said, parent_tool_use_id: null, session_id: "s", message: { model: "m", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: said }] } }) as unknown as SDKMessage;
+/** uuids: the user's messages the turn has taken so far, as the first reply after each lists them. */
+const reply = (said: string, uuids?: string[]) =>
+  ({
+    type: "assistant",
+    uuid: said,
+    parent_tool_use_id: null,
+    session_id: "s",
+    user_message_uuids: uuids,
+    message: { model: "m", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: said }] },
+  }) as unknown as SDKMessage;
+const LOGO = "5f0c6a52-0d43-4c4e-9a0e-7a4f0e1c2b3d";
 
 describe("Claude session", () => {
   it("turns a recorded turn into chat items, asking only for changes", async () => {
@@ -249,40 +259,45 @@ describe("Claude session", () => {
       return { claude, input: () => input! };
     }
 
-    it("folds a message into the running turn, after Claude's current step", async () => {
+    it("folds a message into the running turn, after Claude's current step, and says when Claude read it", async () => {
       const read: SDKUserMessage[] = [];
+      const { sink, items, reads } = collectingSink();
       const { claude, input } = claudeCode(async function* (messages) {
         read.push((await messages.next()).value);
-        yield reply("Cutting the intro.");
-        expect(claude.steer!("keep the logo")).toBe(true);
+        yield reply("Cutting the intro.", [read[0]!.uuid!]);
+        expect(claude.steer!(LOGO, "keep the logo")).toBe(true);
         read.push((await messages.next()).value);
-        yield reply("Keeping the logo.");
+        expect(reads).toEqual([]);
+        yield reply("Keeping the logo.", [read[0]!.uuid!, LOGO]);
+        expect(reads).toEqual([LOGO]);
         yield result(read.map((message) => message.uuid!));
       });
-      const { sink, items } = collectingSink();
       await claude.send("cut the intro", sink, signal());
-      expect(read.map((message) => [text(message), message.priority])).toEqual([
-        ["cut the intro", undefined],
-        ["keep the logo", "next"],
+      expect(read.map((message) => [text(message), message.uuid === LOGO, message.priority])).toEqual([
+        ["cut the intro", false, undefined],
+        ["keep the logo", true, "next"],
       ]);
+      expect(reads).toEqual([LOGO]);
       expect(items().map((item) => item.kind === "assistant" && item.text)).toEqual(["Cutting the intro.", "Keeping the logo."]);
       // The input ends with the turn, and the next message waits for a turn of its own.
       expect(await input().next()).toEqual({ done: true, value: undefined });
-      expect(claude.steer!("too late")).toBe(false);
+      expect(claude.steer!(randomUUID(), "too late")).toBe(false);
     });
 
-    it("waits for the turn Claude Code runs for a message sent just as the last one ended", async () => {
+    it("waits for the turn Claude Code runs for a message sent just as the last one ended, read once its result lists it", async () => {
+      const { sink, items, reads } = collectingSink();
       const { claude } = claudeCode(async function* (messages) {
         const first = (await messages.next()).value;
-        claude.steer!("one more thing");
+        claude.steer!(LOGO, "one more thing");
         yield result([first.uuid!]);
         const late = (await messages.next()).value;
         yield reply(`On it: ${text(late)}.`);
+        expect(reads).toEqual([]);
         yield result([late.uuid!]);
       });
-      const { sink, items } = collectingSink();
       await claude.send("cut the intro", sink, signal());
       expect(items().map((item) => item.kind === "assistant" && item.text)).toEqual(["On it: one more thing."]);
+      expect(reads).toEqual([LOGO]);
     });
 
     it("ends the input on Stop, so Claude Code isn't left waiting for more", async () => {
@@ -297,7 +312,7 @@ describe("Claude session", () => {
       });
       await expect(claude.send("cut the intro", collectingSink().sink, stop.signal)).rejects.toThrow("aborted");
       expect(await more).toEqual({ done: true, value: undefined });
-      expect(claude.steer!("keep the logo")).toBe(false);
+      expect(claude.steer!(LOGO, "keep the logo")).toBe(false);
     });
 
     it("doesn't take them while it compacts", async () => {
@@ -305,7 +320,7 @@ describe("Claude session", () => {
       const claude = session(runQuery);
       await claude.send("one", collectingSink().sink, signal());
       const compacting = claude.compact!(collectingSink().sink, signal());
-      expect(claude.steer!("keep the logo")).toBe(false);
+      expect(claude.steer!(LOGO, "keep the logo")).toBe(false);
       await compacting;
       expect(calls.map(({ prompt }) => prompt)).toEqual(["one", "/compact"]);
     });

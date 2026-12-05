@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, type UUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { EffortLevel, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -39,10 +39,11 @@ const query: RunQuery = (params) => ({
 function turnInput(prompt: string) {
   const queue: SDKUserMessage[] = [];
   const untaken = new Set<string>();
+  // Pushed messages Claude hasn't said it read.
+  const unread = new Set<string>();
   let closed = false;
   let wake = () => {};
-  const add = (content: string, priority?: "next") => {
-    const uuid = randomUUID();
+  const add = (uuid: UUID, content: string, priority?: "next") => {
     untaken.add(uuid);
     queue.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid, priority });
     wake();
@@ -51,7 +52,9 @@ function turnInput(prompt: string) {
     closed = true;
     wake();
   };
-  add(prompt);
+  /** The pushed messages among uuids that weren't read before. */
+  const read = (uuids: string[]) => uuids.filter((uuid) => unread.delete(uuid));
+  add(randomUUID(), prompt);
   return {
     messages: (async function* () {
       while (!closed) {
@@ -61,14 +64,19 @@ function turnInput(prompt: string) {
       }
     })(),
     /** False once the input has ended. */
-    push(content: string): boolean {
-      if (!closed) add(content, "next");
-      return !closed;
+    push(uuid: string, content: string): boolean {
+      if (closed) return false;
+      unread.add(uuid);
+      add(uuid as UUID, content, "next");
+      return true;
     },
+    read,
     /** An older Claude Code doesn't list what a result took: then it took everything. */
     taken(uuids: string[] | undefined) {
-      for (const uuid of uuids ?? [...untaken]) untaken.delete(uuid);
+      const took = uuids ?? [...untaken];
+      for (const uuid of took) untaken.delete(uuid);
       if (untaken.size === 0) close();
+      return read(took);
     },
     close,
   };
@@ -157,6 +165,8 @@ export function createClaudeSession(
         }
         break;
       case "assistant":
+        // The first reply after a message the user sent mid-turn lists it.
+        for (const id of steering?.read(message.user_message_uuids ?? []) ?? []) sink.read(id);
         // Subagents have their own context; only the main conversation's fills this one.
         if (message.parent_tool_use_id === null) {
           model = message.message.model;
@@ -191,7 +201,7 @@ export function createClaudeSession(
         }
         break;
       case "result": {
-        steering?.taken(message.user_message_uuids);
+        for (const id of steering?.taken(message.user_message_uuids) ?? []) sink.read(id);
         // modelUsage also lists models that only ran subagents or the compaction itself.
         const window = model === undefined ? undefined : message.modelUsage?.[model]?.contextWindow;
         if (window) {
@@ -313,7 +323,7 @@ export function createClaudeSession(
 
   return {
     send,
-    steer: (text) => steering?.push(text) ?? false,
+    steer: (id, text) => steering?.push(id, text) ?? false,
     // The SDK runs slash commands sent as the prompt; there is nothing to compact before the first turn. Messages the
     // user sends meanwhile wait for the turn's own prompt.
     compact: async (sink, signal) => {

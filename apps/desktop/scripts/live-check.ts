@@ -128,6 +128,8 @@ prepareWorkspace(workspaceDir);
 const notices: { text: string; tone?: string }[] = [];
 let replies = 0;
 const sink: TurnSink = {
+  // Nothing steers the turn.
+  read: () => {},
   upsert: (patch) => {
     if (patch.kind === "tool") console.log(`  tool ${patch.name} ${JSON.stringify(patch.input).slice(0, 120)}`);
     else if (patch.kind === "assistant") {

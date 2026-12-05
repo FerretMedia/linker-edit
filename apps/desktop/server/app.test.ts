@@ -162,7 +162,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
   /** Messages Claude sessions took mid-turn. */
-  const steers: string[] = [];
+  const steers: { id: string; text: string }[] = [];
   /** Each send's model and effort, as its session read them. */
   const choices: ModelChoice[] = [];
   const dirs: string[] = [];
@@ -201,8 +201,8 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
         ...(provider === "claude"
           ? {
               compact: (sink: TurnSink, signal: AbortSignal) => run("/compact", sink, signal),
-              steer: (text: string) => {
-                if (steerable) steers.push(text);
+              steer: (steerId: string, text: string) => {
+                if (steerable) steers.push({ id: steerId, text });
                 return steerable;
               },
             }
@@ -376,6 +376,8 @@ describe("app turns", () => {
 
   describe("a message sent while a turn runs", () => {
     const said = (state: AppState) => state.items.map((item) => (item.kind === "user" || item.kind === "notice" || item.kind === "assistant" ? item.text : item.kind));
+    /** Whether the agent read each message the user sent. */
+    const steered = (state: AppState) => state.items.flatMap((item) => (item.kind === "user" ? [[item.text, item.steer]] : []));
 
     it("goes to Claude, which changes course in the same turn, while the approval it waits on stays", async () => {
       const history = fakeHistory();
@@ -384,11 +386,16 @@ describe("app turns", () => {
         sink.upsert({ id: "t1", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
         answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" }));
         sink.upsert({ id: "t1", status: "done" });
+        sink.read(steers[0]!.id);
       });
       send({ type: "send", text: "cut the intro" });
       await client.until((state) => state.approvals.length > 0);
       send({ type: "send", text: "keep the logo" });
       expect(said(client.state)).toEqual(["cut the intro", "tool", "keep the logo"]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "waiting"],
+      ]);
       // Saved with the thread at once, like any message.
       expect([...store.threads.get("workspace")!.values()][0]!.items.at(-1)).toMatchObject({ kind: "user", text: "keep the logo" });
       expect(client.state.approvals).toHaveLength(1);
@@ -396,7 +403,11 @@ describe("app turns", () => {
       await turnDone();
       expect(answers).toEqual([true]);
       expect(prompts).toEqual(["cut the intro"]);
-      expect(steers).toEqual(["keep the logo"]);
+      expect(steers.map((steer) => steer.text)).toEqual(["keep the logo"]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+      ]);
       expect(history.records.at(-1)).toMatchObject({ prompt: "cut the intro\n\nkeep the logo" });
     });
 
@@ -415,7 +426,12 @@ describe("app turns", () => {
       await turnDone();
       expect(prompts).toEqual(["cut the intro\n\nkeep the logo", "/compact", "shorter\n\nmuch shorter"]);
       expect(steers).toEqual([]);
-      expect(said(client.state)).toEqual(["cut the intro", "keep the logo", "shorter", "much shorter"]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+        ["shorter", undefined],
+        ["much shorter", "read"],
+      ]);
     });
 
     it("stops Codex, which starts again with it, answering the approval it waited on with no", async () => {
@@ -429,16 +445,17 @@ describe("app turns", () => {
       await client.until((state) => state.approvals.length > 0);
       send({ type: "send", text: "keep the logo" });
       send({ type: "send", text: "and the outro" });
+      expect(steered(client.state).at(-1)).toEqual(["and the outro", "waiting"]);
       await client.until((state) => said(state).includes("Kept the logo and the outro."));
       await turnDone();
       expect(answers).toEqual([false]);
       expect(prompts).toEqual(["cut the intro", "keep the logo\n\nand the outro"]);
-      expect(said(client.state)).toEqual([
-        "cut the intro",
-        "keep the logo",
-        "Stopping so Codex can follow your new message.",
-        "and the outro",
-        "Kept the logo and the outro.",
+      expect(said(client.state)).toEqual(["cut the intro", "Cut off by a steer", "keep the logo", "and the outro", "Kept the logo and the outro."]);
+      // Read when the turn it started again starts with them.
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+        ["and the outro", "read"],
       ]);
     });
 
@@ -455,7 +472,9 @@ describe("app turns", () => {
       send({ type: "stop" });
       await turnDone();
       expect(prompts).toEqual(["cut the intro"]);
-      expect(said(client.state)).toEqual(["cut the intro", "keep the logo", "Stopping so Codex can follow your new message.", "Stopped."]);
+      expect(said(client.state)).toEqual(["cut the intro", "Cut off by a steer", "keep the logo", "Stopped."]);
+      // Never read, and no longer waiting.
+      expect(steered(client.state).at(-1)).toEqual(["keep the logo", undefined]);
     });
   });
 });

@@ -131,7 +131,8 @@
       <button
         type="button"
         class="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85"
-        aria-label="Stop"
+        aria-label="Interrupt"
+        title="Interrupt"
         onclick={onStop}
       >
         <Square class="size-3 fill-current" />

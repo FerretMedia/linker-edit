@@ -16,6 +16,7 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await page.getByRole("textbox").fill("Keep the logo");
   await page.getByRole("textbox").press("Enter");
   await expect(page.getByText("Keep the logo")).toBeVisible();
+  await expect(page.getByText("Waiting for the agent to read this.")).toBeVisible();
   await expect(approval).toHaveText(/Allow Resolve:\s*run_script/);
   await page.getByRole("button", { name: "Allow", exact: true }).click();
 
@@ -23,6 +24,8 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await page.getByRole("button", { name: "Deny", exact: true }).click();
 
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();
+  // The recorded turn's result says Claude took every message.
+  await expect(page.getByText("Steered the active turn")).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   await expect(approval).toHaveCount(0);
 

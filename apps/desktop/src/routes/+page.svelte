@@ -2,9 +2,11 @@
   import { tick, untrack } from "svelte";
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import CornerDownRight from "@lucide/svelte/icons/corner-down-right";
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
+  import Hourglass from "@lucide/svelte/icons/hourglass";
   import Image from "@lucide/svelte/icons/image";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
   import Library from "@lucide/svelte/icons/library";
@@ -746,10 +748,21 @@
 
               {#snippet chatItem(item: ChatItem)}
                 {#if item.kind === "user"}
-                  <div class="flex justify-end">
+                  <div class="flex flex-col items-end gap-1">
                     <div class="max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap">
                       {item.text}
                     </div>
+                    {#if item.steer === "waiting"}
+                      <p class="flex max-w-[80%] items-start gap-1.5 px-1 text-xs text-muted-foreground">
+                        <Hourglass class="mt-px size-3 shrink-0" />
+                        Waiting for the agent to read this. It reads steers between steps, after a running command finishes.
+                      </p>
+                    {:else if item.steer === "read"}
+                      <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+                        <CornerDownRight class="size-3 shrink-0" />
+                        Steered the active turn
+                      </p>
+                    {/if}
                   </div>
                 {:else if item.kind === "assistant"}
                   <div class="prose-chat px-1 select-text">{@html renderMarkdown(item.text)}</div>
