@@ -185,7 +185,10 @@ const tools: ResolveTool[] = [
         name: { type: "string", description: 'Short description; "AI - " is added.' },
         width: { type: "integer" },
         height: { type: "integer" },
-        frame_rate: { type: "number", description: "Only settable on a new, empty timeline." },
+        frame_rate: {
+          type: "number",
+          description: "Frames per second, like 25, 29.97 or 59.94. The result has the rate Resolve set; refused_settings lists what it wouldn't take.",
+        },
         start_timecode: { type: "string", description: 'Like "01:00:00:00".' },
         replaces: {
           type: "string",
