@@ -477,6 +477,97 @@ describe("app turns", () => {
       expect(steered(client.state).at(-1)).toEqual(["keep the logo", undefined]);
     });
   });
+
+  describe("a message queued while a turn runs", () => {
+    const queued = (state: AppState) => (state.queue ?? []).map((message) => message.text);
+    const asked = (state: AppState) => state.items.flatMap((item) => (item.kind === "user" ? [item.text] : []));
+
+    it("waits, saved with the thread, and starts a turn of its own after the running one, one per turn", async () => {
+      const first = gate();
+      const second = gate();
+      const { client, send, allDone, prompts, steers, store } = setup(() => first.opened, () => second.opened, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      await client.until((state) => asked(state).length === 1);
+      send({ type: "send", text: "keep the logo", mode: "queue" });
+      send({ type: "send", text: "and the outro", mode: "queue" });
+      expect(queued(client.state)).toEqual(["keep the logo", "and the outro"]);
+      // Not in the chat until its turn starts.
+      expect(asked(client.state)).toEqual(["cut the intro"]);
+      expect([...store.threads.get("workspace")!.values()][0]!.queue).toMatchObject([{ text: "keep the logo" }, { text: "and the outro" }]);
+      first.open();
+      await client.until((state) => asked(state).length === 2);
+      expect(client.state).toMatchObject({ busy: true });
+      expect(queued(client.state)).toEqual(["and the outro"]);
+      second.open();
+      await allDone();
+      expect(prompts).toEqual(["cut the intro", "keep the logo", "and the outro"]);
+      expect(steers).toEqual([]);
+      expect(queued(client.state)).toEqual([]);
+      expect(asked(client.state)).toEqual(["cut the intro", "keep the logo", "and the outro"]);
+    });
+
+    it("stays when the user interrupts, and its next message starts", async () => {
+      const started = gate();
+      const { client, send, allDone, prompts } = setup((_sink, signal) => {
+        started.open();
+        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+      }, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      send({ type: "send", text: "keep the logo", mode: "queue" });
+      send({ type: "stop" });
+      await allDone();
+      expect(prompts).toEqual(["cut the intro", "keep the logo"]);
+      expect(client.state.items.map((item) => (item.kind === "user" || item.kind === "notice" ? item.text : item.kind))).toEqual([
+        "cut the intro",
+        "Stopped.",
+        "keep the logo",
+      ]);
+    });
+
+    it("can be taken off, steered into the running turn now, or put first", async () => {
+      const started = gate();
+      const { open, opened } = gate();
+      const { client, send, allDone, prompts, steers } = setup(async () => {
+        started.open();
+        await opened;
+      }, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      for (const text of ["shorter", "louder", "brighter"]) send({ type: "send", text, mode: "queue" });
+      const id = (text: string) => client.state.queue!.find((message) => message.text === text)!.id;
+      send({ type: "queue_to_front", id: id("brighter") });
+      expect(queued(client.state)).toEqual(["brighter", "shorter", "louder"]);
+      send({ type: "queue_remove", id: id("shorter") });
+      expect(queued(client.state)).toEqual(["brighter", "louder"]);
+      send({ type: "queue_steer", id: id("louder") });
+      expect(queued(client.state)).toEqual(["brighter"]);
+      expect(steers.map((steer) => steer.text)).toEqual(["louder"]);
+      expect(asked(client.state)).toEqual(["cut the intro", "louder"]);
+      open();
+      await allDone();
+      expect(prompts).toEqual(["cut the intro", "brighter"]);
+    });
+
+    it("is still there after a restart, and steering it then sends it as a turn of its own", async () => {
+      const store = memoryProjectStore([{ project: workspaceProject }]);
+      const { open, opened } = gate();
+      const first = setupWith({ store }, () => opened);
+      first.send({ type: "send", text: "cut the intro" });
+      await first.client.until((state) => asked(state).length === 1);
+      first.send({ type: "send", text: "keep the logo", mode: "queue" });
+
+      const second = setupWith({ store }, async () => {});
+      expect(second.client.state).toMatchObject({ busy: false, queue: [{ text: "keep the logo" }] });
+      second.send({ type: "queue_steer", id: second.client.state.queue![0]!.id });
+      await second.turnDone();
+      // With a summary of the chat: the first turn never got far enough to continue its conversation.
+      expect(second.prompts).toEqual([expect.stringMatching(/\n\nkeep the logo$/)]);
+      expect(second.client.state.queue).toEqual([]);
+      open();
+      await first.allDone();
+    });
+  });
 });
 
 describe("app approvals", () => {

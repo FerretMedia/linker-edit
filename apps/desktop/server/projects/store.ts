@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { folderName } from "../../shared/folder-name.ts";
 import { parseProjectIcon } from "../../shared/project-icon.ts";
 import { parseProjectKind } from "../../shared/project-kind.ts";
-import type { ChatItem, ContextUsage, FigmaLink, LocalLink, ModelChoice, ProjectIcon, ProjectKind, Provider, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
+import type { ChatItem, ContextUsage, FigmaLink, LocalLink, ModelChoice, ProjectIcon, ProjectKind, Provider, QueuedMessage, ResolveLink, ThreadSidebarState } from "../../shared/protocol.ts";
 
 /** A thread as kept on disk, so a restart continues it. The sidebar fields are null in files from before them. */
 export interface SavedThread extends Omit<ThreadSidebarState, "createdAt">, ModelChoice {
@@ -15,6 +15,8 @@ export interface SavedThread extends Omit<ThreadSidebarState, "createdAt">, Mode
   resumeId: string | null;
   items: ChatItem[];
   context: ContextUsage | null;
+  /** Missing in threads saved before there was one. */
+  queue?: QueuedMessage[];
   /** ISO 8601. */
   createdAt: string;
   updatedAt: string;
