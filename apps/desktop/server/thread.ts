@@ -91,6 +91,12 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     turnEndedAt: saved.turnEndedAt ?? null,
   };
   let turn: AbortController | null = null;
+  // Where the running turn is: "starting" until its message is in the chat, "prompted" while the agent works on it.
+  let phase: "starting" | "started" | "prompted" = "starting";
+  // Messages sent during the turn that the agent couldn't take yet: its prompt gets them, or the next turn.
+  let waiting: string[] = [];
+  // What the user asked in the running turn, messages sent during it included, for the edit history.
+  let asked: string[] = [];
   // The running turn's sink, for approvals asked outside the provider session, as by the Resolve guard.
   let activeSink: TurnSink | null = null;
   let saveUserChanges: (() => Promise<void>) | null = null;
@@ -137,8 +143,11 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     return withHistoryContext(await history.recentContext().catch(() => ""), prompt);
   }
 
-  /** A null text only compacts the chat. begin runs once nothing else can refuse the turn; what it returns refuses it. */
-  async function runTurn(text: string | null, compactFirst = false, begin: (() => string | null) | null = null) {
+  /**
+   * A null text only compacts the chat. begin runs once nothing else can refuse the turn; what it returns refuses it.
+   * shown: the text is in the chat already, as messages sent during the turn before are.
+   */
+  async function runTurn(text: string | null, compactFirst = false, begin: (() => string | null) | null = null, shown = false) {
     if (turn || disposed) return;
     if (text === null && !(session.compact && session.resumeId())) return;
     // Resolve does one thing at a time: a render switches timelines and pages while it runs.
@@ -148,6 +157,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     }
     const controller = new AbortController();
     turn = controller;
+    phase = "starting";
     host.changed();
 
     const ask = (tool: string, input: unknown) => {
@@ -165,7 +175,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       turn = null;
       host.release();
       host.changed();
-      if (text !== null) host.refused(begin ? "" : text, refusal ?? "");
+      const back = [text !== null && !begin ? text : "", ...waiting.splice(0)].filter(Boolean).join("\n\n");
+      if (text !== null || back) host.refused(back, refusal ?? "");
       return;
     }
 
@@ -176,7 +187,11 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     updatedAt = new Date().toISOString();
     // Writing in a settled or snoozed thread brings it back, as in T3 Code.
     if (text !== null) sidebar = { ...sidebar, ...unparked(sidebar, updatedAt), lastSentAt: updatedAt };
-    if (text !== null) upsert({ id: randomUUID(), kind: "user", text });
+    if (text !== null && !shown) upsert({ id: randomUUID(), kind: "user", text });
+    // Sent while it started.
+    for (const later of waiting) upsert({ id: randomUUID(), kind: "user", text: later });
+    asked = text === null ? [] : [text];
+    phase = "started";
     if (checked.notice) upsert({ id: randomUUID(), kind: "notice", text: checked.notice, tone: "info" });
     host.changed();
     // Saved now too, so a crash or a closed app mid-turn doesn't lose the message.
@@ -249,6 +264,17 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
 
     const { signal } = controller;
     const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    /** The prompt goes with the messages sent since the turn started; from then on the agent takes them as it works. */
+    async function prompt(to: ProviderSession, primed: string) {
+      const sent = waiting.splice(0);
+      asked.push(...sent);
+      phase = "prompted";
+      try {
+        await to.send([primed, ...sent].join("\n\n"), sink, signal);
+      } finally {
+        phase = "started";
+      }
+    }
     try {
       if (text === null) {
         await turnSession.compact!(sink, signal);
@@ -263,15 +289,15 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
             if (!signal.aborted) sink.notice(`Couldn't compact the chat: ${message(error)}`, "error");
           });
         }
-        const prompt = turnSession.resumeId() ? text : await primeNewSession(text, earlier);
+        const primed = turnSession.resumeId() ? text : await primeNewSession(text, earlier);
         try {
-          if (!signal.aborted) await turnSession.send(prompt, sink, signal);
+          if (!signal.aborted) await prompt(turnSession, primed);
         } catch (error) {
           if (!resumed || produced || signal.aborted || !live() || session !== turnSession) throw error;
           session = host.createSession(provider, chosen);
           resumed = false;
           sink.notice(`Couldn't continue the earlier conversation (${message(error)}), so a new one started with a summary of this chat.`);
-          await session.send(await primeNewSession(text, earlier), sink, signal);
+          await prompt(session, await primeNewSession(asked.join("\n\n"), earlier));
         }
         if (session === turnSession) resumed = false;
       }
@@ -280,7 +306,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     } finally {
       activeSink = null;
       saveUserChanges = null;
-      if (controller.signal.aborted) sink.notice("Stopped.");
+      // Stopped for a message sent meanwhile, the chat says so already.
+      if (controller.signal.aborted && waiting.length === 0) sink.notice("Stopped.");
       for (const item of items) {
         if (item.kind === "tool" && item.status === "running") sink.upsert({ id: item.id, status: "error" });
       }
@@ -289,19 +316,46 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       if (stuck) sink.notice(stuck, "error");
       const actions = [...tools.values()].flatMap(({ name, input }) => writeAction(name, input) ?? []);
       if (host.history() && text !== null && actions.length) {
-        await saveHistory({ provider: turnProvider, prompt: text, actions, summary: reply, thread: id });
+        await saveHistory({ provider: turnProvider, prompt: asked.join("\n\n"), actions, summary: reply, thread: id });
       }
       turn = null;
       updatedAt = new Date().toISOString();
       sidebar = { ...sidebar, turnEndedAt: updatedAt };
       host.release();
+      // Messages sent as it ended start the next turn now, so the thread doesn't show idle in between.
+      if (waiting.length) void runTurn(waiting.splice(0).join("\n\n"), false, null, true);
       host.changed();
       save();
       host.refreshResolve();
     }
   }
 
+  /** A message sent while a turn runs shows where it was said, and changes the turn's course. */
+  function steer(text: string) {
+    if (phase === "starting") {
+      waiting.push(text);
+      return;
+    }
+    upsert({ id: randomUUID(), kind: "user", text });
+    sidebar = { ...sidebar, lastSentAt: new Date().toISOString() };
+    if (session.steer?.(text)) {
+      asked.push(text);
+    } else {
+      waiting.push(text);
+      // An agent that can't take it mid-turn stops, and starts again with it.
+      if (!session.steer && phase === "prompted" && !turn!.signal.aborted) {
+        upsert({ id: randomUUID(), kind: "notice", text: `Stopping so ${AGENTS[provider].label} can follow your new message.`, tone: "info" });
+        turn!.abort();
+        settleAllApprovals(false);
+      }
+    }
+    host.changed();
+    save();
+  }
+
+  /** Stop means stop: messages sent during the turn go too. */
   function stop() {
+    waiting = [];
     turn?.abort();
     settleAllApprovals(false);
   }
@@ -380,7 +434,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       busy: turn !== null,
       waiting: approvals.size > 0,
     }),
-    send: (text: string, compactFirst: boolean, begin?: () => string | null) => void runTurn(text, compactFirst, begin),
+    /** While a turn runs, the message steers it. */
+    send: (text: string, compactFirst: boolean, begin?: () => string | null) => (turn ? steer(text) : void runTurn(text, compactFirst, begin)),
     compact: () => void runTurn(null),
     stop() {
       stop();

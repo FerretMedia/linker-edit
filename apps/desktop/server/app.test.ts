@@ -161,6 +161,8 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   const sessions: Provider[] = [];
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
+  /** Messages Claude sessions took mid-turn. */
+  const steers: string[] = [];
   /** Each send's model and effort, as its session read them. */
   const choices: ModelChoice[] = [];
   const dirs: string[] = [];
@@ -176,7 +178,9 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
       dirs.push(dir);
       let id = resumeId ?? null;
       const name = `${provider}-${sessions.length}`;
-      const send: ProviderSession["send"] = (text, sink, signal) => {
+      // Like Claude's, a send takes messages mid-turn and a compaction doesn't.
+      let steerable = false;
+      const run: ProviderSession["send"] = (text, sink, signal) => {
         prompts.push(text);
         choices.push({ ...choice() });
         id ??= name;
@@ -184,9 +188,25 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
         if (!script) throw new Error("No script left for this send");
         return script(sink, signal);
       };
+      const send: ProviderSession["send"] = async (text, sink, signal) => {
+        steerable = true;
+        try {
+          await run(text, sink, signal);
+        } finally {
+          steerable = false;
+        }
+      };
       return {
         send,
-        ...(provider === "claude" ? { compact: (sink: TurnSink, signal: AbortSignal) => send("/compact", sink, signal) } : {}),
+        ...(provider === "claude"
+          ? {
+              compact: (sink: TurnSink, signal: AbortSignal) => run("/compact", sink, signal),
+              steer: (text: string) => {
+                if (steerable) steers.push(text);
+                return steerable;
+              },
+            }
+          : {}),
         resumeId: () => id,
       };
     },
@@ -223,7 +243,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   /** Every turn is over, including one in a thread the client moved away from or deleted. */
   // Polled: a turn in a thread the client left ends without changing anything this client sees.
   const allDone = () => vi.waitFor(() => expect(app.busy()).toBe(false), { timeout: 5000 });
-  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, choices, dirs, scopes, store };
+  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, steers, choices, dirs, scopes, store };
 }
 
 const efforts = ["low", "medium", "high", "xhigh", "max"];
@@ -354,14 +374,89 @@ describe("app turns", () => {
     expect(client.state.blocked).toBeNull();
   });
 
-  it("ignores a send while a turn is running", async () => {
-    const { open, opened } = gate();
-    const { client, send, turnDone } = setup(() => opened);
-    send({ type: "send", text: "first" });
-    send({ type: "send", text: "second" });
-    open();
-    await turnDone();
-    expect(client.state.items.map((item) => item.kind === "user" && item.text)).toEqual(["first"]);
+  describe("a message sent while a turn runs", () => {
+    const said = (state: AppState) => state.items.map((item) => (item.kind === "user" || item.kind === "notice" || item.kind === "assistant" ? item.text : item.kind));
+
+    it("goes to Claude, which changes course in the same turn, while the approval it waits on stays", async () => {
+      const history = fakeHistory();
+      const answers: boolean[] = [];
+      const { client, send, turnDone, prompts, steers, store } = setupWith({ history }, async (sink) => {
+        sink.upsert({ id: "t1", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
+        answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" }));
+        sink.upsert({ id: "t1", status: "done" });
+      });
+      send({ type: "send", text: "cut the intro" });
+      await client.until((state) => state.approvals.length > 0);
+      send({ type: "send", text: "keep the logo" });
+      expect(said(client.state)).toEqual(["cut the intro", "tool", "keep the logo"]);
+      // Saved with the thread at once, like any message.
+      expect([...store.threads.get("workspace")!.values()][0]!.items.at(-1)).toMatchObject({ kind: "user", text: "keep the logo" });
+      expect(client.state.approvals).toHaveLength(1);
+      send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+      await turnDone();
+      expect(answers).toEqual([true]);
+      expect(prompts).toEqual(["cut the intro"]);
+      expect(steers).toEqual(["keep the logo"]);
+      expect(history.records.at(-1)).toMatchObject({ prompt: "cut the intro\n\nkeep the logo" });
+    });
+
+    it("goes with the turn's prompt when Claude hasn't taken it yet", async () => {
+      const { open, opened } = gate();
+      const { client, send, turnDone, prompts, steers } = setup(async () => {}, () => opened, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      // While the turn starts: in the chat after the turn's own message.
+      send({ type: "send", text: "keep the logo" });
+      await turnDone();
+      send({ type: "send", text: "shorter", compactFirst: true });
+      await client.until((state) => said(state).includes("shorter"));
+      // While it compacts.
+      send({ type: "send", text: "much shorter" });
+      open();
+      await turnDone();
+      expect(prompts).toEqual(["cut the intro\n\nkeep the logo", "/compact", "shorter\n\nmuch shorter"]);
+      expect(steers).toEqual([]);
+      expect(said(client.state)).toEqual(["cut the intro", "keep the logo", "shorter", "much shorter"]);
+    });
+
+    it("stops Codex, which starts again with it, answering the approval it waited on with no", async () => {
+      const answers: boolean[] = [];
+      const { client, send, turnDone, prompts } = setup(
+        async (sink) => void answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" })),
+        async (sink) => sink.upsert({ id: "a1", kind: "assistant", text: "Kept the logo and the outro." }),
+      );
+      send({ type: "set_provider", provider: "codex" });
+      send({ type: "send", text: "cut the intro" });
+      await client.until((state) => state.approvals.length > 0);
+      send({ type: "send", text: "keep the logo" });
+      send({ type: "send", text: "and the outro" });
+      await client.until((state) => said(state).includes("Kept the logo and the outro."));
+      await turnDone();
+      expect(answers).toEqual([false]);
+      expect(prompts).toEqual(["cut the intro", "keep the logo\n\nand the outro"]);
+      expect(said(client.state)).toEqual([
+        "cut the intro",
+        "keep the logo",
+        "Stopping so Codex can follow your new message.",
+        "and the outro",
+        "Kept the logo and the outro.",
+      ]);
+    });
+
+    it("is dropped when the user stops", async () => {
+      const started = gate();
+      const { client, send, turnDone, prompts } = setup((_sink, signal) => {
+        started.open();
+        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+      });
+      send({ type: "set_provider", provider: "codex" });
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      send({ type: "send", text: "keep the logo" });
+      send({ type: "stop" });
+      await turnDone();
+      expect(prompts).toEqual(["cut the intro"]);
+      expect(said(client.state)).toEqual(["cut the intro", "keep the logo", "Stopping so Codex can follow your new message.", "Stopped."]);
+    });
   });
 });
 
@@ -665,10 +760,13 @@ describe("app chats", () => {
     expect(client.toasts.at(-1)).toContain("isn't installed");
 
     send({ type: "send", text: "cut it" });
+    // Sent while the turn starts: it comes back too.
+    send({ type: "send", text: "and the outro" });
     await client.until(() => client.refused.length === 1);
     // Checked once more in case it signed in since, then refused with how to sign in.
     expect(checked.filter((provider) => provider === "claude")).toHaveLength(2);
-    expect(client.refused).toEqual(["cut it"]);
+    expect(client.refused).toEqual(["cut it\n\nand the outro"]);
+    expect(client.state.items).toEqual([]);
     expect(client.toasts.at(-1)).toContain('"claude auth login"');
 
     // Signed in since: the check before the turn finds it.
