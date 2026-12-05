@@ -165,8 +165,14 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       { at: 8, removed: 2 },
     ]);
     expect(json.audio.j_and_l_cuts).toMatchObject({ j: 1, l: 0 });
-    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types/);
+    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types|Tracks turned off/);
     expect(calls()).toEqual([]);
+
+    // Resolve 21.2 has said every track is off on a timeline that plays: the study counts the clips and says so.
+    const misread = (await setup({ ...state, every_track_reads_off: true }).tool<TimelineStudy>("study_timeline", { timeline: "Edit" })).json;
+    expect(misread.timeline).toMatchObject({ video_clips: json.timeline.video_clips, audio_clips: 3 });
+    expect(misread.disabled.tracks_off).toEqual([]);
+    expect(misread.could_not_read.join(" ")).toMatch(/Tracks turned off/);
   });
 
   it("shows timeline frames as small JPEGs, leaving the playhead alone", async () => {

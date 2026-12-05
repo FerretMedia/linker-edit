@@ -459,6 +459,9 @@ class Timeline:
         return self.data.get("track_names", {}).get(f"{kind} {index}", f"{kind.title()} {index}")
 
     def GetIsTrackEnabled(self, kind, index):
+        # STATE "every_track_reads_off": Resolve 21.2 answering off for every track of a timeline that plays.
+        if STATE.get("every_track_reads_off"):
+            return False
         return f"{kind} {index}" not in self.data.get("tracks_off", [])
 
     # An audio track's channel format; blank for other tracks.
