@@ -24,6 +24,8 @@ export interface CaptionMotion {
   scale: number;
   /** How long each part takes, in seconds. */
   seconds: number;
+  /** How long each part takes in frames of the timeline it is on, instead of seconds; null for seconds. */
+  frames: number | null;
   easing: Easing;
 }
 
@@ -95,7 +97,7 @@ export type Design = TextDesign | GraphDesign;
 /** The tool that places each kind of design. */
 const PLACED_BY: Record<Design["kind"], string> = { title: "add_animated_title", caption: "add_captions", graph: "add_fusion" };
 
-const NONE: TitleMotion = { fade: false, slide: null, scale: 1, write_on: false, seconds: 0, easing: "linear", stagger: 0 };
+const NONE: TitleMotion = { fade: false, slide: null, scale: 1, write_on: false, seconds: 0, frames: null, easing: "linear", stagger: 0 };
 
 /** Named motions to start from, for the way in and the way out. */
 export const MOTIONS = {
@@ -342,6 +344,10 @@ const CAPTION_MOTION_FIELDS: { [K in keyof CaptionMotion]: Field<CaptionMotion[K
     parse: (value) => (typeof value === "number" && value >= 0 && value <= 3 ? value : new Problem("is a size from 0 to 3")),
   },
   seconds: number(0, 3, "How long each part takes, in seconds;"),
+  frames: {
+    schema: { type: "integer", description: "How long each part takes in frames of the timeline, instead of seconds: 0 to 180." },
+    parse: (value) => (value === null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 180) ? (value as number | null) : new Problem("is a whole number from 0 to 180")),
+  },
   easing: oneOf(EASINGS, "The pace. overshoot goes a little past and settles back, on a slide or a scale."),
 };
 
@@ -369,7 +375,9 @@ function motion<M extends CaptionMotion>(word: "enter" | "exit", fields: { [K in
       if (name !== undefined && !names.includes(name as MotionName)) return new Problem(`motion is one of ${names.join(", ")}`);
       const changed = changes(fields, rest, `a field of ${word}`);
       if (changed instanceof Problem) return changed;
-      return (base) => ({ ...(name === undefined ? base : named(MOTIONS[name as MotionName][word])), ...changed });
+      // Seconds passed without frames go back to seconds.
+      const seconds = "seconds" in changed && !("frames" in changed) ? { frames: null } : {};
+      return (base) => ({ ...(name === undefined ? base : named(MOTIONS[name as MotionName][word])), ...changed, ...seconds });
     },
   };
 }
