@@ -140,6 +140,7 @@ const sink: TurnSink = {
     console.log(`  ${tone ?? "info"}: ${text}`);
   },
   requestApproval: async () => true,
+  askQuestions: async () => null,
   context: (usage) => usage && console.log(`  context ${usage.usedTokens} of ${usage.maxTokens ?? "?"} tokens`),
 };
 const runQuery: RunQuery = (params) => query({ ...params, options: { ...params.options, model: values.model } });

@@ -1,7 +1,7 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ApprovalMode } from "../../shared/protocol.ts";
+import type { Answers, ApprovalMode } from "../../shared/protocol.ts";
 import { linkerAccountMcpCommand, linkerMcpCommand } from "../agents/commands.ts";
 import { CONTEXT_OVERFLOW_NOTICE, createClaudeSession, type RunQuery } from "./claude.ts";
 import { readFixture, replayQuery } from "./replay.ts";
@@ -27,6 +27,13 @@ function scripted(...turns: unknown[][]) {
     })();
   };
   return { calls, runQuery };
+}
+
+/** The canUseTool the first query got, called the way the SDK calls it. */
+function canUseToolOf(calls: { options: Options }[]) {
+  const canUseTool = calls[0]!.options.canUseTool!;
+  return (tool: string, input: Record<string, unknown>) =>
+    canUseTool(tool, input, { signal: signal(), suggestions: [], toolUseID: "t" } as unknown as Parameters<typeof canUseTool>[2]);
 }
 
 describe("Claude session", () => {
@@ -63,9 +70,7 @@ describe("Claude session", () => {
     const { calls, runQuery } = scripted([]);
     const { sink, approvals } = collectingSink();
     await session(runQuery, "auto").send("go", sink, signal());
-    const canUseTool = calls[0]!.options.canUseTool!;
-    const ask = (tool: string, input: Record<string, unknown>) =>
-      canUseTool(tool, input, { signal: signal(), suggestions: [], toolUseID: "t" } as unknown as Parameters<typeof canUseTool>[2]);
+    const ask = canUseToolOf(calls);
     expect(await ask("mcp__resolve__run_script", { script: "result = project.GetName()" })).toMatchObject({ behavior: "allow" });
     expect(approvals).toEqual([]);
     expect(await ask("mcp__resolve__run_script", { script: 'resolve.GetProjectManager().LoadProject("Other")' })).toMatchObject({ behavior: "deny" });
@@ -74,6 +79,32 @@ describe("Claude session", () => {
     expect(approvals).toEqual([]);
     expect(calls[0]!.options.disallowedTools).toContain("mcp__resolve__run_script_unsafe");
     expect(calls[0]!.options.disallowedTools).toContain("mcp__resolve__launch_resolve");
+  });
+
+  it.each<ApprovalMode>(["ask", "auto"])("in %s mode puts Claude's questions to the user, never as an approval", async (mode) => {
+    const input = {
+      questions: [
+        {
+          question: "Which cut?",
+          header: "Cut",
+          options: [
+            { label: "Short", description: "30 seconds", preview: "00:00 Hook\n00:20 Logo" },
+            { label: "Long", description: "2 minutes" },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+    let reply: Answers | null = { "Which cut?": "Short" };
+    const { calls, runQuery } = scripted([]);
+    const { sink, approvals, asked } = collectingSink(() => true, () => reply);
+    await session(runQuery, mode).send("go", sink, signal());
+    const ask = canUseToolOf(calls);
+    expect(await ask("AskUserQuestion", input)).toEqual({ behavior: "allow", updatedInput: { ...input, answers: { "Which cut?": "Short" } } });
+    reply = null;
+    expect(await ask("AskUserQuestion", input)).toMatchObject({ behavior: "deny" });
+    expect(asked).toEqual([input.questions, input.questions]);
+    expect(approvals).toEqual([]);
   });
 
   it.each<[ApprovalMode, string, boolean]>([
