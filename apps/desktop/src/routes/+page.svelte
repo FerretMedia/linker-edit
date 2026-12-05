@@ -201,6 +201,15 @@
     // Narrowed again after growing past it, the window shows the chat first.
     if (sidebarLayout === "inline") drawerOpen = false;
   });
+  // The panel a sheet shows, kept while it slides out so it doesn't empty first.
+  let sheetPanel = $state<ProjectPanel | null>(null);
+  $effect(() => {
+    if (panel) sheetPanel = panel;
+    else {
+      const timer = setTimeout(() => (sheetPanel = null), 200);
+      return () => clearTimeout(timer);
+    }
+  });
   /** A sidebar action that opens a thread, a page or a dialog closes the drawer first. */
   const fromDrawer =
     <A extends unknown[]>(action: (...args: A) => void) =>
@@ -956,7 +965,7 @@
     </main>
 
     {#if panelLayout === "inline"}
-      {@render sidePanel()}
+      {@render sidePanel(panel)}
     {/if}
   </div>
 
@@ -968,18 +977,18 @@
   {#if panelLayout === "sheet"}
     <Sheet
       side="right"
-      label={PANELS.find((candidate) => candidate.name === panel)?.label ?? "Panel"}
+      label={PANELS.find((candidate) => candidate.name === sheetPanel)?.label ?? "Panel"}
       open={!!app && !!panel && panels.includes(panel)}
       onClose={() => (panel = null)}
     >
-      {@render sidePanel()}
+      {@render sidePanel(sheetPanel)}
     </Sheet>
   {/if}
 
-  {#snippet sidePanel()}
-    {#if !app || !panel || !panels.includes(panel)}
+  {#snippet sidePanel(shown: ProjectPanel | null)}
+    {#if !app || !shown || !panels.includes(shown)}
       <!-- Nothing to show beside the chat. -->
-    {:else if panel === "history" && app.projectId}
+    {:else if shown === "history" && app.projectId}
       <HistoryPanel
         entries={historyEntries}
         projectId={app.projectId}
@@ -991,7 +1000,7 @@
         onRestore={restore}
         onPreview={(id, commit) => openPreview({ id, commit })}
       />
-    {:else if panel === "file"}
+    {:else if shown === "file"}
       {#key app.projectId}
         <ProjectFilePanel
           file={projectFile}
@@ -999,7 +1008,7 @@
           onClose={() => (panel = null)}
         />
       {/key}
-    {:else if panel === "graphic"}
+    {:else if shown === "graphic"}
       <GraphicPreview
         {graphic}
         worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
@@ -1010,7 +1019,7 @@
         onRestore={(backup) => app?.projectId && server.send({ type: "restore_template", projectId: app.projectId, backup })}
         onClose={() => (panel = null)}
       />
-    {:else if panel === "preview"}
+    {:else if shown === "preview"}
       <PreviewPanel
         projectId={app.projectId}
         preview={app.preview}
