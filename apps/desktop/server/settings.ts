@@ -15,8 +15,11 @@ export interface Settings {
   defaultProvider?: Provider;
   /** Quiet threads settle by themselves after this many days; null never. Missing is AUTO_SETTLE_DAYS.default. */
   autoSettleAfterDays?: number | null;
-  /** An agent missing here is on; its new threads start with its model and effort, or its default ones. hiddenModels are left out of the composer's menu. */
-  agents?: Partial<Record<Provider, { enabled?: boolean; hiddenModels?: string[] } & ModelChoice>>;
+  /**
+   * An agent missing here is on; its new threads start with its model and effort, or its default ones. hiddenModels are
+   * left out of the composer's menu; favoriteModels are listed at its top, in the order they were starred.
+   */
+  agents?: Partial<Record<Provider, { enabled?: boolean; hiddenModels?: string[]; favoriteModels?: string[] } & ModelChoice>>;
   /** This computer in the Resolve locks of projects on Google Drive; made the first time it's needed. */
   computerId?: string;
 }
@@ -37,6 +40,8 @@ export interface SettingsStore {
 
 const APPROVAL_MODES = new Set<unknown>(["ask", "auto"]);
 export const isFollowUp = (value: unknown): value is FollowUp => value === "steer" || value === "queue";
+
+const modelIds = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && id.trim() !== "") : []);
 
 /** Reads only what it knows; a missing or broken file is no settings, never an error that stops the app. */
 export function fileSettings(file: string, onError: (error: unknown) => void = console.error): SettingsStore {
@@ -60,14 +65,16 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     const agents: Settings["agents"] = {};
     for (const [provider, value] of Object.entries(values.agents && typeof values.agents === "object" ? values.agents : {})) {
       if (!isProvider(provider) || !value || typeof value !== "object") continue;
-      const { enabled, model, effort, hiddenModels } = value as { enabled?: unknown; model?: unknown; effort?: unknown; hiddenModels?: unknown };
-      const hidden = Array.isArray(hiddenModels) ? hiddenModels.filter((id): id is string => typeof id === "string" && id.trim() !== "") : [];
+      const { enabled, model, effort, hiddenModels, favoriteModels } = value as Record<string, unknown>;
+      const hidden = modelIds(hiddenModels);
+      const favorites = modelIds(favoriteModels);
       // Each field on its own: a broken effort doesn't lose the model.
       const agent = {
         ...(typeof enabled === "boolean" ? { enabled } : {}),
         ...modelChoice({ model }),
         ...modelChoice({ effort }),
         ...(hidden.length ? { hiddenModels: hidden } : {}),
+        ...(favorites.length ? { favoriteModels: favorites } : {}),
       };
       if (Object.keys(agent).length > 0) agents[provider] = agent;
     }

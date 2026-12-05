@@ -81,6 +81,8 @@ export interface AgentStatus {
   newThreads?: ModelChoice;
   /** Model ids left out of the composer's menu; it still shows the new-thread model and the open thread's. Missing from older servers. */
   hiddenModels?: string[];
+  /** Model ids starred to the top of the composer's menu, in the order they were starred. Missing from older servers. */
+  favoriteModels?: string[];
 }
 
 /**
@@ -868,6 +870,8 @@ export type ClientMessage =
   | ({ type: "set_agent_defaults" } & ModelSelection)
   /** Shows or hides a model in the composer's menu; the model new threads start with can't be hidden. */
   | { type: "set_model_hidden"; provider: Provider; model: string; hidden: boolean }
+  /** Stars a model to the top of the composer's menu, or unstars it. */
+  | { type: "set_model_favorite"; provider: Provider; model: string; favorite: boolean }
   /** Checks again whether each agent that's on works and is signed in. */
   | { type: "check_agents" }
   /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */

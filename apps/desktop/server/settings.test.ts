@@ -18,7 +18,7 @@ describe("settings", () => {
   it("keeps what this computer is for, which agents are on and what their new threads run, next to the approval mode, and reads the old Resolve switch as roles", () => {
     const file = tempFile();
     const agents = {
-      claude: { enabled: true, model: "claude-fable-5-2", effort: "max", hiddenModels: ["claude-opus-4-6"] },
+      claude: { enabled: true, model: "claude-fable-5-2", effort: "max", hiddenModels: ["claude-opus-4-6"], favoriteModels: ["claude-fable-5-2", "claude-opus-5-5"] },
       codex: { enabled: false },
       antigravity: { enabled: true, effort: "low" },
     };
@@ -62,13 +62,15 @@ describe("settings", () => {
       file,
       JSON.stringify({
         agents: {
-          codex: { enabled: false, model: 5, effort: "high", hiddenModels: ["gpt-5.6-terra", 5, " ", null] },
+          codex: { enabled: false, model: 5, effort: "high", hiddenModels: ["gpt-5.6-terra", 5, " ", null], favoriteModels: [null, "gpt-6-luna", ""] },
           claude: null,
-          antigravity: { model: " ", hiddenModels: "gemini-4-neon" },
+          antigravity: { model: " ", hiddenModels: "gemini-4-neon", favoriteModels: [] },
         },
       }),
     );
-    expect(fileSettings(file).load()).toEqual({ agents: { codex: { enabled: false, effort: "high", hiddenModels: ["gpt-5.6-terra"] } } });
+    expect(fileSettings(file).load()).toEqual({
+      agents: { codex: { enabled: false, effort: "high", hiddenModels: ["gpt-5.6-terra"], favoriteModels: ["gpt-6-luna"] } },
+    });
     fs.writeFileSync(file, JSON.stringify({ autoSettleAfterDays: null }));
     expect(fileSettings(file).load()).toEqual({ autoSettleAfterDays: null });
   });

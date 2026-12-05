@@ -51,27 +51,28 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   // The recorded turn ends with about 45K of Claude's 1M-token window in use.
   await expect(page.getByRole("button", { name: "Context: 4% used" })).toBeVisible();
 
-  // The thread's next message goes to the model and effort picked in the composer.
-  const model = page.getByTitle("Agent and model");
-  const effort = page.getByTitle(/^Effort/);
-  await expect(model).toHaveText("Opus 5.5");
-  await model.click();
-  await page.getByRole("menuitemradio", { name: "Fable 5.2" }).click();
-  // An effort is sent with the model the composer shows, so the pick has to be back from the server first.
-  await expect(model).toHaveText("Fable 5.2");
-  await effort.click();
-  await page.getByRole("menuitemradio", { name: "Max" }).click();
-  await expect(model).toHaveText("Fable 5.2");
-  await expect(effort).toHaveText("Max");
+  // The thread's next message goes to the model and effort picked in the composer's picker.
+  const picker = page.getByTitle("Agent, model and effort");
+  const dialog = page.getByRole("dialog", { name: "Model and effort" });
+  await expect(picker).toHaveAccessibleName("Opus 5.5");
+  await picker.click();
+  await dialog.getByRole("option", { name: "Fable 5.2, Claude" }).click();
+  // The effort column follows the model once the server has switched the thread to it, and takes focus.
+  await expect(picker).toHaveAccessibleName("Fable 5.2");
+  await expect(dialog.getByRole("radio", { name: "Default" })).toBeFocused();
+  await dialog.getByRole("radio", { name: "Max" }).click();
+  await expect(picker).toHaveAccessibleName("Fable 5.2, Max");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 
   // A new thread starts empty, on the agent's default model; the first one is still there to go back to.
   const sidebar = page.getByRole("navigation");
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await expect(page.getByText("What are we editing?")).toBeVisible();
-  await expect(model).toHaveText("Opus 5.5");
+  await expect(picker).toHaveAccessibleName("Opus 5.5");
   await sidebar.getByRole("button", { name: /Check whether Resolve is reachable/ }).click();
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();
-  await expect(effort).toHaveText("Max");
+  await expect(picker).toHaveAccessibleName("Fable 5.2, Max");
 });
 
 test.describe("Claude's questions", () => {
@@ -149,4 +150,39 @@ test.describe("Claude's questions", () => {
     await expect(tool).not.toContainText("Running");
     await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   });
+});
+
+test("a starred model is listed under Favorites in the composer's picker, also after a reload", async ({ page }) => {
+  await page.goto("/");
+  const picker = page.getByTitle("Agent, model and effort");
+  const dialog = page.getByRole("dialog", { name: "Model and effort" });
+  const favorites = dialog.getByRole("button", { name: "Favorites", exact: true });
+  const claude = dialog.getByRole("button", { name: "Claude", exact: true });
+  const opus = dialog.getByRole("option", { name: "Opus 5.5, Claude" });
+  await picker.click();
+  await expect(claude).toHaveAttribute("aria-pressed", "true");
+
+  // Starring keeps the picker open, and the model stays under Claude too.
+  await dialog.getByRole("button", { name: "Add Opus 5.5 to favorites" }).click();
+  await expect(dialog.getByRole("button", { name: "Remove Opus 5.5 from favorites" })).toBeVisible();
+  await expect(opus).toBeVisible();
+  await favorites.click();
+  await expect(dialog.getByRole("option")).toHaveCount(1);
+  await expect(opus).toBeVisible();
+
+  // It opens on Favorites once there are some.
+  await page.reload();
+  await picker.click();
+  await expect(favorites).toHaveAttribute("aria-pressed", "true");
+  await expect(opus).toBeVisible();
+
+  // Unstarred, it stays put until the picker closes.
+  await dialog.getByRole("button", { name: "Remove Opus 5.5 from favorites" }).click();
+  await expect(dialog.getByRole("button", { name: "Add Opus 5.5 to favorites" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await picker.click();
+  await expect(claude).toHaveAttribute("aria-pressed", "true");
+  await favorites.click();
+  await expect(dialog.getByRole("option")).toHaveCount(0);
+  await expect(dialog.getByText("No favorites yet")).toBeVisible();
 });

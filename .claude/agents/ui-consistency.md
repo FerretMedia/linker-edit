@@ -17,7 +17,7 @@ violation obvious, there is no finding.
 
 The UI's building blocks are in `apps/desktop/src/lib/components`: `Dialog`, `Segmented`,
 `Switch`, `RowMenu`, `SettingsGroup` and `SettingsRow`, `FolderPicker`,
-`ProviderPicker`, `WorkingIndicator`.
+`ModelPicker`, `WorkingIndicator`.
 
 - Flag markup that rebuilds one of these: a hand-made modal, toggle, segmented
   control, row menu, settings row or folder field.

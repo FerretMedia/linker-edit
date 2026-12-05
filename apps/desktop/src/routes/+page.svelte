@@ -890,6 +890,7 @@
               onToggleCompactChip={() => (fullFor = compactChip === "compact" ? (app.context?.cacheExpiresAt ?? null) : null)}
               onStop={() => server.send({ type: "stop" })}
               onSelectProvider={selectProvider}
+              onFavoriteModel={(provider, model, favorite) => server.send({ type: "set_model_favorite", provider, model, favorite })}
               onSetApprovalMode={(mode) => server.send({ type: "set_approval_mode", mode })}
             />
           </div>

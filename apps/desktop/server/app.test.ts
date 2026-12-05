@@ -1150,6 +1150,32 @@ describe("app chats", () => {
     expect(hidden()).toEqual([]);
   });
 
+  it("stars models of different agents in the order they were starred, and keeps them across a restart", async () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const first = setupWith({ probeAgent: listsModels, settings });
+    await modelsListed(first.client);
+    const favorites = (state: AppState) => Object.fromEntries((state.agents ?? []).map((agent) => [agent.provider, agent.favoriteModels]));
+
+    first.send({ type: "set_model_favorite", provider: "codex", model: "gpt-5.6-terra", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-haiku-4-5-20251001", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-fable-5-2", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-opus-5-5", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-fable-5-2", favorite: false });
+    const starred = { claude: ["claude-haiku-4-5-20251001", "claude-opus-5-5"], codex: ["gpt-5.6-terra"], antigravity: [] };
+    expect(favorites(first.client.state)).toEqual(starred);
+    expect(saved.agents).toEqual({
+      claude: { enabled: true, favoriteModels: ["claude-haiku-4-5-20251001", "claude-opus-5-5"] },
+      codex: { enabled: true, favoriteModels: ["gpt-5.6-terra"] },
+      antigravity: { enabled: true },
+    });
+    expect(first.client.toasts).toEqual([]);
+    first.disconnect();
+
+    const second = setupWith({ settings });
+    expect(favorites(second.client.state)).toEqual(starred);
+  });
+
   it("starts a fresh session when the provider changes, and only then", async () => {
     const { client, send, sessions } = setup();
     send({ type: "set_provider", provider: "claude" });
