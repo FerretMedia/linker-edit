@@ -637,7 +637,7 @@ const tools: ResolveTool[] = [
     name: "render_timeline",
     kind: "write",
     description:
-      "Renders a timeline to a file, by default an H.264 MP4 at the timeline's size in the working folder's renders/ folder, and waits until it's done. Puts Resolve's timeline, page and render settings back after. Use a preset, or format, codec and size, and optionally a frame range.",
+      "Renders a timeline to a file, by default an H.264 MP4 at the timeline's size in the working folder's renders/ folder, and waits until it's done. Puts Resolve's timeline, page and render settings back after. Use a preset, or format, codec and size, and optionally a frame range. Pass loudness to deliver at a loudness target, which Resolve itself can't: the brand's, or -14 LUFS and -1 dBTP for YouTube and streaming.",
     inputSchema: {
       type: "object",
       properties: {
@@ -652,6 +652,16 @@ const tools: ResolveTool[] = [
         audio_only: { type: "boolean" },
         name: { type: "string", description: "File name without extension. Defaults to the timeline's name." },
         dir: { type: "string", description: "Absolute output folder. Defaults to renders/ in the working folder." },
+        loudness: {
+          type: "object",
+          description:
+            'After rendering, ffmpeg measures the sound and brings it to this target: one gain change when that keeps true peaks under true_peak, otherwise loudnorm\'s limiter and compression ("dynamic"). The picture is copied untouched; the sound is encoded again. Returns the loudness before and after.',
+          properties: {
+            lufs: { type: "number", description: "Integrated loudness, like -14." },
+            true_peak: { type: "number", description: "Highest true peak in dBTP. Defaults to -1." },
+          },
+          required: ["lufs"],
+        },
       },
     },
   },

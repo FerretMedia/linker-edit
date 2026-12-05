@@ -414,6 +414,45 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(fs.existsSync(path.join(project, "renders", "AI - Cut.mp4"))).toBe(false);
   });
 
+  it.skipIf(!ffmpeg)("meets a loudness target after rendering, with a limiter where peaks need one, and the picture untouched", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-loudness-"));
+    const make = (name: string, audio: string) => {
+      const file = path.join(dir, name);
+      execFileSync(ffmpeg!, [
+        "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "testsrc=size=160x90:rate=25:duration=10",
+        "-f", "lavfi", "-i", `aevalsrc='${audio}':s=48000:d=10`,
+        "-map", "0:v", "-map", "1:a", "-ac", "2", "-c:v", "libx264", "-c:a", "aac", "-b:a", "192k", file,
+      ]);
+      return file;
+    };
+    const picture = (file: string) => execFileSync(ffmpeg!, ["-hide_banner", "-loglevel", "error", "-i", file, "-map", "0:v", "-c", "copy", "-f", "md5", "-"], { encoding: "utf8" });
+    type Measured = { lufs: number; true_peak: number };
+    type Rendered = { file: string; loudness: { before: Measured; after: Measured; normalization: string } };
+
+    // A quiet tone that gets louder every three seconds: one gain change brings it to -14 LUFS.
+    const quiet = make("quiet.mp4", "0.02*(1+gt(mod(t,6),3))*sin(2*PI*440*t)");
+    const evened = await setup({ ...STATE, render_source: quiet }).tool<Rendered>("render_timeline", { timeline: "AI - Cut", loudness: { lufs: -14 } });
+    const { before, after, normalization } = evened.json.loudness;
+    expect(before.lufs).toBeLessThan(-30);
+    expect(Math.abs(after.lufs - -14)).toBeLessThanOrEqual(0.5);
+    expect(after.true_peak).toBeLessThanOrEqual(-1);
+    expect(normalization).toBe("linear");
+    expect(picture(evened.json.file)).toBe(picture(quiet));
+
+    // A quiet bed with a loud click every two seconds: one gain change would push the clicks past -1 dBTP.
+    const clicks = make("clicks.mp4", "0.03*sin(2*PI*440*t)+lt(mod(t,2),0.01)*0.9*sin(2*PI*2000*t)");
+    const limited = await setup({ ...STATE, render_source: clicks }).tool<Rendered>("render_timeline", { timeline: "AI - Cut", loudness: { lufs: -14, true_peak: -1 } });
+    const loud = limited.json.loudness.before;
+    expect(loud.true_peak + (-14 - loud.lufs)).toBeGreaterThan(-1);
+    expect(Math.abs(limited.json.loudness.after.lufs - -14)).toBeLessThanOrEqual(0.5);
+    expect(limited.json.loudness.after.true_peak).toBeLessThanOrEqual(-1);
+    expect(limited.json.loudness.normalization).toBe("dynamic");
+    expect(picture(limited.json.file)).toBe(picture(clicks));
+
+    expect(await refusal(setup().tool("render_timeline", { loudness: { lufs: 3 } }))).toMatch(/^loudness takes lufs/);
+  }, 60_000);
+
   it("renders audio only, and with a preset", async () => {
     const { tool, calls } = setup();
     const audio = await tool<{ file: string }>("render_timeline", { timeline: "t2", audio_only: true, name: "mix" });
