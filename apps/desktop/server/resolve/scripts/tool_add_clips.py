@@ -13,6 +13,24 @@ first = call(t, "GetStartFrame")
 early = [s for s in (float(c["start"]) for c in clips if c.get("start") is not None) if first is not None and s < first]
 if early:
     raise Refused(f"A clip can't start at frame {early[0]:.12g}: this timeline's first frame is {first}. Nothing was added.")
+# Clips with a source range and no start go back to back after the timeline's last clip, one run per track. Resolve
+# appending them rounds each one's length to whole frames, and the rounding adds up: 25 fps pieces on a 59.94
+# timeline drifted by frames. Here each start and length is the exact time laid before it, rounded once, and the
+# source end follows from the length.
+fps = float(call(t, "GetSetting", "timelineFrameRate") or 24)
+after = max((call(item, "GetEnd") for kind in ("video", "audio") for _, item in track_items(t, kind)), default=first)
+laid = {}
+for clip in clips:
+    if clip.get("start") is not None or clip.get("source_start") is None or clip.get("source_end") is None:
+        continue
+    rate = float(call(media[str(clip["media"])], "GetClipProperty", "FPS") or fps)
+    run = (clip.get("type") or "both", clip.get("track") or 1)
+    before = laid.get(run, 0.0)
+    laid[run] = before + (float(clip["source_end"]) - float(clip["source_start"])) / rate
+    start, end = round(before * fps), round(laid[run] * fps)
+    clip["start"] = after + start
+    clip["source_start"] = round(float(clip["source_start"]))
+    clip["source_end"] = clip["source_start"] + (end - start) * rate / fps
 infos = []
 for clip in clips:
     kind = clip.get("type") or "both"

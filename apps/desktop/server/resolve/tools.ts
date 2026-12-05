@@ -238,7 +238,7 @@ const tools: ResolveTool[] = [
     name: "add_clips",
     kind: "write",
     description:
-      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one.',
+      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one; clips with a source range and no start go back to back, each placed from the exact time before it so a run of pieces stays in time.',
     inputSchema: {
       type: "object",
       properties: {
@@ -249,7 +249,7 @@ const tools: ResolveTool[] = [
             type: "object",
             properties: {
               media: { type: "string", description: "Media pool item id." },
-              source_start: { type: "number", description: "First frame of the media to use." },
+              source_start: { type: "number", description: "First frame of the media to use. Without start, pass it unrounded (seconds × fps)." },
               source_end: { type: "number", description: "End frame in the media, as get_timeline reports it." },
               start: { type: "number", description: "Timeline frame to place it at, counted as in get_timeline. A timeline begins at its start_frame, which is hardly ever 0." },
               track: { type: "integer", description: "Track number, starting at 1. Missing tracks are added." },
