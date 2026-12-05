@@ -388,6 +388,11 @@ const tools: ResolveTool[] = [
         min_silence: { type: "number", description: "Shortest pause to report, in seconds. Defaults to 0.5." },
         threshold_db: { type: "number", description: "Quieter than this counts as silence, in dB. Defaults to -35; use -45 for quiet rooms, -25 for noisy ones." },
         padding: { type: "number", description: "Seconds of each silence kept next to speech, so cuts don't clip words. Defaults to 0.1." },
+        speech_band: {
+          type: "boolean",
+          description:
+            "Listens only to a voice's frequencies, about 300 to 3400 Hz, so bass from music or a PA, rumble and wind don't count as sound. For loud places such as festivals and events, when it finds no silences otherwise. Noise in the voice's own range, such as a talking crowd, still counts.",
+        },
       },
       required: ["files"],
     },

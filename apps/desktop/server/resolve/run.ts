@@ -659,7 +659,12 @@ const HANDLERS: Record<string, Handler> = {
     const files = strings(input.files);
     if (files.length === 0) throw new Error("Pass at least one file path in files.");
     const ffmpeg = ffmpegOf(context);
-    const options = { minSilence: num(input.min_silence) ?? 0.5, thresholdDb: num(input.threshold_db) ?? -35, padding: num(input.padding) ?? 0.1 };
+    const options = {
+      minSilence: num(input.min_silence) ?? 0.5,
+      thresholdDb: num(input.threshold_db) ?? -35,
+      padding: num(input.padding) ?? 0.1,
+      speechBand: input.speech_band === true,
+    };
     return Promise.all(
       files.map(async (file) => {
         try {
