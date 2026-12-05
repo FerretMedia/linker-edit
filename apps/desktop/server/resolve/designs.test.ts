@@ -44,7 +44,7 @@ describe("designs", () => {
     expect(changeDesign(framed, "Loud", { enter: { seconds: 0.2 } }).enter).toMatchObject({ seconds: 0.2, frames: null });
     expect(() => changeDesign(STOCK.clean, "X", { enter: { frames: 2.5 } })).toThrow("enter frames is a whole number from 0 to 180.");
     expect(() => changeDesign(STOCK.clean, "X", { accent: "#FFFFFF", enter: { write_on: true, stagger: 1 } })).toThrow(
-      /^accent isn't a field of a caption design; they are font, .*, words, lines, highlight, reveal, enter, exit\. enter write_on isn't a field of enter; they are fade, slide, scale, seconds, easing. stagger isn't a field of enter;/,
+      /^accent isn't a field of a caption design; they are font, .*, words, lines, highlight, reveal, enter, exit\. enter write_on isn't a field of enter; they are fade, slide, scale, seconds, frames, easing\. stagger isn't a field of enter;/,
     );
     expect(() => changeDesign(STOCK.clean, "X", { exit: { motion: "typewriter" } })).toThrow("exit motion is one of slide, fade, pop, none.");
   });
