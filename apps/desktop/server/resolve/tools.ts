@@ -391,7 +391,7 @@ const tools: ResolveTool[] = [
         speech_band: {
           type: "boolean",
           description:
-            "Listens only to a voice's frequencies, about 300 to 3400 Hz, so bass from music or a PA, rumble and wind don't count as sound. For loud places such as festivals and events, when it finds no silences otherwise. Noise in the voice's own range, such as a talking crowd, still counts.",
+            "Listens only to a voice's frequencies, about 300 to 3400 Hz, so bass from music or a PA, rumble and wind don't count as sound. For loud places such as festivals and events, when it finds no silences otherwise; still none, with threshold_db -30 too. Noise in the voice's own range, such as a talking crowd, still counts.",
         },
       },
       required: ["files"],
