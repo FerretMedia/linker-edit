@@ -6,7 +6,7 @@ description: Any animation in the picture as a Fusion comp the user can change, 
 
 # Fusion animation
 
-`add_fusion` builds a Fusion comp from Fusion's own tools, wired as you say. The user opens it on the Fusion page and changes anything; what you publish is in the Inspector. Lower thirds, title cards and captions are quicker with `titles-and-captions`.
+`add_fusion` builds a Fusion comp from Fusion's own tools, wired as you say. The user opens it on the Fusion page and changes anything, its tools named as you named them. Lower thirds, title cards and captions are quicker with `titles-and-captions`.
 
 ## The loop
 
@@ -39,7 +39,7 @@ description: Any animation in the picture as a Fusion comp the user can change, 
 - A tool's name is yours: a letter, then letters, digits or _. MediaIn1, MediaOut1 and Template are taken.
 - "type" is Fusion's RegID, case and all: TextPlus, not Text+. Reactor's Fuses (Fuse.Name) and OpenFX plugins work when this computer has them.
 - "output" is the tool whose image is the result. An input you leave out keeps Fusion's default.
-- "controls" publish an input, or a row of them such as a color's Red, Green and Blue, to the Inspector under a name. `values` sets them by name for one placement: a list for a row.
+- "controls" name an input, or a row of them such as a color's Red, Green and Blue. `values` sets them by name for one placement: a list for a row. A design saved with `save_design` shows them in its Inspector.
 - "ease" sets the pace of every keyframe that doesn't name one.
 
 Values:

@@ -107,12 +107,12 @@ const tools: ResolveTool[] = [
     name: "get_timeline",
     kind: "read",
     description:
-      'A timeline\'s clips per track and its markers. Each clip has id, name, start and end (timeline frames, end exclusive), source_start and source_end (frames in its media) and media (a media pool id; "media" at the top maps ids to name, file path and fps). Marker frames count from the timeline\'s first frame. Narrow long timelines with track_type, track and a frame range.',
+      'A timeline\'s clips per track, its subtitles and its markers. Each clip has id, name, start and end (timeline frames, end exclusive), source_start and source_end (frames in its media) and media (a media pool id; "media" at the top maps ids to name, file path and fps). Each subtitle has id, start, end and text. Marker frames count from the timeline\'s first frame. Narrow long timelines with track_type, track and a frame range.',
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
-        track_type: { type: "string", enum: ["video", "audio"], description: "Only video or only audio tracks." },
+        track_type: { type: "string", enum: ["video", "audio", "subtitle"], description: "Only video, audio or subtitle tracks." },
         track: { type: "integer", description: "Only this track number, starting at 1." },
         from_frame: { type: "integer", description: "Only clips that end at or after this timeline frame." },
         to_frame: { type: "integer", description: "Only clips that start at or before this timeline frame." },
@@ -184,7 +184,10 @@ const tools: ResolveTool[] = [
         name: { type: "string" },
         width: { type: "integer" },
         height: { type: "integer" },
-        frame_rate: { type: "number", description: "Only settable on a new, empty timeline." },
+        frame_rate: {
+          type: "number",
+          description: "Frames per second, like 25, 29.97 or 59.94. The result has the rate Resolve set; refused_settings lists what it wouldn't take.",
+        },
         start_timecode: { type: "string", description: 'Like "01:00:00:00".' },
         replaces: {
           type: "string",
@@ -199,7 +202,7 @@ const tools: ResolveTool[] = [
     name: "duplicate_timeline",
     kind: "write",
     description:
-      'Copies a timeline to a new one and opens the copy. Once the user is happy with the copy, they can make it the main timeline.',
+      'Copies a timeline to a new one and opens the copy. Every clip on the copy has a new id: read them with get_timeline before changing clips. Once the user is happy with the copy, they can make it the main timeline.',
     inputSchema: {
       type: "object",
       properties: { timeline: timelineRef, name: { type: "string", description: 'Defaults to "<timeline> copy".' } },
@@ -237,7 +240,7 @@ const tools: ResolveTool[] = [
     name: "add_clips",
     kind: "write",
     description:
-      'Puts media pool clips on a timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one.',
+      'Puts media pool clips on a timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one; clips with a source range and no start go back to back, each placed from the exact time before it so a run of pieces stays in time. A subtitle file (an .srt from import_media) goes on a subtitle track, its first subtitle at start and the rest after it as the file times them; the result lists each subtitle. one_channel lists the clips whose sound is on one channel only, as a mic plugged into one side records it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -248,11 +251,11 @@ const tools: ResolveTool[] = [
             type: "object",
             properties: {
               media: { type: "string", description: "Media pool item id." },
-              source_start: { type: "number", description: "First frame of the media to use." },
-              source_end: { type: "number", description: "End frame in the media, as get_timeline reports it." },
+              source_start: { type: "number", description: "First frame of the media to use. Without start, pass it unrounded (seconds × fps)." },
+              source_end: { type: "number", description: "End frame in the media, as get_timeline reports it. A still image is source_end - source_start frames long." },
               start: { type: "number", description: "Timeline frame to place it at, counted as in get_timeline. A timeline begins at its start_frame, which is hardly ever 0." },
               track: { type: "integer", description: "Track number, starting at 1. Missing tracks are added." },
-              type: { type: "string", enum: ["video", "audio", "both"], description: 'Which part of the clip. Defaults to "both".' },
+              type: { type: "string", enum: ["video", "audio", "both", "subtitle"], description: 'Which part of the clip. Defaults to "subtitle" for a subtitle file and "both" for the rest.' },
             },
             required: ["media"],
           },
@@ -265,7 +268,7 @@ const tools: ResolveTool[] = [
   {
     name: "remove_clips",
     kind: "write",
-    description: "Takes clips off a timeline. Their media stays in the media pool.",
+    description: "Takes clips and subtitles off a timeline and opens it. Their media stays in the media pool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -280,7 +283,7 @@ const tools: ResolveTool[] = [
     name: "set_clip_properties",
     kind: "write",
     description:
-      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off.',
+      'Sets clip properties on a timeline\'s clips and opens it, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). Pan and Tilt move clips in timeline pixels, except Tilt on a timeline whose shape isn\'t the project\'s: there one unit moves tilt_pixels_per_unit pixels, so divide the pixels you want by it. enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
     inputSchema: {
       type: "object",
       properties: {
@@ -290,6 +293,18 @@ const tools: ResolveTool[] = [
         fade_in: { type: "integer", minimum: 0, description: "Frames to fade in over: sound on an audio clip, from black on a video clip. 0 takes it away." },
         fade_out: { type: "integer", minimum: 0, description: "Frames to fade out over." },
         enabled: { type: "boolean" },
+        speed: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description:
+            "Percent: 200 plays twice as fast, 50 at half speed. A faster clip is trimmed to play the same part of its media and leaves a gap after it; a slower one keeps its length and plays less, unless ripple.",
+        },
+        ripple: { type: "boolean", description: "With speed: the clip takes the length the new speed gives it, and the clips after it on its track move to close the gap or make room." },
+        audio_channel: {
+          type: "integer",
+          minimum: 1,
+          description: "Audio clips: plays this channel of the clip's file on both sides, for a mic recorded on one channel (add_clips' one_channel says which).",
+        },
       },
       required: ["item_ids"],
     },
@@ -387,6 +402,11 @@ const tools: ResolveTool[] = [
         min_silence: { type: "number", description: "Shortest pause to report, in seconds. Defaults to 0.5." },
         threshold_db: { type: "number", description: "Quieter than this counts as silence, in dB. Defaults to -35; use -45 for quiet rooms, -25 for noisy ones." },
         padding: { type: "number", description: "Seconds of each silence kept next to speech, so cuts don't clip words. Defaults to 0.1." },
+        speech_band: {
+          type: "boolean",
+          description:
+            "Listens only to a voice's frequencies, about 300 to 3400 Hz, so bass from music or a PA, rumble and wind don't count as sound. For loud places such as festivals and events, when it finds no silences otherwise; still none, with threshold_db -30 too. Noise in the voice's own range, such as a talking crowd, still counts.",
+        },
       },
       required: ["files"],
     },
@@ -425,13 +445,14 @@ const tools: ResolveTool[] = [
     name: "add_title",
     kind: "write",
     description:
-      "Adds a Fusion title (Text+ by default) with your text to a timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length and no animation; the result says where it went. For a lower third or title card at a length you choose, animated, use add_animated_title.",
+      'Adds a Fusion title (Text+ by default) with your text to a timeline from a frame for a length, with no animation. It goes on the top video track named "Titles", or a new top track when that one is taken then; no other clip moves. For an animated lower third or title card, use add_animated_title.',
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
         text: { type: "string" },
         frame: { type: "integer", description: "Timeline frame to start at. Defaults to the playhead." },
+        duration: { type: "integer", minimum: 1, description: "In frames. Defaults to Resolve's standard 5 seconds." },
         title: { type: "string", description: 'Another Fusion title by its name in Resolve\'s Effects library. Defaults to "Text+".' },
         size: { type: "number", description: "Text+ size, 0 to 0.5; Resolve's default is 0.08." },
         font: { type: "string" },
@@ -442,7 +463,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change on Resolve's Fusion page: its text, font, size, colors and keyframes. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -463,7 +484,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_fusion",
     kind: "write",
-    description: `Adds any Fusion animation to a timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls publish inputs to the Inspector. Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
+    description: `Adds any Fusion animation to a timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls name inputs for values (and the Inspector of a saved design). Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -477,7 +498,7 @@ const tools: ResolveTool[] = [
             controls: {
               type: "array",
               items: { type: "object" },
-              description: 'Inputs in the Inspector: {"tool", "input": an input id or a list of them for a row, "name"}.',
+              description: 'Inputs that values set by name, in the Inspector of a saved design: {"tool", "input": an input id or a list of them for a row, "name"}.',
             },
             ease: { type: "string" },
           },
@@ -498,7 +519,7 @@ const tools: ResolveTool[] = [
   {
     name: "save_design",
     kind: "view",
-    description: `Saves a design of your own for add_animated_title (a title design), add_captions (a caption design) or add_fusion (a graph design: pass its graph, as add_fusion takes one, and nothing else), or changes one you saved: its look and how it comes in and goes out. It starts from based_on, which also sets its kind, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), and for titles write_on (letter by letter), each part taking seconds at a pace (easing), and for titles stagger seconds apart. A caption design also sets the words and lines on screen at once, the color of the word being said, and whether words appear as they are said. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
+    description: `Saves a design of your own for add_animated_title (a title design), add_captions (a caption design) or add_fusion (a graph design: pass its graph, as add_fusion takes one, and nothing else), or changes one you saved: its look and how it comes in and goes out. It starts from based_on, which also sets its kind, or from the saved design of that name, or from lower_third, and every field you pass changes it. Motions: ${Object.keys(MOTIONS).join(", ")}, or effects of your own that Fusion animates natively, together: fade, slide (from a direction, by a distance or from behind its own edge), scale (from a size), and for titles write_on (letter by letter), each part taking seconds or frames of the timeline at a pace (easing), and for titles stagger seconds apart. A caption design also sets the words and lines on screen at once, the color of the word being said, and whether words appear as they are said. It is kept on this computer for every project, and Resolve lists it in its Effects library under "${DESIGNS_FOLDER}" after its next restart. The result is the whole design. Nothing is added to a timeline.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -534,7 +555,7 @@ const tools: ResolveTool[] = [
   {
     name: "set_tracks",
     kind: "write",
-    description: "Names, turns on or off, and locks a timeline's tracks. Tracks that don't exist yet are added.",
+    description: "Names, turns on or off, and locks a timeline's tracks, and opens it. Tracks that don't exist yet are added.",
     inputSchema: {
       type: "object",
       properties: {
@@ -621,7 +642,7 @@ const tools: ResolveTool[] = [
     name: "render_timeline",
     kind: "write",
     description:
-      "Renders a timeline to a file, by default an H.264 MP4 at the timeline's size in the working folder's renders/ folder, and waits until it's done. Puts Resolve's timeline, page and render settings back after. Use a preset, or format, codec and size, and optionally a frame range.",
+      "Renders a timeline to a file, by default an H.264 MP4 at the timeline's size in the working folder's renders/ folder, and waits until it's done. Puts Resolve's timeline, page and render settings back after. Use a preset, or format, codec and size, and optionally a frame range. Pass loudness to deliver at a loudness target, which Resolve itself can't: the brand's, or -14 LUFS and -1 dBTP for YouTube and streaming.",
     inputSchema: {
       type: "object",
       properties: {
@@ -636,6 +657,16 @@ const tools: ResolveTool[] = [
         audio_only: { type: "boolean" },
         name: { type: "string", description: "File name without extension. Defaults to the timeline's name." },
         dir: { type: "string", description: "Absolute output folder. Defaults to renders/ in the working folder." },
+        loudness: {
+          type: "object",
+          description:
+            'After rendering, ffmpeg measures the sound and brings it to this target: one gain change when that keeps true peaks under true_peak, otherwise loudnorm\'s limiter and compression ("dynamic"). The picture is copied untouched; the sound is encoded again. Returns the loudness before and after.',
+          properties: {
+            lufs: { type: "number", description: "Integrated loudness, like -14." },
+            true_peak: { type: "number", description: "Highest true peak in dBTP. Defaults to -1." },
+          },
+          required: ["lufs"],
+        },
       },
     },
   },

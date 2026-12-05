@@ -1,9 +1,15 @@
 # A stand-in for Resolve's scripting module, for testing Linker-Edit's scripts without Resolve. State comes
 # from the JSON file in FAKE_RESOLVE; every call that changes something is logged to FAKE_RESOLVE + ".log".
 import json
+import math
 import os
 
 STATE = json.load(open(os.environ["FAKE_RESOLVE"], encoding="utf8"))
+if STATE.get("persist"):
+    # What a script changed is there for the next one, as in Resolve.
+    import atexit
+
+    atexit.register(lambda: json.dump(STATE, open(os.environ["FAKE_RESOLVE"], "w", encoding="utf8")))
 # A small grey PNG, for exported stills.
 def png(width=4, height=4):
     import struct
@@ -19,8 +25,14 @@ def png(width=4, height=4):
 
 PNG = png()
 # CreateSubtitlesFromAudio makes the subtitles in STATE["auto_captions"]. Since 21.1.1 Resolve makes them in the
-# background, so they appear from the next script on: this file says which timeline has them.
+# background, so they appear from the next script on: this file says which timeline has them. With "stuck_captions" the
+# job stays at Initializing and makes none, as Resolve 21.2's did behind its dialog.
 MADE = os.environ["FAKE_RESOLVE"] + ".subtitles"
+
+
+def frame_of(timecode):
+    h, m, s, f = (int(part) for part in timecode.split(":"))
+    return ((h * 60 + m) * 60 + s) * 25 + f
 
 
 def log(*args):
@@ -132,6 +144,23 @@ class Item:
     def GetSpeed(self):
         return None if STATE.get("resolve_before_21_1") else {"Percentage": self.data.get("speed", 100.0), "PitchCorrection": False}
 
+    # As Resolve's Change Clip Speed: the clip keeps its length unless RippleTimeline, which fits the length to the
+    # new speed and moves the clips after it on its track.
+    def SetSpeed(self, options):
+        log("SetSpeed", self.data["id"], options)
+        if STATE.get("resolve_before_21_1"):
+            return None
+        before = self.data.get("speed", 100.0)
+        self.data["speed"] = options["Percentage"]
+        if options.get("RippleTimeline"):
+            end = self.data["end"]
+            self.data["end"] = self.data["start"] + round((end - self.data["start"]) * before / options["Percentage"])
+            for other in self.timeline.tracks(self.track_type)[self.track - 1]:
+                if other["start"] >= end:
+                    other["start"] += self.data["end"] - end
+                    other["end"] += self.data["end"] - end
+        return True
+
     def GetEffects(self, category):
         if STATE.get("resolve_before_21_1"):
             return None
@@ -158,6 +187,17 @@ class Item:
     def GetTrackTypeAndIndex(self):
         return [self.track_type, self.track]
 
+    # An audio clip's sound as one source track (STATE item "audio_mapping"); Resolve sets exactly one track.
+    def GetSourceAudioChannelMapping(self):
+        if self.track_type != "audio":
+            return ""
+        stereo = {"embedded_audio_channels": 2, "linked_audio": {}, "track_mapping": {"1": {"channel_idx": [1, 2], "mute": False, "type": "Stereo"}}}
+        return json.dumps(self.data.get("audio_mapping", stereo))
+
+    def SetSourceAudioChannelMapping(self, mapping):
+        log("SetSourceAudioChannelMapping", self.data["id"], json.loads(mapping))
+        return self.track_type == "audio" and len(json.loads(mapping).get("track_mapping", {})) == 1
+
     # A title can grow by its "right_offset" frames (STATE "title_extends", 10000 by default).
     def GetRightOffset(self, subframe=False):
         return self.data.get("right_offset", 0)
@@ -166,21 +206,11 @@ class Item:
         log("SetRightOffset", self.data["id"], offset)
         if offset < 0:
             return False
+        # Resolve 21.1.2 moves an end in by a frame less than asked where the media's frames fall between the timeline's.
+        if self.data.get("between_frames") and offset > self.data.get("right_offset", 0):
+            offset -= 1
         self.data["end"] += self.data.get("right_offset", 0) - offset
         self.data["right_offset"] = offset
-        return True
-
-    def SetPosition(self, position, linked=True, subframe=False):
-        log("SetPosition", self.data["id"], position)
-        if STATE.get("no_set_position"):
-            return None
-        tracks = self.timeline.tracks(self.track_type)
-        tracks[self.track - 1].remove(self.data)
-        self.track = position.get("trackIndex", self.track)
-        length = self.data["end"] - self.data["start"]
-        self.data["start"] = position.get("startFrame", self.data["start"])
-        self.data["end"] = self.data["start"] + length
-        tracks[self.track - 1].append(self.data)
         return True
 
     def GetFusionCompCount(self):
@@ -250,46 +280,107 @@ class FusionInput:
         source = self.tool.comp.links.get(f"{self.tool.name}.{self.name}")
         return FusionOutput(self.tool.comp.FindTool(source)) if source and self.tool.comp.FindTool(source) else None
 
+    def SetExpression(self, expression):
+        log("SetExpression", self.tool.comp.data["id"], self.tool.name, self.name, expression)
+        self.tool.comp.expressions[f"{self.tool.name}.{self.name}"] = expression
+        return True
+
 
 class FusionOutput:
-    def __init__(self, tool):
-        self.tool = tool
+    def __init__(self, tool, name="Output"):
+        self.tool, self.name = tool, name
 
     def GetTool(self):
         return self.tool
 
+    def GetAttrs(self):
+        return {"OUTS_ID": self.name}
+
 
 class FusionTool:
-    """A tool in a clip's comp."""
+    """A tool in a clip's comp. It has Input and the inputs it was given, less those Fusion's tool of its RegID lacks
+    (STATE "lacking")."""
 
     def __init__(self, comp, name, kind):
         self.comp, self.name, self.kind = comp, name, kind
 
+    def given(self, input_id):
+        """Whether the tool has the input, which it now lists."""
+        if input_id in STATE.get("lacking", {}).get(self.kind, []):
+            return False
+        listed = self.comp.inputs.setdefault(self.name, ["Input"])
+        if input_id not in listed:
+            listed.append(input_id)
+        return True
+
     def GetAttrs(self):
         return {"TOOLS_Name": self.name, "TOOLS_RegID": self.kind}
 
+    def SetAttrs(self, attrs):
+        name = attrs.get("TOOLS_Name")
+        if name and not self.comp.FindTool(name):
+            self.comp.rename(self.name, name)
+            self.name = name
+        return True
+
+    def SetData(self, key, value):
+        self.comp.tags.setdefault(self.name, {})[key] = value
+
+    def GetData(self, key):
+        return self.comp.tags.get(self.name, {}).get(key)
+
     def Delete(self):
         log("Delete", self.comp.data["id"], self.name)
-        gone = [self.name] + self.comp.children.pop(self.name, [])
-        self.comp.tools[:] = [tool for tool in self.comp.tools if tool[0] not in gone]
+        self.comp.tools[:] = [tool for tool in self.comp.tools if tool[0] != self.name]
+        for key in [key for key in self.comp.links if key.split(".")[0] == self.name]:
+            del self.comp.links[key]
+
+    def SetInput(self, input_id, value, time=None):
+        log("SetInput", self.comp.data["id"], self.name, input_id, value, *([] if time is None else [time]))
+        if self.given(input_id):
+            if time is None:
+                self.comp.values[f"{self.name}.{input_id}"] = value
+            else:
+                self.comp.keys.setdefault(f"{self.name}.{input_id}", {})[str(time)] = value
+        return True
 
     def ConnectInput(self, name, target):
         source = target.GetTool() if isinstance(target, FusionOutput) else target
         log("ConnectInput", self.comp.data["id"], self.name, name, source.name)
+        if not self.given(name):
+            return False
         self.comp.links[f"{self.name}.{name}"] = source.name
         return True
 
-    def FindMainInput(self, index):
-        return FusionInput(self, "MainInput1" if self.kind == "GroupOperator" else "Input")
+    def AddModifier(self, input_id, kind):
+        """A modifier of that RegID, made to feed the input."""
+        log("AddModifier", self.comp.data["id"], self.name, input_id, kind)
+        if kind in STATE.get("unknown_types", []) or not self.given(input_id):
+            return False
+        self.comp.links[f"{self.name}.{input_id}"] = self.comp.add(kind).name
+        return True
 
-    # A tool's inputs are the ones its .setting gave it, less those Fusion's tool of that RegID lacks (STATE "lacking").
+    # A spline's keyframes, as {frame: {1: value, "LH": point, "RH": point}}.
+    def SetKeyFrames(self, frames, replace=False):
+        log("SetKeyFrames", self.comp.data["id"], self.name, frames)
+        self.comp.splines[self.name] = {str(frame): key for frame, key in frames.items()}
+        return True
+
+    def FindMainInput(self, index):
+        return FusionInput(self, "Input")
+
     def GetInputList(self):
         names = self.comp.inputs.get(self.name, ["Input"])
         return {i + 1: FusionInput(self, name) for i, name in enumerate(names)}
 
+    def GetOutputList(self):
+        return {1: FusionOutput(self)}
+
 
 class Comp:
-    """A clip's comp: MediaIn1 into MediaOut1, or for a Text+ title a TextPlus named Template into MediaOut1."""
+    """A clip's comp: MediaIn1 into MediaOut1, or for a Text+ title a TextPlus named Template into MediaOut1. AddTool and
+    AddModifier make a tool of any RegID but STATE "unknown_types", named after it until SetAttrs names it. What its tools
+    are given is kept: values, keyframes (by tool.input, and splines by name), expressions, links and SetData's tags."""
 
     def __init__(self, data):
         self.data = data
@@ -297,7 +388,36 @@ class Comp:
         self.tools = data.setdefault("comp", [first, ["MediaOut1", "MediaOut"]])
         self.links = data.setdefault("links", {"MediaOut1.Input": first[0]})
         self.inputs = data.setdefault("inputs", {})
-        self.children = data.setdefault("children", {})
+        self.tags = data.setdefault("tags", {})
+        self.values = data.setdefault("values", {})
+        self.keys = data.setdefault("keys", {})
+        self.splines = data.setdefault("splines", {})
+        self.expressions = data.setdefault("expressions", {})
+
+    def add(self, kind):
+        n = 1
+        while self.FindTool(f"{kind}{n}"):
+            n += 1
+        self.tools.append([f"{kind}{n}", kind])
+        return FusionTool(self, f"{kind}{n}", kind)
+
+    def rename(self, old, new):
+        for tool in self.tools:
+            if tool[0] == old:
+                tool[0] = new
+        for table in (self.inputs, self.tags, self.splines):
+            if old in table:
+                table[new] = table.pop(old)
+        for table in (self.links, self.values, self.keys, self.expressions):
+            for key in [key for key in table if key.split(".")[0] == old]:
+                table[new + key[len(old):]] = table.pop(key)
+        for key, source in self.links.items():
+            if source == old:
+                self.links[key] = new
+
+    def AddTool(self, kind, x=None, y=None):
+        log("AddTool", self.data["id"], kind)
+        return None if kind in STATE.get("unknown_types", []) else self.add(kind)
 
     def GetToolList(self, selected, kind=None):
         if kind == "TextPlus":
@@ -308,46 +428,27 @@ class Comp:
     def FindTool(self, name):
         return next((FusionTool(self, n, regid) for n, regid in self.tools if n == name), None)
 
+    def Lock(self):
+        return True
+
+    def Unlock(self):
+        return True
+
     def Execute(self, script):
-        """Only the paste Linker-Edit runs: a macro from a .setting file. Fusion makes the tools whose RegID it has
-        (all but STATE "unknown_types"), each with the inputs it set."""
+        """Lua; only the one form Linker-Edit runs takes: comp:FindTool("Name"):SetInput("Id", value)."""
         import re
 
-        found = re.fullmatch(r"comp:Paste\(bmd\.readfile\(\[==\[(.*)\]==\]\)\)", script)
-        if not found or STATE.get("no_paste"):
-            log("Execute", self.data["id"], script)
-            return
-        text = open(found.group(1), encoding="utf8").read()
-        macro = re.search(r"^\t\t(\w+) = GroupOperator", text, re.M).group(1)
-        self.tools.append([macro, "GroupOperator"])
-        self.children[macro] = []
-        tool = None
-        for line in text.split("\n"):
-            made = re.fullmatch(r"\t{4}(\w+) = ([\w.]+) \{", line)
-            if made:
-                tool = made.group(1) if made.group(2) not in STATE.get("unknown_types", []) else None
-                if tool:
-                    self.tools.append([tool, made.group(2)])
-                    self.children[macro].append(tool)
-                    lacking = STATE.get("lacking", {}).get(made.group(2), [])
-                    self.inputs[tool] = [i for i in ["Input"] if i not in lacking]
-                continue
-            given = re.match(r'\t{6}(\w+|\["[^"]+"\]) = Input', line)
-            if tool and given:
-                name = given.group(1).strip('[]"')
-                if name not in STATE.get("lacking", {}).get(dict(self.tools)[tool], []) and name not in self.inputs[tool]:
-                    self.inputs[tool].append(name)
-        # A published input is one the tool has too, unless Fusion's tool of that RegID lacks it.
-        for op, name in re.findall(r'\t{5}SourceOp = "(\w+)",\n\t{5}Source = "([\w.]+)",', text):
-            if op in self.inputs and name not in STATE.get("lacking", {}).get(dict(self.tools)[op], []) and name not in self.inputs[op]:
-                self.inputs[op].append(name)
-        log("Paste", self.data["id"], macro, text)
+        log("Execute", self.data["id"], script)
+        found = re.match(r'comp:FindTool\("(\w+)"\):SetInput\("([\w.]+)", (.*)\)$', script)
+        tool = found and self.FindTool(found.group(1))
+        if tool and tool.given(found.group(2)):
+            self.values[f"{tool.name}.{found.group(2)}"] = found.group(3)
 
 
 class Timeline:
     def __init__(self, data, project):
         self.data, self.project = data, project
-        if os.path.exists(MADE) and open(MADE).read() == data["id"]:
+        if os.path.exists(MADE) and open(MADE).read() == data["id"] and not data.get("subtitle") and not STATE.get("stuck_captions"):
             self.tracks("subtitle").append([dict(item) for item in STATE["auto_captions"]])
 
     def GetUniqueId(self):
@@ -363,7 +464,11 @@ class Timeline:
     def SetSetting(self, key, value):
         log("SetSetting", self.data["name"], key, value)
         if key == "timelineFrameRate":
-            return False
+            # Resolve 21.2 refuses "59.94" and takes "59" for it; it reads the rate back as a number.
+            rates = {"23.976": 23.976, "24": 24, "25": 25, "29.97": 29.97, "30": 30, "50": 50, "59": 59.94, "60": 60}
+            if value not in rates:
+                return False
+            value = rates[value]
         self.data.setdefault("settings", {})[key] = value
         return True
 
@@ -371,7 +476,7 @@ class Timeline:
         return 90000
 
     def GetEndFrame(self):
-        return 90000 + max([i["end"] - 90000 for t in self.data.get("video", []) for i in t] or [0])
+        return 90000 + max([i["end"] - 90000 for kind in ("video", "audio") for t in self.data.get(kind, []) for i in t] or [0])
 
     def GetStartTimecode(self):
         return "01:00:00:00"
@@ -385,8 +490,16 @@ class Timeline:
     def GetTrackName(self, kind, index):
         return self.data.get("track_names", {}).get(f"{kind} {index}", f"{kind.title()} {index}")
 
+    def is_open(self):
+        """Resolve reads and changes whether a track is on or locked only on the timeline it has open: on another every
+        track reads as off and unlocked, and changing one fails (21.1.2)."""
+        return self.project.current is not None and self.project.current.GetUniqueId() == self.GetUniqueId()
+
     def GetIsTrackEnabled(self, kind, index):
-        return f"{kind} {index}" not in self.data.get("tracks_off", [])
+        return self.is_open() and f"{kind} {index}" not in self.data.get("tracks_off", [])
+
+    def GetIsTrackLocked(self, kind, index):
+        return self.is_open() and f"{kind} {index}" in self.data.get("tracks_locked", [])
 
     # An audio track's channel format; blank for other tracks.
     def GetTrackSubType(self, kind, index):
@@ -402,6 +515,37 @@ class Timeline:
 
     def DeleteClips(self, items, ripple=False):
         log("DeleteClips", self.data["name"], [i.GetUniqueId() for i in items], ripple)
+        gone = [i.GetUniqueId() for i in items]
+        for kind in ("video", "audio", "subtitle"):
+            for track in self.tracks(kind):
+                track[:] = [i for i in track if i["id"] not in gone]
+        return True
+
+    def MoveItems(self, items, position, linked=True, subframe=False):
+        """Moves the leftmost item (lowest track on ties) to position, the others with it, without moving anything else.
+        Fails when one would overlap a clip, or its track doesn't exist or is locked."""
+        if STATE.get("resolve_before_21_1_2"):
+            raise AttributeError("MoveItems")
+        log("MoveItems", self.data["name"], [i.GetUniqueId() for i in items], position)
+        if STATE.get("no_move_items"):
+            return False
+        first = min(items, key=lambda i: (i.data["start"], i.track))
+        shift = position.get("startFrame", first.data["start"]) - first.data["start"]
+        rise = position.get("trackIndex", first.track) - first.track
+        moving = [i.data for i in items]
+        for i in items:
+            index, start, end = i.track + rise, i.data["start"] + shift, i.data["end"] + shift
+            tracks = self.tracks(i.track_type)
+            if not 1 <= index <= len(tracks) or f"{i.track_type} {index}" in self.data.get("locked", []):
+                return False
+            if any(other["start"] < end and start < other["end"] for other in tracks[index - 1] if other not in moving):
+                return False
+        for i in items:
+            self.tracks(i.track_type)[i.track - 1].remove(i.data)
+            i.track += rise
+            self.tracks(i.track_type)[i.track - 1].append(i.data)
+            i.data["start"] += shift
+            i.data["end"] += shift
         return True
 
     def GetMarkers(self):
@@ -416,6 +560,9 @@ class Timeline:
 
     def SetCurrentTimecode(self, timecode):
         log("SetCurrentTimecode", self.data["name"], timecode)
+        # The playhead stays on the timeline: on an empty one, at its start.
+        if frame_of(timecode) > self.GetEndFrame():
+            return False
         self.data["playhead"] = timecode
         return True
 
@@ -450,11 +597,11 @@ class Timeline:
 
     def SetTrackEnable(self, kind, index, value):
         log("SetTrackEnable", kind, index, value)
-        return True
+        return self.is_open()
 
     def SetTrackLock(self, kind, index, value):
         log("SetTrackLock", kind, index, value)
-        return kind != "subtitle"
+        return self.is_open() and kind != "subtitle"
 
     def DeleteMarkerAtFrame(self, frame):
         markers = self.data.get("markers", [])
@@ -467,15 +614,25 @@ class Timeline:
         return True
 
     def InsertFusionTitleIntoTimeline(self, name):
-        """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track."""
+        """A title Resolve knows (STATE "titles"), 5 seconds long at the playhead on the top video track, unless that is
+        locked. As any insert edit, it pushes every clip at or after the playhead on the unlocked tracks later, splitting
+        one it falls in."""
         log("InsertFusionTitleIntoTimeline", self.data["name"], name, self.GetCurrentTimecode())
-        if name not in STATE.get("titles", ["Text+"]):
-            return None
-        h, m, s, f = (int(part) for part in self.GetCurrentTimecode().split(":"))
-        start = ((h * 60 + m) * 60 + s) * 25 + f
         tracks = self.tracks("video")
+        locked = self.data.get("locked", [])
+        if name not in STATE.get("titles", ["Text+"]) or f"video {len(tracks)}" in locked:
+            return None
+        start, length = frame_of(self.GetCurrentTimecode()), 125
+        for kind in ("video", "audio"):
+            for n, track in enumerate(self.tracks(kind), 1):
+                for item in [] if f"{kind} {n}" in locked else list(track):
+                    if item["start"] >= start:
+                        item.update(start=item["start"] + length, end=item["end"] + length)
+                    elif item["end"] > start:
+                        track.append(dict(item, id=item["id"] + "-split", start=start + length, end=item["end"] + length))
+                        item["end"] = start
         STATE["inserted"] = STATE.get("inserted", 0) + 1
-        data = {"id": f"title-{STATE['inserted']}", "name": name, "start": start, "end": start + 125, "title": True, "right_offset": STATE.get("title_extends", 10000)}
+        data = {"id": f"title-{STATE['inserted']}", "name": name, "start": start, "end": start + length, "title": True, "right_offset": STATE.get("title_extends", 10000)}
         tracks[-1].append(data)
         return Item(data, "video", len(tracks), self.project.pool, self)
 
@@ -565,12 +722,45 @@ class MediaPool:
         timeline = self.project.current
         log("AppendToTimeline", timeline.GetName(), [dict(info, mediaPoolItem=info["mediaPoolItem"].GetUniqueId()) for info in infos])
         out = []
-        for n, info in enumerate(infos):
+        for info in infos:
+            clip = info["mediaPoolItem"]
+            # A subtitle file's subtitles go on subtitle track 1 after the timeline's end, whatever recordFrame and
+            # trackIndex say, and only the first comes back, as in Resolve 21.1.2 and 21.2.
+            if "cues" in clip.data:
+                tracks = timeline.tracks("subtitle")
+                if not tracks:
+                    tracks.append([])
+                end = timeline.GetEndFrame()
+                for k, cue in enumerate(clip.data["cues"]):
+                    data = {"id": f"{clip.GetUniqueId()}-{k + 1}", "name": cue["text"], "start": end + cue["start"], "end": end + cue["end"]}
+                    tracks[0].append(data)
+                    if k == 0:
+                        out.append(Item(data, "subtitle", 1, self, timeline))
+                continue
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
-            start = info.get("recordFrame", 90000)
-            length = info.get("endFrame", 10) - info.get("startFrame", 0)
-            out.append(Item({"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length}, kind, track, self))
+            # Without recordFrame, after the timeline's last clip. As in Resolve 21.1.2, the source range is rounded to
+            # whole frames, and source frame n falls at floor(n * rate) timeline frames into the media. A still image
+            # gets Resolve's standard still length, whatever frames it is given, and can be any length.
+            last = [i["end"] for k in ("video", "audio") for lane in timeline.tracks(k) for i in lane]
+            start = info.get("recordFrame", max(last, default=90000))
+            still = clip.GetClipProperty("Type") == "Still"
+            fps = float(timeline.GetSetting("timelineFrameRate"))
+            rate = fps / float(clip.GetClipProperty("FPS") or fps)
+            first, end = (math.floor(info.get(key, default) + 0.5) for key, default in (("startFrame", 0), ("endFrame", 10)))
+            length = STATE.get("still_frames", 125) if still else math.floor(end * rate) - math.floor(first * rate)
+            n = STATE["appended"] = STATE.get("appended", -1) + 1
+            data = {"id": f"added-{n}", "name": clip.GetName(), "start": start, "end": start + length, "media": clip.GetUniqueId()}
+            frames = clip.GetClipProperty("Frames")
+            if still:
+                data["right_offset"] = 10000
+            elif frames:
+                data.update(right_offset=math.floor((float(frames) - first) * rate) - length, between_frames=rate != int(rate))
+            lanes = timeline.tracks(kind)
+            while len(lanes) < track:
+                lanes.append([])
+            lanes[track - 1].append(data)
+            out.append(Item(data, kind, track, self, timeline))
         return out
 
 
@@ -590,6 +780,8 @@ class Project:
         self.current = next((t for t in self.timelines if t.GetName() == data.get("current")), None)
 
     def add_timeline(self, data):
+        if not any(data is known for known in self.data["timelines"]):
+            self.data["timelines"].append(data)
         timeline = Timeline(data, self)
         self.timelines.append(timeline)
         return timeline
@@ -618,12 +810,15 @@ class Project:
         return self.pool
 
     def GetSetting(self, key):
-        return 25
+        defaults = {"timelineFrameRate": 25, "timelineResolutionWidth": "1920", "timelineResolutionHeight": "1080"}
+        return dict(defaults, **self.data.get("settings", {})).get(key)
 
     def GetTranscribeAudioStatus(self):
         return {"JobStatus": "Inactive"}
 
     def GetCreateSubtitlesFromAudioStatus(self):
+        if STATE.get("stuck_captions") and os.path.exists(MADE):
+            return {"JobStatus": "Initializing"}
         return {"JobStatus": "Analyzing", "CompletionPercentage": 0} if STATE.get("captioning") else {"JobStatus": "Inactive"}
 
     def GetDetectSceneCutsStatus(self):
@@ -687,7 +882,14 @@ class Project:
 
     def StartRendering(self, jobs, interactive=False):
         job = self.GetRenderJobList()[0]
-        open(os.path.join(job["TargetDir"], job["OutputFilename"]), "w").write("rendered")
+        target = os.path.join(job["TargetDir"], job["OutputFilename"])
+        # STATE "render_source" is a real media file to render as, for what works on the rendered file.
+        if STATE.get("render_source"):
+            import shutil
+
+            shutil.copyfile(STATE["render_source"], target)
+        else:
+            open(target, "w").write("rendered")
         log("StartRendering", job["OutputFilename"])
         return True
 

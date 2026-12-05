@@ -1,5 +1,7 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APP_ROOT } from "../config.ts";
 import { createResolveConnection, parseScriptResult, ResolveError, scriptSource, type ResolveConnection } from "./connection.ts";
 import type { ResolveProcesses } from "./program.ts";
 
@@ -49,6 +51,20 @@ describe("scriptSource", () => {
     expect(source).toContain("class Refused(Exception)");
     expect(source.trimEnd().endsWith("result = out")).toBe(true);
     expect(() => scriptSource("../secrets")).toThrow("Bad script name");
+  });
+
+  it("sends only ASCII, as Resolve's MCP server reads scripts as Windows-1252: other text arrives escaped", () => {
+    const args = { path: "D:/Music/Cafe\u0301 \u00e9t\u00e9 \u00d7 \u{1f3b5}.wav" };
+    const names = fs.readdirSync(path.join(APP_ROOT, "server", "resolve", "scripts")).map((file) => file.replace(/\.py$/, ""));
+    for (const name of names) expect(scriptSource(name, args)).toMatch(/^[\x00-\x7f]*$/);
+    const literal = /^ARGS = json\.loads\((".*")\)$/m.exec(scriptSource("status", args))![1]!;
+    expect(JSON.parse(JSON.parse(literal) as string)).toEqual(args);
+  });
+
+  it("imports only modules Resolve's MCP server runs: it refuses sys, and fails to load unicodedata", () => {
+    const names = fs.readdirSync(path.join(APP_ROOT, "server", "resolve", "scripts")).map((file) => file.replace(/\.py$/, ""));
+    const imported = new Set(names.flatMap((name) => [...scriptSource(name).matchAll(/^\s*(?:import|from) (\w+)/gm)].map((match) => match[1])));
+    expect([...imported].sort()).toEqual(["json", "re", "time"]);
   });
 });
 

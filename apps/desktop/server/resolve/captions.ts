@@ -113,48 +113,64 @@ function matchWords(written: string[], heard: string[]): number[] {
   return match;
 }
 
+// Resolve's subtitles can be seconds off the audio (2.3 s in Resolve 21.2): a subtitle's words are looked for this far
+// around it.
+const NEAR = 5;
+
 /**
- * Captions from the subtitle track's text, timed by the words heard. A subtitle's words are matched in order to the
- * heard words inside it and take their times. A run of words that match none, because the user changed them, shares
- * the time from the word before it to the word after, or to the subtitle's own start and end. A caption never runs
- * past its subtitle or across a cut.
+ * Captions from the subtitle track's text, timed by the words heard: the subtitles give only the text. A subtitle's
+ * words are matched in order to the heard words near it, after those an earlier subtitle took, and take their times. A word
+ * that matches none, because the user changed it, keeps its place among those that did: spread over its subtitle's
+ * time, then moved as the heard words around it were. A caption never runs across a subtitle or a cut.
  */
 export function subtitleCaptions(subtitles: Subtitle[], speech: Speech[], limits: CaptionLimits): Caption[] {
   const heard = speech.flatMap((part) => part.words);
   const cuts = speech.map((part) => part.end);
-  const parts: Speech[] = [];
-  for (const subtitle of subtitles) {
-    const within = (seconds: number) => Math.min(Math.max(seconds, subtitle.start), subtitle.end);
-    const written = subtitle.text.split(/\s+/).filter(Boolean);
-    const inside = heard.filter((word) => {
-      const middle = (word.start + word.end) / 2;
-      return middle >= subtitle.start && middle < subtitle.end;
+  const written: (Word & { subtitle: number; heard?: Word })[] = [];
+  let untaken = 0;
+  subtitles.forEach((subtitle, s) => {
+    const texts = subtitle.text.split(/\s+/).filter(Boolean);
+    const near: number[] = [];
+    for (let j = untaken; j < heard.length; j += 1) {
+      const middle = (heard[j]!.start + heard[j]!.end) / 2;
+      if (middle >= subtitle.end + NEAR) break;
+      if (middle >= subtitle.start - NEAR) near.push(j);
+    }
+    const match = matchWords(texts.map(wordKey), near.map((j) => wordKey(heard[j]!.text)));
+    const share = (subtitle.end - subtitle.start) / texts.length;
+    texts.forEach((text, i) => {
+      const j = near[match[i]!];
+      written.push({ text, start: subtitle.start + i * share, end: subtitle.start + (i + 1) * share, subtitle: s, heard: j === undefined ? undefined : heard[j] });
+      if (j !== undefined) untaken = j + 1;
     });
-    const match = matchWords(written.map(wordKey), inside.map((word) => wordKey(word.text)));
-    const words: Word[] = [];
-    for (let i = 0; i < written.length; ) {
-      const found = inside[match[i]!];
-      if (found) {
-        words.push({ text: written[i]!, start: within(found.start), end: within(found.end) });
-        i += 1;
-        continue;
+  });
+
+  const anchors = written.filter((word) => word.heard);
+  let passed = 0;
+  const words = written.map(({ text, start, end, heard: found }): Word => {
+    if (found) {
+      passed += 1;
+      return { text, start: found.start, end: found.end };
+    }
+    const before = anchors[passed - 1];
+    const after = anchors[passed];
+    const move = (at: number) => {
+      if (before && after && after.start > before.start) {
+        return before.heard!.start + ((at - before.start) * (after.heard!.start - before.heard!.start)) / (after.start - before.start);
       }
-      let next = i;
-      while (next < written.length && match[next] === -1) next += 1;
-      const from = words.at(-1)?.end ?? subtitle.start;
-      const to = next < written.length ? within(inside[match[next]!]!.start) : subtitle.end;
-      const share = Math.max(0, to - from) / (next - i);
-      for (let k = i; k < next; k += 1) words.push({ text: written[k]!, start: from + (k - i) * share, end: from + (k - i + 1) * share });
-      i = next;
-    }
-    const first = parts.length;
-    for (const word of words) {
-      const end = Math.min(subtitle.end, ...cuts.filter((cut) => cut > word.start));
-      const part = parts.at(-1);
-      if (parts.length > first && part!.end === end) part!.words.push(word);
-      else parts.push({ words: [word], end });
-    }
-  }
+      const nearest = before ?? after;
+      return nearest ? at + nearest.heard!.start - nearest.start : at;
+    };
+    return { text, start: move(start), end: move(end) };
+  });
+
+  const parts: Speech[] = [];
+  words.forEach((word, i) => {
+    const end = Math.min(...cuts.filter((cut) => cut > word.start));
+    const part = parts.at(-1);
+    if (part && written[i - 1]!.subtitle === written[i]!.subtitle && part.end === end) part.words.push(word);
+    else parts.push({ words: [word], end });
+  });
   return groupCaptions(parts, limits);
 }
 

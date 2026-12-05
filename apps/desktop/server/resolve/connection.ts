@@ -54,8 +54,10 @@ function scriptFile(name: string): string {
 /** The script ResolveMCP runs: ARGS, the shared helpers, and the script itself. */
 export function scriptSource(name: string, args: unknown = {}): string {
   const parts = ["common", ...(["list_projects", "open_project", "create_project", "export_project", "backup_project"].includes(name) ? ["projects_common"] : []), name];
-  // A JSON string literal is a valid Python string literal too.
-  return [`import json\nARGS = json.loads(${JSON.stringify(JSON.stringify(args ?? {}))})`, ...parts.map(scriptFile)].join("\n\n");
+  // A JSON string literal is a valid Python string literal too. Resolve's MCP server reads the script as Windows-1252,
+  // so the input goes as ASCII, the rest of Unicode escaped, and the scripts are ASCII (connection.test.ts).
+  const json = JSON.stringify(args ?? {}).replace(/[^\x00-\x7f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return [`import json\nARGS = json.loads(${JSON.stringify(json)})`, ...parts.map(scriptFile)].join("\n\n");
 }
 
 /** run_script's text: {"result": …} on success, {"error": traceback} on failure, plus any printed "output". */

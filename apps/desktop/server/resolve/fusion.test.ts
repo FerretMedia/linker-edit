@@ -261,6 +261,11 @@ describe.skipIf(!hasLuajit)("compiled captions", () => {
     const macro = readMacro(settingOf(compileCaption(STOCK.pop, caption([said("one two three")]), WIDE)));
     expect(macro.input("CaptionMove", "Size")).toEqual([[0, 0.8], [5, 1]]);
     expect(macro.spline("CaptionMove", "Size").KeyFrames![0]!.RH![2]).toBeGreaterThan(1);
+    // In frames, it takes as many at any frame rate.
+    const framed = design(STOCK.pop, { enter: { frames: 3 } });
+    for (const fps of [25, 50]) {
+      expect(readMacro(settingOf(compileCaption(framed, caption([said("one two three")]), { ...WIDE, fps }))).input("CaptionMove", "Size")).toEqual([[0, 0.8], [3, 1]]);
+    }
   });
 
   it("keeps every line inside the safe area, at either end, and says how much fits on a line", () => {

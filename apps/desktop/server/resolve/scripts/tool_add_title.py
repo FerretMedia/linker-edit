@@ -1,18 +1,22 @@
-# add_title: a Fusion title (Text+ by default) with text at a frame of a timeline, which becomes current.
-# ARGS: timeline, text, frame, title, size, font
+# add_title: a Fusion title (Text+ by default) with text on a timeline, which becomes current: from a frame for a
+# length, on the top video track named "Titles" when it is free then, or on a new top track. Nothing else moves.
+# ARGS: timeline, text, frame, duration, title, size, font
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 text = str(ARGS.get("text") or "")
 if not text.strip():
     raise Refused("Pass the title's text.")
 p.SetCurrentTimeline(t)
-frame = ARGS.get("frame")
-if frame is not None and not call(t, "SetCurrentTimecode", frame_timecode(t, frame)):
-    raise Refused(f"Resolve couldn't move the playhead to frame {frame}.")
-name = ARGS.get("title") or "Text+"
-item = call(t, "InsertFusionTitleIntoTimeline", name)
-if not item:
-    raise Refused(f'Resolve couldn\'t insert the title "{name}". Is a video track there unlocked?')
+playhead = call(t, "GetCurrentTimecode")
+start = int(ARGS["frame"]) if ARGS.get("frame") is not None else timecode_frame(t, playhead)
+duration = ARGS.get("duration")
+if duration is not None and int(duration) < 1:
+    raise Refused("duration is a whole number of frames.")
+# Resolve's standard length for a title is 5 seconds.
+frames = int(duration) if duration is not None else round(5 * float(call(t, "GetSetting", "timelineFrameRate") or 24))
+item = insert_title(t, ARGS.get("title") or "Text+")
+track = title_track(t, "Titles", [(start, start + frames)], item)
+made = place_title(t, item, track, start, frames)
 note = None
 comp = call(item, "GetFusionCompByIndex", 1)
 tools = list((call(comp, "GetToolList", False, "TextPlus") or {}).values()) if comp else []
@@ -24,12 +28,14 @@ if tools:
         tools[0].SetInput("Font", str(ARGS["font"]))
 else:
     note = "This title has no Text+ tool, so its text wasn't set."
-track = call(item, "GetTrackTypeAndIndex") or [None, None]
+if made != frames:
+    note = " ".join(filter(None, [note, f"Resolve made it {made} frames long, not {frames}."]))
+call(t, "SetCurrentTimecode", playhead)
 result = {
     "timeline": call(t, "GetName"),
     "id": call(item, "GetUniqueId"),
     "name": call(item, "GetName"),
-    "track": track[1],
+    "track": track,
     "start": call(item, "GetStart"),
     "end": call(item, "GetEnd"),
 }

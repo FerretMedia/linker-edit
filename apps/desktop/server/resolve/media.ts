@@ -55,17 +55,37 @@ export function parseSilences(log: string, padding: number): Omit<Silences, "fil
   return { duration: round(duration), silences, speech, silent_seconds: round(silent) };
 }
 
+// The voice's frequencies. Bass is far louder than a voice at its frequencies, so the low side is cut twice as steeply.
+const SPEECH_BAND = "highpass=f=300,highpass=f=300,lowpass=f=3400,";
+
 export async function findSilences(
   ffmpeg: string,
   file: string,
-  { minSilence = 0.5, thresholdDb = -35, padding = 0.1 }: { minSilence?: number; thresholdDb?: number; padding?: number } = {},
+  { minSilence = 0.5, thresholdDb = -35, padding = 0.1, speechBand = false }: { minSilence?: number; thresholdDb?: number; padding?: number; speechBand?: boolean } = {},
 ): Promise<Silences> {
-  const { code, stderr } = await run(ffmpeg, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", `silencedetect=noise=${thresholdDb}dB:d=${minSilence}`, "-f", "null", "-"]);
+  const filter = `${speechBand ? SPEECH_BAND : ""}silencedetect=noise=${thresholdDb}dB:d=${minSilence}`;
+  const { code, stderr } = await run(ffmpeg, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", filter, "-f", "null", "-"]);
   if (code !== 0 && !/silence|Duration/.test(stderr)) {
     throw new Error(`ffmpeg couldn't read ${file}: ${stderr.trim().split("\n").at(-1) ?? ""}`);
   }
   if (!/Audio:/.test(stderr)) throw new Error(`${file} has no audio.`);
   return { file, ...parseSilences(stderr, padding) };
+}
+
+/** Each channel's peak level in dB over the first `seconds` of a file's first sound, -Infinity for digital silence. */
+export async function channelPeaks(ffmpeg: string, file: string, seconds = 120): Promise<number[]> {
+  const { stderr } = await run(
+    ffmpeg,
+    ["-hide_banner", "-nostats", "-t", String(seconds), "-i", file, "-map", "0:a:0", "-af", "astats=measure_overall=none:measure_perchannel=Peak_level", "-f", "null", "-"],
+    60_000,
+  );
+  return [...stderr.matchAll(/Peak level dB: (\S+)/g)].map((match) => (match[1] === "-inf" ? -Infinity : Number(match[1])));
+}
+
+/** The one channel with sound when the others are silent, as a mic plugged into one side records it; null otherwise. */
+export function soundChannel(peaks: number[]): number | null {
+  const heard = peaks.flatMap((peak, index) => (peak > -60 ? [index + 1] : []));
+  return peaks.length > 1 && heard.length === 1 ? heard[0]! : null;
 }
 
 /** A frame of a media file as a JPEG at most 640 pixels wide. */

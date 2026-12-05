@@ -1,6 +1,8 @@
-# set_tracks: names, turns on or off, and locks a timeline's tracks, adding missing ones.
-# ARGS: timeline, tracks [{type, index, name, enabled, locked}]
+# set_tracks: names, turns on or off, and locks a timeline's tracks, adding missing ones. The timeline becomes current:
+# Resolve turns tracks on or off and locks them only on the timeline it has open. ARGS: timeline, tracks [{type, index,
+# name, enabled, locked}]
 t = find_timeline(ARGS.get("timeline"))
+need_project().SetCurrentTimeline(t)
 tracks = ARGS.get("tracks") or []
 if not tracks:
     raise Refused("Pass the tracks to change.")

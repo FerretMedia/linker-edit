@@ -1,7 +1,8 @@
 // A FusionGraph: Fusion tools as JSON, the one way Linker-Edit puts anything into Fusion. The agent writes one with
-// add_fusion or save_design, and fusion.ts compiles text designs into one. serialize() makes it a macro, the .setting
-// format Blackmagic's own templates use: a GroupOperator holding the tools, with the published controls in the
-// Inspector. Every value is written by us, so no text in a graph becomes Lua.
+// add_fusion or save_design, and fusion.ts compiles text designs into one. build() makes it the steps place_fusion.py
+// builds it with in a comp, tool by tool. serialize() makes it a macro for Resolve's Effects library, the .setting format
+// Blackmagic's own templates use: a GroupOperator holding the tools, with the published controls in the Inspector.
+// Every value is written by us, so no text in a graph becomes Lua.
 //
 // A tool's type is Fusion's RegID and its inputs are Fusion's input ids, unchecked here: no list of every Fusion tool
 // exists offline, and Reactor's are as good. place_fusion.py says which ones Fusion didn't take.
@@ -381,8 +382,8 @@ const CURVES: Record<Ease, [number, number, number, number]> = {
 
 const round = (value: number, places = 5) => Number(value.toFixed(places));
 
-/** A BezierSpline through the keys, each segment at the pace of the key it leaves. */
-function spline(name: string, keys: Key<number>[], ease: Ease = "linear"): string {
+/** Each key's Bézier handles, as [frame, value]: each segment at the pace of the key it leaves. */
+function handlesOf(keys: Key<number>[], ease: Ease = "linear") {
   const handles = keys.map(() => ({}) as { lh?: Point; rh?: Point });
   keys.forEach(([frame, value, pace], i) => {
     const after = keys[i + 1];
@@ -393,6 +394,12 @@ function spline(name: string, keys: Key<number>[], ease: Ease = "linear"): strin
     handles[i]!.rh = [round(frame + x1 * time, 3), round(value + y1 * change)];
     handles[i + 1]!.lh = [round(frame + x2 * time, 3), round(value + y2 * change)];
   });
+  return handles;
+}
+
+/** A BezierSpline through the keys, each segment at the pace of the key it leaves. */
+function spline(name: string, keys: Key<number>[], ease: Ease = "linear"): string {
+  const handles = handlesOf(keys, ease);
   const handle = (label: string, at?: Point) => (at ? `, ${label} = ${luaPoint(at)}` : "");
   return [
     `\t\t\t\t${name} = BezierSpline {`,
@@ -429,7 +436,8 @@ export function serialize(graph: FusionGraph, name: string): Serialized {
 
   const tool = (toolName: string, type: string, inputs: [string, string][], attributes: string[] = []) => {
     expect[toolName] = inputs.map(([id]) => id);
-    const at = toolName === ROUTER ? ([0, 0] as Point) : positions.get(toolName);
+    const cell = toolName === ROUTER ? ([0, 0] as Point) : positions.get(toolName);
+    const at = cell && [110 * cell[0], 50 * cell[1]];
     written.push(
       [
         `\t\t\t\t${toolName} = ${type} {`,
@@ -468,11 +476,7 @@ export function serialize(graph: FusionGraph, name: string): Serialized {
       const start = value.value === undefined ? "" : `Value = ${isPoint(value.value) ? luaPoint(value.value) : value.value}, `;
       return `${start}Expression = ${luaString(value.expression)},`;
     }
-    if ("gradient" in value) {
-      return `Value = Gradient { Colors = { ${value.gradient.map(([at, color]) => `[${at}] = { ${color.join(", ")} }`).join(", ")} } },`;
-    }
-    const points = value.polyline.map(([x, y]) => `{ X = ${x}, Y = ${y} }`).join(", ");
-    return `Value = Polyline { ${value.closed ? "Closed = true, " : ""}Points = { ${points} } },`;
+    return `Value = ${shape(value)},`;
   };
 
   if (picture) tool(ROUTER, "PipeRouter", []);
@@ -535,7 +539,74 @@ export function serialize(graph: FusionGraph, name: string): Serialized {
 
 const PATH = ["ShowKeyPoints = false,", 'DrawMode = "ModifyOnly",'];
 
-/** Where each node goes in the Fusion page's node view: a column per step from the first tools, a row per tool in it. */
+/** A gradient or polyline as the Lua that makes it: numbers only. */
+function shape(value: { gradient: [number, Rgba][] } | { polyline: Point[]; closed?: boolean }) {
+  if ("gradient" in value) return `Gradient { Colors = { ${value.gradient.map(([at, color]) => `[${at}] = { ${color.join(", ")} }`).join(", ")} } }`;
+  const points = value.polyline.map(([x, y]) => `{ X = ${x}, Y = ${y} }`).join(", ");
+  return `Polyline { ${value.closed ? "Closed = true, " : ""}Points = { ${points} } }`;
+}
+
+/** A keyframe as place_fusion.py sets it on a BezierSpline: its frame, its value, and its handles in and out. */
+type BuiltKey = [frame: number, value: number, lh: Point | null, rh: Point | null];
+
+/** What place_fusion.py does to one of a tool's inputs. */
+export type Step =
+  | { input: string; value: number | string | Point }
+  | { input: string; from: string; output: string }
+  | { input: string; expression: string; value?: number | Point }
+  | { input: string; keys: BuiltKey[] }
+  /** Points: an XYPath, keys of X and of Y. */
+  | { input: string; path: [BuiltKey[], BuiltKey[]] }
+  /** A gradient or polyline, which only Fusion's Lua can make. */
+  | { input: string; lua: string };
+
+/** A graph as place_fusion.py builds it in a comp, tool by tool. */
+export interface Build {
+  /**
+   * By name, in the graph's order: the RegID, where the node goes (null for a modifier: the first input that reads it
+   * makes it) and the steps for its inputs, in the graph's order, since one input can add others.
+   */
+  tools: Record<string, { type: string; at: Point | null; steps: Step[] }>;
+  /** The tool, and its output, that is the graph's picture. */
+  output: { tool: string; output: string };
+  /** The PipeRouter that hands the clip's picture to every tool that reads it, as their steps' from; null when none does. */
+  router: string | null;
+  /** Each tool and the input ids it sets or that controls name, for place_fusion.py to check Fusion has them. */
+  expect: Record<string, string[]>;
+}
+
+/** The graph as steps for place_fusion.py: the macro's tools, values, wires, keyframes and expressions, without the macro. */
+export function build(graph: FusionGraph): Build {
+  const positions = layout(graph);
+  const keys = (list: Key<number>[], ease?: Ease): BuiltKey[] => {
+    const handles = handlesOf(list, ease);
+    return list.map(([frame, value], i) => [frame, round(value), handles[i]!.lh ?? null, handles[i]!.rh ?? null]);
+  };
+  const step = (id: string, value: Value): Step => {
+    if (typeof value === "number" || typeof value === "string" || isPoint(value)) return { input: id, value };
+    if ("from" in value) return value.from === PICTURE ? { input: id, from: ROUTER, output: "Output" } : { input: id, from: value.from, output: value.output ?? outputOf(graph.tools[value.from]!.type) };
+    if ("fuid" in value) return { input: id, value: value.fuid };
+    if ("keys" in value) {
+      if (!isPoint(value.keys[0]![1])) return { input: id, keys: keys(value.keys as Key<number>[], value.ease) };
+      const points = value.keys as Key<Point>[];
+      const axis = (i: 0 | 1) => points.map(([frame, point, pace]) => (pace ? [frame, point[i], pace] : [frame, point[i]]) as Key<number>);
+      return { input: id, path: [keys(axis(0), value.ease), keys(axis(1), value.ease)] };
+    }
+    if ("expression" in value) return { input: id, expression: value.expression, ...(value.value !== undefined ? { value: value.value } : {}) };
+    return { input: id, lua: shape(value) };
+  };
+  const tools: Build["tools"] = {};
+  const expect: Build["expect"] = {};
+  for (const [name, { type, inputs }] of Object.entries(graph.tools)) {
+    const all = Object.entries({ ...(GENERATORS.has(type) ? GENERATOR_DEFAULTS : {}), ...inputs });
+    tools[name] = { type, at: positions.get(name) ?? null, steps: all.map(([id, value]) => step(id, value)) };
+    expect[name] = all.map(([id]) => id);
+  }
+  for (const control of graph.controls) expect[control.tool] = [...new Set([...expect[control.tool]!, ...[control.input].flat()])];
+  return { tools, output: { tool: graph.output, output: outputOf(graph.tools[graph.output]!.type) }, router: readsPicture(graph) ? ROUTER : null, expect };
+}
+
+/** Where each node goes in the Fusion page's node view, in grid cells: a column per step from the first tools, a row per tool in it. */
 function layout(graph: FusionGraph): Map<string, Point> {
   const nodes = Object.keys(graph.tools).filter((name) => !MODIFIERS.has(graph.tools[name]!.type));
   const column = new Map<string, number>();
@@ -552,7 +623,7 @@ function layout(graph: FusionGraph): Map<string, Point> {
     const x = depth(name);
     const y = rows.get(x) ?? 0;
     rows.set(x, y + 1);
-    positions.set(name, [110 * (x + 1), 50 * y]);
+    positions.set(name, [x + 1, y]);
   }
   return positions;
 }
