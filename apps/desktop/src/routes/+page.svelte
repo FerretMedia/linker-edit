@@ -586,15 +586,16 @@
           {/if}
         </div>
       {:else}
-        <header class="title-bar flex h-13 shrink-0 items-center gap-2 border-b px-5">
+        <!-- Narrow, its buttons show only their icons. -->
+        <header class="title-bar @container flex h-13 shrink-0 items-center gap-2 border-b px-5">
           <h1 class="min-w-0 truncate text-sm font-medium">{chatTitle}</h1>
           {#if project}
-            <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground" title={project.dir}>
+            <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground @max-[42rem]:hidden" title={project.dir}>
               {project.name}
             </span>
           {/if}
           {#if active && machines.list.length > 1}
-            <span class="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground" title="On {active.name}">
+            <span class="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground @max-[42rem]:hidden" title="On {active.name}">
               <Monitor class="size-3" />
               {active.name}
             </span>
@@ -609,7 +610,7 @@
                 onclick={() => server.send({ type: "make_thumbnail", projectId: videoId })}
               >
                 <ImagePlus class="size-3.5" />
-                Thumbnail
+                <span class="@max-[42rem]:sr-only">Thumbnail</span>
               </button>
             {/if}
             <button
@@ -619,7 +620,7 @@
               onclick={() => openLibrary(project ? "project" : "universal")}
             >
               <Library class="size-3.5" />
-              Library
+              <span class="@max-[42rem]:sr-only">Library</span>
             </button>
             {#each PANELS.filter((toggle) => panels.includes(toggle.name)) as toggle (toggle.name)}
               <button
@@ -627,11 +628,12 @@
                 class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors {panel === toggle.name
                   ? 'bg-accent text-foreground'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
+                title={toggle.label}
                 aria-pressed={panel === toggle.name}
                 onclick={() => togglePanel(toggle.name)}
               >
                 <toggle.Icon class="size-3.5" />
-                {toggle.label}
+                <span class="@max-[42rem]:sr-only">{toggle.label}</span>
                 {#if toggle.name === "preview" && rendering}
                   <span class="size-1.5 rounded-full bg-primary" title="Rendering"></span>
                 {/if}
