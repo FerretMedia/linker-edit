@@ -69,7 +69,8 @@
 
   const STATUS = {
     working: { label: "Working", Icon: CircleDashed, class: "text-info-foreground" },
-    approval: { label: "Approval", Icon: ShieldQuestion, class: "text-warning-foreground" },
+    // An approval or one of Claude's questions.
+    approval: { label: "Needs you", Icon: ShieldQuestion, class: "text-warning-foreground" },
     woke: { label: "Woke", Icon: AlarmClock, class: "text-warning-foreground" },
     done: { label: "Done", Icon: CircleCheck, class: "text-success-foreground" },
   };
