@@ -15,8 +15,8 @@ test("after switching projects the preview shows the new project's timeline or w
         : route.fulfill({ status: 500, json: { error: 'Resolve has "Launch" open, not this project\'s "Promo". Open "Promo" in Resolve to continue.' } }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  const preview = page.getByRole("complementary").filter({ has: page.getByRole("heading", { name: "Preview", exact: true }) });
+  await page.getByRole("button", { name: "Toggle right panel" }).click();
+  const preview = page.getByRole("tabpanel");
   await expect(preview.getByText("Launch edit", { exact: true })).toBeVisible();
 
   await page.getByTestId("sidebar-row-card").filter({ hasText: "Captions" }).click();
@@ -35,8 +35,8 @@ test("a reload that fails shows why instead of the timeline it could not refresh
         : route.fulfill({ status: 500, json: { error: "Resolve is not running." } }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  const preview = page.getByRole("complementary").filter({ has: page.getByRole("heading", { name: "Preview", exact: true }) });
+  await page.getByRole("button", { name: "Toggle right panel" }).click();
+  const preview = page.getByRole("tabpanel");
   await expect(preview.getByText("Launch edit", { exact: true })).toBeVisible();
 
   resolveOpen = false;

@@ -269,7 +269,7 @@ Each project folder is a Git repository. Linker-Edit saves the open Resolve proj
 
 Each timeline is a folder under `resolve/<project>/` with `cuts.json`, `audio.json`, `markers.json` and `metadata.json`, one clip per line, so `git log -p` reads like an edit decision list. Media is never stored.
 
-**History** in the top right lists the project's saves, newest first, with what changed per timeline; saves made in the open thread are marked. **Restore** on a save writes the undo request, naming its timelines, into the composer for you to send.
+**History** in the right panel (the panel button at the top right) lists the project's saves, newest first, with what changed per timeline; saves made in the open thread are marked. **Restore** on a save writes the undo request, naming its timelines, into the composer for you to send.
 
 Ask "what did you change?" or "undo the last change". The agent reads this history and rebuilds the earlier version with the `restore_timeline` tool, in one step: a new `<name> (restored …)` timeline with the saved size, frame rate, clips on their tracks, clip settings, disabled clips and markers. When the saved timeline still exists, the restored one can replace it with **Use as main timeline**. It never edits or deletes a timeline to undo. Color grades, effects, titles and generators aren't saved yet; the tool lists what it left out.
 
@@ -301,7 +301,9 @@ Unlike T3 Code, it covers one computer at a time, and there's no per-model detai
 
 ## Preview
 
-**Preview** in the top right plays a timeline beside the chat, in two ways:
+The panel button at the top right opens the right panel beside the chat, with a tab for each of the project's panels: Preview, History and Project file for a video, Graphic and History for a graphic. It opens again on the tab you left.
+
+**Preview** in the right panel plays a timeline beside the chat, in two ways:
 
 - **Cut preview** starts right away. It plays your media straight from disk, following the cuts, with zoom, position and opacity. Color, effects, transitions and titles only show in a render, and formats browsers can't decode (ProRes, BRAW and similar) show as a placeholder. It also plays earlier versions: **Play** on a timeline in the history opens it as it was in that save.
 - **Full render** has Resolve render the exact picture as a small MP4, and the player switches to it at the same spot. While it renders, Resolve switches to that timeline and the Deliver page, then puts your timeline, page and render settings back. The agent waits until the render is done, and you can stop it. Only the timeline as it is in Resolve now can be rendered.
@@ -353,7 +355,7 @@ Its notes on each example are kept as files next to the rules, in `~/LinkerEdit/
   AGENTS.md                                         written by Linker-Edit: everything above in one file, for the agent
 ```
 
-The agent reads these files from the most general to the most specific, and the later one wins. It keeps `PROJECT.md` itself, so a new thread knows what the video is about, what is in the footage and what you already said. You can read and edit it under **Project file**, next to Preview and History, and each change is saved in the project's edit history. Rules from a training use the same headings for every brand. **Must** holds what can be measured, such as length and aspect ratio, and the agent checks its cut against it before it shows you.
+The agent reads these files from the most general to the most specific, and the later one wins. It keeps `PROJECT.md` itself, so a new thread knows what the video is about, what is in the footage and what you already said. You can read and edit it under **Project file** in the right panel, next to Preview and History, and each change is saved in the project's edit history. Rules from a training use the same headings for every brand. **Must** holds what can be measured, such as length and aspect ratio, and the agent checks its cut against it before it shows you.
 
 **New video**, in an empty thread of a project that has no `PROJECT.md` yet, takes a title, the footage folder and, if you have them, a concept and a script. A project without a brand can start this way too. Linker-Edit writes them to `PROJECT.md` and `SCRIPT.md` in the project's folder, which are in its edit history, and the agent starts. It never changes your script.
 
