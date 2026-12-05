@@ -23,6 +23,7 @@
   import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
+  import { MODIFIER } from "#lib/keys.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import { startsWith } from "#lib/models.ts";
   import { ROLES, rolesOf } from "#lib/roles.ts";
@@ -418,6 +419,27 @@
                 {/if}
               {/if}
             </SettingsGroup>
+
+            <!-- Older Linker-Edits always steer. -->
+            {#if app.followUp}
+              <SettingsGroup title="Chat">
+                <SettingsRow
+                  label="Follow-up behavior"
+                  description="Queue follow-ups while the agent runs or steer the current run. Press {MODIFIER} + Shift + Enter to do the opposite for one message."
+                  onReset={app.followUp === "steer" ? undefined : () => send({ type: "set_follow_up", followUp: "steer" })}
+                >
+                  <Segmented
+                    label="Follow-up behavior"
+                    options={[
+                      { value: "queue", label: "Queue" },
+                      { value: "steer", label: "Steer" },
+                    ]}
+                    value={app.followUp}
+                    onChange={(followUp) => send({ type: "set_follow_up", followUp })}
+                  />
+                </SettingsRow>
+              </SettingsGroup>
+            {/if}
           {:else if current === "agents"}
             {#if app.agents}
               <AgentsSettings agents={app.agents} computer={onThisComputer ? null : app.computer} {send} />

@@ -14,6 +14,7 @@ import type {
   DriveProjects,
   FigmaLink,
   FigmaStatus,
+  FollowUp,
   GraphicView,
   LibraryClientMessage,
   LibraryFolder,
@@ -77,7 +78,7 @@ import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenedProject, OpenOptions, ResolveProjects } from "./resolveProjects.ts";
-import { isAutoSettleDays, parseRoles, type SettingsStore } from "./settings.ts";
+import { isAutoSettleDays, isFollowUp, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, replacedCopyBackup, type Applied } from "./resolve/versions.ts";
@@ -271,6 +272,8 @@ export function createApp(options: AppOptions) {
   // Full access by default, like T3 Code: the rules are enforced in code, and the edit history undoes.
   // A switch to supervised is kept, so a restart never quietly turns it back into full access.
   let approvalMode: ApprovalMode = options.settings?.load().approvalMode ?? "auto";
+  // Steer, like T3 Code.
+  let followUp: FollowUp = options.settings?.load().followUp ?? "steer";
   let resolve: ResolveStatus = { state: "checking" };
   // An edit computer, for video and graphics, until the user says otherwise.
   let roles: ComputerRole[] = options.settings?.load().roles ?? ["graphics", "video"];
@@ -984,8 +987,10 @@ export function createApp(options: AppOptions) {
       agents: shared.agents,
       approvalMode,
       autoSettleAfterDays,
+      followUp,
       busy: entry?.thread.busy ?? false,
       approvals: entry?.thread.approvals() ?? [],
+      queue: entry?.thread.queue ?? [],
       questions: entry?.thread.questions() ?? [],
       resolve,
       roles,
@@ -1369,7 +1374,7 @@ export function createApp(options: AppOptions) {
       sendMeta();
       void refreshResolve();
     }
-    if (learn && learner && !learner.busy) learner.send(learn, false);
+    if (learn && learner && !learner.busy) learner.send(learn);
   }
 
   function renderPreview(client: Client, projectId: string | null, timelineId: string | null) {
@@ -1636,7 +1641,6 @@ export function createApp(options: AppOptions) {
           `${stills.length} stills from its timeline "${taken.timeline}" are in stills/, in the order they come in the video: ${stills.join(", ")}. Look at them, and build the thumbnail around the one that sells the video best.`,
           `Work on ${graphic}.`,
         ].join("\n\n"),
-        false,
       );
     } catch (error) {
       toast(client, `Couldn't make the thumbnail: ${errorText(error)}`);
@@ -1761,14 +1765,16 @@ export function createApp(options: AppOptions) {
     if ("refusal" in brief) return toast(client, brief.refusal);
     const taken = briefRefusal(project.saved.dir, brief);
     if (taken) return toast(client, taken);
-    current.thread.send(`Make the first cut of "${brief.title}" on your own. The brief is in ${PROJECT_NOTES_FILE}.`, false, () => {
-      const problem = writeBrief(project.saved.dir, brief);
-      if (problem) return problem;
-      updateProject(current.projectId, { autonomous: true });
-      if (current.thread.title === DEFAULT_TITLE) current.thread.rename(brief.title);
-      prepareFolder(project.saved);
-      publishProjectFile(current.projectId);
-      return null;
+    current.thread.send(`Make the first cut of "${brief.title}" on your own. The brief is in ${PROJECT_NOTES_FILE}.`, {
+      begin: () => {
+        const problem = writeBrief(project.saved.dir, brief);
+        if (problem) return problem;
+        updateProject(current.projectId, { autonomous: true });
+        if (current.thread.title === DEFAULT_TITLE) current.thread.rename(brief.title);
+        prepareFolder(project.saved);
+        publishProjectFile(current.projectId);
+        return null;
+      },
     });
   }
 
@@ -2333,7 +2339,18 @@ export function createApp(options: AppOptions) {
     const current = view?.threadId ? threads.get(view.threadId) : undefined;
     switch (message.type) {
       case "send":
-        if (message.text.trim()) current?.thread.send(message.text.trim(), message.compactFirst === true);
+        if (message.text.trim()) {
+          current?.thread.send(message.text.trim(), { compactFirst: message.compactFirst === true, mode: message.mode === "queue" ? "queue" : "steer" });
+        }
+        break;
+      case "queue_remove":
+        current?.thread.removeQueued(message.id);
+        break;
+      case "queue_steer":
+        current?.thread.sendQueued(message.id);
+        break;
+      case "queue_to_front":
+        current?.thread.queueFirst(message.id);
         break;
       case "start_video":
         if (current) startVideo(client, current, message.brief);
@@ -2629,6 +2646,12 @@ export function createApp(options: AppOptions) {
         break;
       case "setup_collection":
         if (typeof message.id === "string") openSetup(client, message.id);
+        break;
+      case "set_follow_up":
+        if (!isFollowUp(message.followUp)) break;
+        followUp = message.followUp;
+        options.settings?.save({ followUp });
+        sendMeta();
         break;
       case "set_auto_settle":
         if (message.days !== null && !isAutoSettleDays(message.days)) break;

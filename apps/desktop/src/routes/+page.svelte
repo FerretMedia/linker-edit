@@ -2,9 +2,11 @@
   import { tick, untrack } from "svelte";
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import CornerDownRight from "@lucide/svelte/icons/corner-down-right";
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
+  import Hourglass from "@lucide/svelte/icons/hourglass";
   import Image from "@lucide/svelte/icons/image";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
   import Library from "@lucide/svelte/icons/library";
@@ -17,7 +19,7 @@
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
   import { PROGRAM_NAME, PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
-  import type { ChatItem, ClientMessage, HistoryEntry, ModelSelection, ProjectKind } from "#shared/protocol.ts";
+  import type { ChatItem, ClientMessage, FollowUp, HistoryEntry, ModelSelection, ProjectKind, QueuedMessage } from "#shared/protocol.ts";
   import { turnStages, type TurnStages } from "#shared/stages.ts";
   import AddProjectDialog from "#lib/components/AddProjectDialog.svelte";
   import BrandsPage from "#lib/components/BrandsPage.svelte";
@@ -29,6 +31,7 @@
   import ProjectFilePanel from "#lib/components/ProjectFilePanel.svelte";
   import LibraryPage from "#lib/components/LibraryPage.svelte";
   import PreviewPanel from "#lib/components/PreviewPanel.svelte";
+  import QueuedMessages from "#lib/components/QueuedMessages.svelte";
   import ProjectSettingsDialog from "#lib/components/ProjectSettingsDialog.svelte";
   import SettingsPage from "#lib/components/SettingsPage.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
@@ -191,7 +194,7 @@
   const thread = $derived(project?.threads.find((candidate) => candidate.id === app?.threadId) ?? null);
   const rendering = $derived(app?.preview.state === "rendering");
   const canSend = $derived(
-    server.connected && !!app?.threadId && !app.busy && (!app.blocked || app.blocked.canSend === true) && !rendering && draft.trim().length > 0,
+    server.connected && !!app?.threadId && (!app.blocked || app.blocked.canSend === true) && !rendering && draft.trim().length > 0,
   );
   let now = $state(Date.now());
   // The cache expiry the user switched to sending the full chat for.
@@ -416,11 +419,19 @@
     stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
   }
 
-  function send() {
+  /** mode: what the message does while the agent works. */
+  function send(mode: FollowUp) {
     if (!canSend) return;
-    server.send({ type: "send", text: draft.trim(), compactFirst: compactChip === "compact" });
+    server.send({ type: "send", text: draft.trim(), compactFirst: compactChip === "compact", mode });
     setDraft("");
     stickToBottom = true;
+  }
+
+  /** Back in the composer, after anything already typed there, and off the queue. */
+  function editQueued(message: QueuedMessage) {
+    setDraft(draft.trim() ? `${draft.trimEnd()}\n\n${message.text}` : message.text);
+    server.send({ type: "queue_remove", id: message.id });
+    composer?.focus();
   }
 
   function selectProvider(selection: ModelSelection) {
@@ -747,10 +758,21 @@
 
               {#snippet chatItem(item: ChatItem)}
                 {#if item.kind === "user"}
-                  <div class="flex justify-end">
+                  <div class="flex flex-col items-end gap-1">
                     <div class="max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap">
                       {item.text}
                     </div>
+                    {#if item.steer === "waiting"}
+                      <p class="flex max-w-[80%] items-start gap-1.5 px-1 text-xs text-muted-foreground">
+                        <Hourglass class="mt-px size-3 shrink-0" />
+                        Waiting for the agent to read this. It reads steers between steps, after a running command finishes.
+                      </p>
+                    {:else if item.steer === "read"}
+                      <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+                        <CornerDownRight class="size-3 shrink-0" />
+                        Steered the active turn
+                      </p>
+                    {/if}
                   </div>
                 {:else if item.kind === "assistant"}
                   <div class="prose-chat px-1 select-text">{@html renderMarkdown(item.text)}</div>
@@ -840,6 +862,16 @@
                 </button>
               </div>
             {/if}
+            {#if app.queue?.length}
+              <QueuedMessages
+                queue={app.queue}
+                busy={app.busy}
+                onSteer={(id) => server.send({ type: "queue_steer", id })}
+                onEdit={editQueued}
+                onRemove={(id) => server.send({ type: "queue_remove", id })}
+                onToFront={(id) => server.send({ type: "queue_to_front", id })}
+              />
+            {/if}
             <Composer
               bind:this={composer}
               bind:draft={() => draft, (value) => setDraft(value)}
@@ -849,6 +881,7 @@
               agents={app.agents}
               approvalMode={app.approvalMode}
               busy={app.busy}
+              followUp={app.followUp ?? "steer"}
               {canSend}
               context={app.context}
               {compactChip}

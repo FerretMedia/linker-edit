@@ -2,11 +2,13 @@
 // linker-edit.config.json, which the user writes by hand and Linker-Edit only reads.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, type ApprovalMode, type ComputerRole, type ModelChoice, type Provider } from "../shared/protocol.ts";
+import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, type ApprovalMode, type ComputerRole, type FollowUp, type ModelChoice, type Provider } from "../shared/protocol.ts";
 import { isProvider, modelChoice } from "./providers/agents.ts";
 
 export interface Settings {
   approvalMode?: ApprovalMode;
+  /** What a message sent while the agent works does. Missing steers, as in T3 Code. */
+  followUp?: FollowUp;
   /** What this computer is for. Missing is an edit computer, for video and graphics. */
   roles?: ComputerRole[];
   /** The agent new threads start with: the one picked last. */
@@ -34,6 +36,7 @@ export interface SettingsStore {
 }
 
 const APPROVAL_MODES = new Set<unknown>(["ask", "auto"]);
+export const isFollowUp = (value: unknown): value is FollowUp => value === "steer" || value === "queue";
 
 /** Reads only what it knows; a missing or broken file is no settings, never an error that stops the app. */
 export function fileSettings(file: string, onError: (error: unknown) => void = console.error): SettingsStore {
@@ -48,6 +51,7 @@ export function fileSettings(file: string, onError: (error: unknown) => void = c
     const values = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
     const settings: Settings = {};
     if (APPROVAL_MODES.has(values.approvalMode)) settings.approvalMode = values.approvalMode as ApprovalMode;
+    if (isFollowUp(values.followUp)) settings.followUp = values.followUp;
     // Before roles, "resolveHere": false said Resolve won't be on this computer: one that drives others, with GIMP.
     const roles = parseRoles(values.roles) ?? (values.resolveHere === false ? (["manager", "graphics"] as ComputerRole[]) : null);
     if (roles) settings.roles = roles;
