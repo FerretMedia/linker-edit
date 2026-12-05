@@ -109,8 +109,9 @@ describe("captions from Resolve's subtitles", () => {
     { text: "cut", start: 3.9, end: 4.2 },
     { text: "Dropped", start: 6, end: 6.5 },
   ];
+  const round = (seconds: number) => Math.round(seconds * 100) / 100;
   const timed = (captions: ReturnType<typeof subtitleCaptions>) =>
-    captions.map((caption) => ({ start: caption.start, end: caption.end, words: caption.lines.flat().map((word) => [word.text, word.start, word.end]) }));
+    captions.map((caption) => ({ start: caption.start, end: caption.end, words: caption.lines.flat().map((word) => [word.text, round(word.start), round(word.end)]) }));
 
   it("shows the subtitles' words at the times they were said, cut at a cut, and leaves out speech with no subtitle", () => {
     const subtitles = [
@@ -141,14 +142,15 @@ describe("captions from Resolve's subtitles", () => {
     ]);
   });
 
-  it("prefers the user's edits: a changed word takes the time between its neighbours, and capitals and punctuation still match", () => {
+  it("prefers the user's edits: a changed word keeps its place between the words heard, and capitals and punctuation still match", () => {
     const subtitles = [
       { start: 0.9, end: 2.5, text: "HELLO, Ferret!" },
       { start: 2.9, end: 4.5, text: "So going to cut" },
     ];
+    // "Ferret!" is the second half of its subtitle, moved 0.1 s as the words heard around it were.
     expect(timed(subtitleCaptions(subtitles, [{ words: heard, end: 9 }], limits))).toEqual([
-      { start: 1, end: 2.5, words: [["HELLO,", 1, 1.4], ["Ferret!", 1.4, 2.5]] },
-      { start: 3, end: 4.5, words: [["So", 3, 3.2], ["going", 3.2, 3.55], ["to", 3.55, 3.9], ["cut", 3.9, 4.2]] },
+      { start: 1, end: 2.9, words: [["HELLO,", 1, 1.4], ["Ferret!", 1.8, 2.6]] },
+      { start: 3, end: 4.5, words: [["So", 3, 3.2], ["going", 3.3, 3.6], ["to", 3.6, 3.9], ["cut", 3.9, 4.2]] },
     ]);
   });
 
@@ -156,8 +158,8 @@ describe("captions from Resolve's subtitles", () => {
     const captions = subtitleCaptions([{ start: 0.9, end: 2.5, text: "Something else entirely" }], [{ words: heard, end: 9 }], limits);
     const words = timed(captions).flatMap((caption) => caption.words);
     expect(words.map(([text]) => text)).toEqual(["Something", "else", "entirely"]);
-    expect(words.map(([, start]) => start)).toEqual([0.9, 0.9 + 1.6 / 3, 0.9 + 3.2 / 3]);
-    expect(captions.at(-1)!.end).toBe(2.5);
+    expect(words.map(([, start]) => start)).toEqual([0.9, 1.43, 1.97]);
+    expect(captions.at(-1)!.end).toBe(2.8);
   });
 
   it("keeps to the design's limits inside a long subtitle", () => {

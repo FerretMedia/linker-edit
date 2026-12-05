@@ -690,8 +690,7 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         track: 2,
         ids: ["title-1", "title-2"],
         subtitle_track: 1,
-        // The first caption ends with its subtitle.
-        captions: ["90005-90032: Hello Ferret.", "90055-90090: And welcome."],
+        captions: ["90005-90038: Hello Ferret.", "90055-90090: And welcome."],
       });
       expect(result.json.subtitles).toMatch(/^made from the audio by Resolve\./);
       // Resolve makes the subtitles in the language heard, at the design's line length. The empty "Captions" track on top
@@ -748,7 +747,7 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       edited.project.timelines[1]!.subtitle = [[{ id: "s1", start: 90004, end: 90032, name: "Hello, Ferret!" }, { id: "s2", start: 90054, end: 90090, name: "And welcome." }]];
       const { tool, calls } = setup(edited);
       const result = await tool<{ captions: string[]; subtitles: string }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe });
-      expect(result.json.captions).toEqual(["90005-90032: Hello, Ferret!", "90055-90090: And welcome."]);
+      expect(result.json.captions).toEqual(["90005-90041: Hello, Ferret!", "90055-90090: And welcome."]);
       expect(result.json.subtitles).toMatch(/^kept, with any edits the user made\./);
       expect(pasted(calls())[0]).toContain('Value = "Hello, Ferret!",');
       expect(calls().map((call) => call[0])).not.toContain("CreateSubtitlesFromAudio");
