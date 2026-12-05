@@ -16,6 +16,7 @@ import type {
   ClientMessage,
   DriveSync,
   FigmaLink,
+  FollowUp,
   GraphicView,
   HistoryEntry,
   ModelChoice,
@@ -163,6 +164,8 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   const sessions: Provider[] = [];
   const resumeIds: (string | undefined)[] = [];
   const prompts: string[] = [];
+  /** Messages Claude sessions took mid-turn. */
+  const steers: { id: string; text: string }[] = [];
   /** Each send's model and effort, as its session read them. */
   const choices: ModelChoice[] = [];
   const dirs: string[] = [];
@@ -178,7 +181,9 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
       dirs.push(dir);
       let id = resumeId ?? null;
       const name = `${provider}-${sessions.length}`;
-      const send: ProviderSession["send"] = (text, sink, signal) => {
+      // Like Claude's, a send takes messages mid-turn and a compaction doesn't.
+      let steerable = false;
+      const run: ProviderSession["send"] = (text, sink, signal) => {
         prompts.push(text);
         choices.push({ ...choice() });
         id ??= name;
@@ -186,9 +191,25 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
         if (!script) throw new Error("No script left for this send");
         return script(sink, signal);
       };
+      const send: ProviderSession["send"] = async (text, sink, signal) => {
+        steerable = true;
+        try {
+          await run(text, sink, signal);
+        } finally {
+          steerable = false;
+        }
+      };
       return {
         send,
-        ...(provider === "claude" ? { compact: (sink: TurnSink, signal: AbortSignal) => send("/compact", sink, signal) } : {}),
+        ...(provider === "claude"
+          ? {
+              compact: (sink: TurnSink, signal: AbortSignal) => run("/compact", sink, signal),
+              steer: (steerId: string, text: string) => {
+                if (steerable) steers.push({ id: steerId, text });
+                return steerable;
+              },
+            }
+          : {}),
         resumeId: () => id,
       };
     },
@@ -225,7 +246,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   /** Every turn is over, including one in a thread the client moved away from or deleted. */
   // Polled: a turn in a thread the client left ends without changing anything this client sees.
   const allDone = () => vi.waitFor(() => expect(app.busy()).toBe(false), { timeout: 5000 });
-  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, choices, dirs, scopes, store };
+  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, steers, choices, dirs, scopes, store };
 }
 
 const efforts = ["low", "medium", "high", "xhigh", "max"];
@@ -356,14 +377,199 @@ describe("app turns", () => {
     expect(client.state.blocked).toBeNull();
   });
 
-  it("ignores a send while a turn is running", async () => {
-    const { open, opened } = gate();
-    const { client, send, turnDone } = setup(() => opened);
-    send({ type: "send", text: "first" });
-    send({ type: "send", text: "second" });
-    open();
-    await turnDone();
-    expect(client.state.items.map((item) => item.kind === "user" && item.text)).toEqual(["first"]);
+  describe("a message sent while a turn runs", () => {
+    const said = (state: AppState) => state.items.map((item) => (item.kind === "user" || item.kind === "notice" || item.kind === "assistant" ? item.text : item.kind));
+    /** Whether the agent read each message the user sent. */
+    const steered = (state: AppState) => state.items.flatMap((item) => (item.kind === "user" ? [[item.text, item.steer]] : []));
+
+    it("goes to Claude, which changes course in the same turn, while the approval it waits on stays", async () => {
+      const history = fakeHistory();
+      const answers: boolean[] = [];
+      const { client, send, turnDone, prompts, steers, store } = setupWith({ history }, async (sink) => {
+        sink.upsert({ id: "t1", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
+        answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" }));
+        sink.upsert({ id: "t1", status: "done" });
+        sink.read(steers[0]!.id);
+      });
+      send({ type: "send", text: "cut the intro" });
+      await client.until((state) => state.approvals.length > 0);
+      send({ type: "send", text: "keep the logo" });
+      expect(said(client.state)).toEqual(["cut the intro", "tool", "keep the logo"]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "waiting"],
+      ]);
+      // Saved with the thread at once, like any message.
+      expect([...store.threads.get("workspace")!.values()][0]!.items.at(-1)).toMatchObject({ kind: "user", text: "keep the logo" });
+      expect(client.state.approvals).toHaveLength(1);
+      send({ type: "approve", id: client.state.approvals[0]!.id, allow: true });
+      await turnDone();
+      expect(answers).toEqual([true]);
+      expect(prompts).toEqual(["cut the intro"]);
+      expect(steers.map((steer) => steer.text)).toEqual(["keep the logo"]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+      ]);
+      expect(history.records.at(-1)).toMatchObject({ prompt: "cut the intro\n\nkeep the logo" });
+    });
+
+    it("goes with the turn's prompt when Claude hasn't taken it yet", async () => {
+      const { open, opened } = gate();
+      const { client, send, turnDone, prompts, steers } = setup(async () => {}, () => opened, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      // While the turn starts: in the chat after the turn's own message.
+      send({ type: "send", text: "keep the logo" });
+      await turnDone();
+      send({ type: "send", text: "shorter", compactFirst: true });
+      await client.until((state) => said(state).includes("shorter"));
+      // While it compacts.
+      send({ type: "send", text: "much shorter" });
+      open();
+      await turnDone();
+      expect(prompts).toEqual(["cut the intro\n\nkeep the logo", "/compact", "shorter\n\nmuch shorter"]);
+      expect(steers).toEqual([]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+        ["shorter", undefined],
+        ["much shorter", "read"],
+      ]);
+    });
+
+    it("stops Codex, which starts again with it, answering the approval it waited on with no", async () => {
+      const answers: boolean[] = [];
+      const { client, send, turnDone, prompts } = setup(
+        async (sink) => void answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" })),
+        async (sink) => sink.upsert({ id: "a1", kind: "assistant", text: "Kept the logo and the outro." }),
+      );
+      send({ type: "set_provider", provider: "codex" });
+      send({ type: "send", text: "cut the intro" });
+      await client.until((state) => state.approvals.length > 0);
+      send({ type: "send", text: "keep the logo" });
+      send({ type: "send", text: "and the outro" });
+      expect(steered(client.state).at(-1)).toEqual(["and the outro", "waiting"]);
+      await client.until((state) => said(state).includes("Kept the logo and the outro."));
+      await turnDone();
+      expect(answers).toEqual([false]);
+      expect(prompts).toEqual(["cut the intro", "keep the logo\n\nand the outro"]);
+      expect(said(client.state)).toEqual(["cut the intro", "Cut off by a steer", "keep the logo", "and the outro", "Kept the logo and the outro."]);
+      // Read when the turn it started again starts with them.
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+        ["and the outro", "read"],
+      ]);
+    });
+
+    it("is dropped when the user stops", async () => {
+      const started = gate();
+      const { client, send, turnDone, prompts } = setup((_sink, signal) => {
+        started.open();
+        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+      });
+      send({ type: "set_provider", provider: "codex" });
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      send({ type: "send", text: "keep the logo" });
+      send({ type: "stop" });
+      await turnDone();
+      expect(prompts).toEqual(["cut the intro"]);
+      expect(said(client.state)).toEqual(["cut the intro", "Cut off by a steer", "keep the logo", "Stopped."]);
+      // Never read, and no longer waiting.
+      expect(steered(client.state).at(-1)).toEqual(["keep the logo", undefined]);
+    });
+  });
+
+  describe("a message queued while a turn runs", () => {
+    const queued = (state: AppState) => (state.queue ?? []).map((message) => message.text);
+    const asked = (state: AppState) => state.items.flatMap((item) => (item.kind === "user" ? [item.text] : []));
+
+    it("waits, saved with the thread, and starts a turn of its own after the running one, one per turn", async () => {
+      const first = gate();
+      const second = gate();
+      const { client, send, prompts, steers, store } = setup(() => first.opened, () => second.opened, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      await client.until((state) => asked(state).length === 1);
+      send({ type: "send", text: "keep the logo", mode: "queue" });
+      send({ type: "send", text: "and the outro", mode: "queue" });
+      expect(queued(client.state)).toEqual(["keep the logo", "and the outro"]);
+      // Not in the chat until its turn starts.
+      expect(asked(client.state)).toEqual(["cut the intro"]);
+      expect([...store.threads.get("workspace")!.values()][0]!.queue).toMatchObject([{ text: "keep the logo" }, { text: "and the outro" }]);
+      first.open();
+      await client.until((state) => asked(state).length === 2);
+      expect(client.state).toMatchObject({ busy: true });
+      expect(queued(client.state)).toEqual(["and the outro"]);
+      second.open();
+      await client.until((state) => !state.busy && asked(state).length === 3);
+      expect(prompts).toEqual(["cut the intro", "keep the logo", "and the outro"]);
+      expect(steers).toEqual([]);
+      expect(queued(client.state)).toEqual([]);
+      expect(asked(client.state)).toEqual(["cut the intro", "keep the logo", "and the outro"]);
+    });
+
+    it("stays when the user interrupts, and its next message starts", async () => {
+      const started = gate();
+      const { client, send, prompts } = setup((_sink, signal) => {
+        started.open();
+        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+      }, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      send({ type: "send", text: "keep the logo", mode: "queue" });
+      send({ type: "stop" });
+      await client.until((state) => !state.busy && asked(state).includes("keep the logo"));
+      expect(prompts).toEqual(["cut the intro", "keep the logo"]);
+      expect(client.state.items.map((item) => (item.kind === "user" || item.kind === "notice" ? item.text : item.kind))).toEqual([
+        "cut the intro",
+        "Stopped.",
+        "keep the logo",
+      ]);
+    });
+
+    it("can be taken off, steered into the running turn now, or put first", async () => {
+      const started = gate();
+      const { open, opened } = gate();
+      const { client, send, prompts, steers } = setup(async () => {
+        started.open();
+        await opened;
+      }, async () => {});
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      for (const text of ["shorter", "louder", "brighter"]) send({ type: "send", text, mode: "queue" });
+      const id = (text: string) => client.state.queue!.find((message) => message.text === text)!.id;
+      send({ type: "queue_to_front", id: id("brighter") });
+      expect(queued(client.state)).toEqual(["brighter", "shorter", "louder"]);
+      send({ type: "queue_remove", id: id("shorter") });
+      expect(queued(client.state)).toEqual(["brighter", "louder"]);
+      send({ type: "queue_steer", id: id("louder") });
+      expect(queued(client.state)).toEqual(["brighter"]);
+      expect(steers.map((steer) => steer.text)).toEqual(["louder"]);
+      expect(asked(client.state)).toEqual(["cut the intro", "louder"]);
+      open();
+      await client.until((state) => !state.busy && asked(state).includes("brighter"));
+      expect(prompts).toEqual(["cut the intro", "brighter"]);
+    });
+
+    it("is still there after a restart, and steering it then sends it as a turn of its own", async () => {
+      const store = memoryProjectStore([{ project: workspaceProject }]);
+      const { open, opened } = gate();
+      const first = setupWith({ store }, () => opened);
+      first.send({ type: "send", text: "cut the intro" });
+      await first.client.until((state) => asked(state).length === 1);
+      first.send({ type: "send", text: "keep the logo", mode: "queue" });
+
+      const second = setupWith({ store }, async () => {});
+      expect(second.client.state).toMatchObject({ busy: false, queue: [{ text: "keep the logo" }] });
+      second.send({ type: "queue_steer", id: second.client.state.queue![0]!.id });
+      await second.turnDone();
+      // With a summary of the chat: the first turn never got far enough to continue its conversation.
+      expect(second.prompts).toEqual([expect.stringMatching(/\n\nkeep the logo$/)]);
+      expect(second.client.state.queue).toEqual([]);
+      open();
+      await first.turnDone();
+    });
   });
 });
 
@@ -492,14 +698,18 @@ describe("app approvals", () => {
     expect(client.state.approvals).toEqual([]);
   });
 
-  it("keeps supervised mode across restarts", () => {
-    const saved: { approvalMode?: "ask" | "auto" } = {};
-    const settings = { load: () => ({ ...saved }), save: (changes: typeof saved) => void Object.assign(saved, changes) };
+  it("keeps supervised mode and queueing follow-ups across restarts", () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
     const first = setupWith({ settings });
+    // Follow-ups steer by default, as in T3 Code.
+    expect(first.client.state.followUp).toBe("steer");
     first.send({ type: "set_approval_mode", mode: "ask" });
-    expect(saved).toEqual({ approvalMode: "ask" });
+    first.send({ type: "set_follow_up", followUp: "queue" });
+    first.send({ type: "set_follow_up", followUp: "interrupt" as FollowUp });
+    expect(saved).toEqual({ approvalMode: "ask", followUp: "queue" });
     first.disconnect();
-    expect(setupWith({ settings }).client.state.approvalMode).toBe("ask");
+    expect(setupWith({ settings }).client.state).toMatchObject({ approvalMode: "ask", followUp: "queue" });
   });
 
   it("starts new threads with the agent picked last, also after a restart", () => {
@@ -769,10 +979,13 @@ describe("app chats", () => {
     expect(client.toasts.at(-1)).toContain("isn't installed");
 
     send({ type: "send", text: "cut it" });
+    // Sent while the turn starts: it comes back too.
+    send({ type: "send", text: "and the outro" });
     await client.until(() => client.refused.length === 1);
     // Checked once more in case it signed in since, then refused with how to sign in.
     expect(checked.filter((provider) => provider === "claude")).toHaveLength(2);
-    expect(client.refused).toEqual(["cut it"]);
+    expect(client.refused).toEqual(["cut it\n\nand the outro"]);
+    expect(client.state.items).toEqual([]);
     expect(client.toasts.at(-1)).toContain('"claude auth login"');
 
     // Signed in since: the check before the turn finds it.
@@ -955,6 +1168,32 @@ describe("app chats", () => {
     // Picking it for new threads shows it again.
     send({ type: "set_agent_defaults", provider: "claude", model: "claude-fable-5-2" });
     expect(hidden()).toEqual([]);
+  });
+
+  it("stars models of different agents in the order they were starred, and keeps them across a restart", async () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
+    const first = setupWith({ probeAgent: listsModels, settings });
+    await modelsListed(first.client);
+    const favorites = (state: AppState) => Object.fromEntries((state.agents ?? []).map((agent) => [agent.provider, agent.favoriteModels]));
+
+    first.send({ type: "set_model_favorite", provider: "codex", model: "gpt-5.6-terra", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-haiku-4-5-20251001", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-fable-5-2", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-opus-5-5", favorite: true });
+    first.send({ type: "set_model_favorite", provider: "claude", model: "claude-fable-5-2", favorite: false });
+    const starred = { claude: ["claude-haiku-4-5-20251001", "claude-opus-5-5"], codex: ["gpt-5.6-terra"], antigravity: [] };
+    expect(favorites(first.client.state)).toEqual(starred);
+    expect(saved.agents).toEqual({
+      claude: { enabled: true, favoriteModels: ["claude-haiku-4-5-20251001", "claude-opus-5-5"] },
+      codex: { enabled: true, favoriteModels: ["gpt-5.6-terra"] },
+      antigravity: { enabled: true },
+    });
+    expect(first.client.toasts).toEqual([]);
+    first.disconnect();
+
+    const second = setupWith({ settings });
+    expect(favorites(second.client.state)).toEqual(starred);
   });
 
   it("starts a fresh session when the provider changes, and only then", async () => {

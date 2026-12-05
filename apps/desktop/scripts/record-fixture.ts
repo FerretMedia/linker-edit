@@ -48,6 +48,7 @@ if (provider === "claude") {
     upsert: (patch) => console.log(patch.kind ?? "update", patch.name ?? patch.status ?? patch.text?.slice(0, 80) ?? ""),
     notice: (text) => console.log("notice", text),
     context: (usage) => console.log("context", usage?.usedTokens ?? "unknown"),
+    read: (id) => console.log("read", id),
     requestApproval: async (tool) => {
       const allow = tool !== "Bash";
       console.log(allow ? "allow" : "deny", tool);

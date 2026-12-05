@@ -16,7 +16,11 @@ shared/usage.ts and server/usage/) is ported from T3 Code's apps/web/src/compone
 packages/shared/src/usageFormat.ts, usageMerge.ts, usageLimits.ts and usageLimitsCopy.ts,
 apps/server/src/usage/usagePricing.ts, usageAggregation.ts and usageTranscriptReader.ts, and
 apps/server/src/provider/Drivers/claudeUsage.ts, codexUsage.ts, claudeUsageLimits.ts and
-codexUsageLimits.ts:
+codexUsageLimits.ts. The composer's model picker (src/lib/components/ModelPicker.svelte and the
+picker's rows and search in src/lib/models.ts) is ported from T3 Code's
+apps/web/src/components/chat/ProviderModelPicker.tsx, ModelPickerContent.tsx,
+ModelPickerSidebar.tsx, ModelListRow.tsx and ComposerModelEffort.tsx, and
+packages/client-runtime/src/modelSearch.ts and packages/shared/src/searchRanking.ts:
 
   MIT License
 

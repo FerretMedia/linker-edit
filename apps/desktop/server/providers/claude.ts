@@ -1,6 +1,7 @@
+import { randomUUID, type UUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { EffortLevel, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { EffortLevel, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ApprovalMode, ModelChoice, Question } from "../../shared/protocol.ts";
 import type { AppConfig } from "../config.ts";
 import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, DELETION_DECLINED, isDeletion, refusal, RESOLVE_RUN_SCRIPT } from "../policy.ts";
@@ -44,7 +45,7 @@ function parseQuestions(input: Record<string, unknown>): Question[] | null {
 }
 
 /** The slice of the Agent SDK's query() a session uses; replays and tests stand in for it. */
-export type RunQuery = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
+export type RunQuery = (params: { prompt: string | AsyncIterable<SDKUserMessage>; options: Options }) => AsyncIterable<SDKMessage>;
 
 /** The Agent SDK's query(), loaded with the first turn: loading the SDK was a third of the server's start. */
 const query: RunQuery = (params) => ({
@@ -53,6 +54,56 @@ const query: RunQuery = (params) => ({
     yield* sdk.query(params);
   },
 });
+
+/**
+ * A turn's messages to Claude: the prompt, then each one the user sends while Claude works, which Claude reads after
+ * its current step. It ends once results have taken them all; one sent just as a turn ends runs as a turn of its own.
+ */
+function turnInput(prompt: string) {
+  const queue: SDKUserMessage[] = [];
+  const untaken = new Set<string>();
+  // Pushed messages Claude hasn't said it read.
+  const unread = new Set<string>();
+  let closed = false;
+  let wake = () => {};
+  const add = (uuid: UUID, content: string, priority?: "next") => {
+    untaken.add(uuid);
+    queue.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid, priority });
+    wake();
+  };
+  const close = () => {
+    closed = true;
+    wake();
+  };
+  /** The pushed messages among uuids that weren't read before. */
+  const read = (uuids: string[]) => uuids.filter((uuid) => unread.delete(uuid));
+  add(randomUUID(), prompt);
+  return {
+    messages: (async function* () {
+      while (!closed) {
+        const next = queue.shift();
+        if (next) yield next;
+        else await new Promise<void>((resolve) => (wake = resolve));
+      }
+    })(),
+    /** False once the input has ended. */
+    push(uuid: string, content: string): boolean {
+      if (closed) return false;
+      unread.add(uuid);
+      add(uuid as UUID, content, "next");
+      return true;
+    },
+    read,
+    /** An older Claude Code doesn't list what a result took: then it took everything. */
+    taken(uuids: string[] | undefined) {
+      const took = uuids ?? [...untaken];
+      for (const uuid of took) untaken.delete(uuid);
+      if (untaken.size === 0) close();
+      return read(took);
+    },
+    close,
+  };
+}
 
 export interface ClaudeSessionOptions {
   runQuery?: RunQuery;
@@ -110,6 +161,8 @@ export function createClaudeSession(
   let model: string | undefined;
   // A read served fully from cache still refreshes it for the TTL it was written with.
   let ttlMs: number | undefined;
+  // The running send's input, which takes the user's messages until its turn is over.
+  let steering: ReturnType<typeof turnInput> | null = null;
 
   function reportContext(sink: TurnSink, cacheExpiresAt: string | null) {
     if (usedTokens !== null) sink.context({ usedTokens, maxTokens, cacheExpiresAt });
@@ -135,6 +188,8 @@ export function createClaudeSession(
         }
         break;
       case "assistant":
+        // The first reply after a message the user sent mid-turn lists it.
+        for (const id of steering?.read(message.user_message_uuids ?? []) ?? []) sink.read(id);
         // Subagents have their own context; only the main conversation's fills this one.
         if (message.parent_tool_use_id === null) {
           model = message.message.model;
@@ -169,6 +224,7 @@ export function createClaudeSession(
         }
         break;
       case "result": {
+        for (const id of steering?.taken(message.user_message_uuids) ?? []) sink.read(id);
         // modelUsage also lists models that only ran subagents or the compaction itself.
         const window = model === undefined ? undefined : message.modelUsage?.[model]?.contextWindow;
         if (window) {
@@ -185,7 +241,7 @@ export function createClaudeSession(
     }
   }
 
-  async function send(text: string, sink: TurnSink, signal: AbortSignal) {
+  async function run(prompt: string | AsyncIterable<SDKUserMessage>, sink: TurnSink, signal: AbortSignal) {
     const abortController = new AbortController();
     // A compaction and the turn after it share one signal, so each send takes its listener off again.
     const stop = () => abortController.abort();
@@ -196,8 +252,8 @@ export function createClaudeSession(
     const { model: chosen, effort } = choice();
     // For the whole turn, even when the user switches modes during it.
     const permissionMode = claudePermissionMode(approvalMode());
-    const run = runQuery({
-      prompt: text,
+    const messages = runQuery({
+      prompt,
       options: {
         cwd: config.workspaceDir,
         resume: sessionId,
@@ -282,17 +338,31 @@ export function createClaudeSession(
     });
 
     try {
-      for await (const message of run) handle(message, sink);
+      for await (const message of messages) handle(message, sink);
     } finally {
       signal.removeEventListener("abort", stop);
     }
   }
 
+  async function send(text: string, sink: TurnSink, signal: AbortSignal) {
+    const turn = turnInput(text);
+    steering = turn;
+    try {
+      await run(turn.messages, sink, signal);
+    } finally {
+      // Ended on Stop too, so the SDK closes Claude Code's input instead of waiting for more.
+      turn.close();
+      steering = null;
+    }
+  }
+
   return {
     send,
-    // The SDK runs slash commands sent as the prompt; there is nothing to compact before the first turn.
+    steer: (id, text) => steering?.push(id, text) ?? false,
+    // The SDK runs slash commands sent as the prompt; there is nothing to compact before the first turn. Messages the
+    // user sends meanwhile wait for the turn's own prompt.
     compact: async (sink, signal) => {
-      if (sessionId) await send("/compact", sink, signal);
+      if (sessionId) await run("/compact", sink, signal);
     },
     resumeId: () => sessionId ?? null,
   };

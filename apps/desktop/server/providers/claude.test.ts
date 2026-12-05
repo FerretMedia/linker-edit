@@ -1,4 +1,5 @@
-import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Answers, ApprovalMode } from "../../shared/protocol.ts";
@@ -19,15 +20,31 @@ function session(runQuery: RunQuery, mode: ApprovalMode = "ask", resumeId?: stri
 /** A stand-in query() that yields the given messages and records each call's prompt and options. */
 function scripted(...turns: unknown[][]) {
   const calls: { prompt: string; options: Options }[] = [];
-  const runQuery: RunQuery = (params) => {
-    calls.push(params);
+  const runQuery: RunQuery = ({ prompt, options }) => {
+    const call = { prompt: typeof prompt === "string" ? prompt : "", options };
+    calls.push(call);
     const messages = (turns.shift() ?? []) as SDKMessage[];
     return (async function* () {
+      if (typeof prompt !== "string") call.prompt = text((await prompt[Symbol.asyncIterator]().next()).value);
       yield* messages;
     })();
   };
   return { calls, runQuery };
 }
+
+const text = (message: SDKUserMessage) => message.message.content as string;
+const result = (uuids: string[]) => ({ type: "result", subtype: "success", is_error: false, result: "", session_id: "s", user_message_uuids: uuids }) as unknown as SDKMessage;
+/** uuids: the user's messages the turn has taken so far, as the first reply after each lists them. */
+const reply = (said: string, uuids?: string[]) =>
+  ({
+    type: "assistant",
+    uuid: said,
+    parent_tool_use_id: null,
+    session_id: "s",
+    user_message_uuids: uuids,
+    message: { model: "m", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: said }] },
+  }) as unknown as SDKMessage;
+const LOGO = "5f0c6a52-0d43-4c4e-9a0e-7a4f0e1c2b3d";
 
 /** The canUseTool the first query got, called the way the SDK calls it. */
 function canUseToolOf(calls: { options: Options }[]) {
@@ -299,6 +316,81 @@ describe("Claude session", () => {
     });
     expect(linkerMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
     expect(linkerAccountMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_TOKEN: "test-token" });
+  });
+
+  describe("taking the user's messages while it works", () => {
+    /** A stand-in for Claude Code, which reads the turn's messages as the SDK hands them over. */
+    function claudeCode(script: (input: AsyncIterator<SDKUserMessage>) => AsyncGenerator<SDKMessage>) {
+      let input: AsyncIterator<SDKUserMessage> | undefined;
+      const claude = session(({ prompt }) => script((input = (prompt as AsyncIterable<SDKUserMessage>)[Symbol.asyncIterator]())));
+      return { claude, input: () => input! };
+    }
+
+    it("folds a message into the running turn, after Claude's current step, and says when Claude read it", async () => {
+      const read: SDKUserMessage[] = [];
+      const { sink, items, reads } = collectingSink();
+      const { claude, input } = claudeCode(async function* (messages) {
+        read.push((await messages.next()).value);
+        yield reply("Cutting the intro.", [read[0]!.uuid!]);
+        expect(claude.steer!(LOGO, "keep the logo")).toBe(true);
+        read.push((await messages.next()).value);
+        expect(reads).toEqual([]);
+        yield reply("Keeping the logo.", [read[0]!.uuid!, LOGO]);
+        expect(reads).toEqual([LOGO]);
+        yield result(read.map((message) => message.uuid!));
+      });
+      await claude.send("cut the intro", sink, signal());
+      expect(read.map((message) => [text(message), message.uuid === LOGO, message.priority])).toEqual([
+        ["cut the intro", false, undefined],
+        ["keep the logo", true, "next"],
+      ]);
+      expect(reads).toEqual([LOGO]);
+      expect(items().map((item) => item.kind === "assistant" && item.text)).toEqual(["Cutting the intro.", "Keeping the logo."]);
+      // The input ends with the turn, and the next message waits for a turn of its own.
+      expect(await input().next()).toEqual({ done: true, value: undefined });
+      expect(claude.steer!(randomUUID(), "too late")).toBe(false);
+    });
+
+    it("waits for the turn Claude Code runs for a message sent just as the last one ended, read once its result lists it", async () => {
+      const { sink, items, reads } = collectingSink();
+      const { claude } = claudeCode(async function* (messages) {
+        const first = (await messages.next()).value;
+        claude.steer!(LOGO, "one more thing");
+        yield result([first.uuid!]);
+        const late = (await messages.next()).value;
+        yield reply(`On it: ${text(late)}.`);
+        expect(reads).toEqual([]);
+        yield result([late.uuid!]);
+      });
+      await claude.send("cut the intro", sink, signal());
+      expect(items().map((item) => item.kind === "assistant" && item.text)).toEqual(["On it: one more thing."]);
+      expect(reads).toEqual([LOGO]);
+    });
+
+    it("ends the input on Stop, so Claude Code isn't left waiting for more", async () => {
+      const stop = new AbortController();
+      let more: Promise<IteratorResult<SDKUserMessage>> | undefined;
+      const { claude } = claudeCode(async function* (messages) {
+        await messages.next();
+        yield reply("Cutting the intro.");
+        more = messages.next();
+        stop.abort();
+        throw new Error("aborted");
+      });
+      await expect(claude.send("cut the intro", collectingSink().sink, stop.signal)).rejects.toThrow("aborted");
+      expect(await more).toEqual({ done: true, value: undefined });
+      expect(claude.steer!(LOGO, "keep the logo")).toBe(false);
+    });
+
+    it("doesn't take them while it compacts", async () => {
+      const { calls, runQuery } = scripted([{ type: "system", subtype: "init", session_id: "s", mcp_servers: [] }], []);
+      const claude = session(runQuery);
+      await claude.send("one", collectingSink().sink, signal());
+      const compacting = claude.compact!(collectingSink().sink, signal());
+      expect(claude.steer!(LOGO, "keep the logo")).toBe(false);
+      await compacting;
+      expect(calls.map(({ prompt }) => prompt)).toEqual(["one", "/compact"]);
+    });
   });
 
   it("reports a Resolve MCP that failed to start and a turn that ended badly", async () => {

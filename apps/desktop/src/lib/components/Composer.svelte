@@ -3,11 +3,12 @@
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldOff from "@lucide/svelte/icons/shield-off";
   import Square from "@lucide/svelte/icons/square";
-  import type { AgentStatus, ApprovalMode, ContextUsage, ModelSelection, Provider } from "#shared/protocol.ts";
+  import type { AgentStatus, ApprovalMode, ContextUsage, FollowUp, ModelSelection, Provider } from "#shared/protocol.ts";
   import { formatTokens } from "#lib/context.ts";
+  import { MODIFIER, withModifier } from "#lib/keys.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import ContextMeter from "./ContextMeter.svelte";
-  import ProviderPicker from "./ProviderPicker.svelte";
+  import ModelPicker from "./ModelPicker.svelte";
 
   let {
     draft = $bindable(),
@@ -17,12 +18,14 @@
     agents,
     approvalMode,
     busy,
+    followUp,
     canSend,
     context,
     compactChip,
     onSend,
     onStop,
     onSelectProvider,
+    onFavoriteModel,
     onSetApprovalMode,
     onCompact,
     onToggleCompactChip,
@@ -34,13 +37,16 @@
     agents?: AgentStatus[];
     approvalMode: ApprovalMode;
     busy: boolean;
+    /** What sending does while the agent works; the modifier key does the other. */
+    followUp: FollowUp;
     canSend: boolean;
     context: ContextUsage | null;
     /** Shown when Claude's cache has expired on a big chat: "compact" summarizes before sending. */
     compactChip: "compact" | "full" | null;
-    onSend: () => void;
+    onSend: (mode: FollowUp) => void;
     onStop: () => void;
     onSelectProvider: (selection: ModelSelection) => void;
+    onFavoriteModel: (provider: Provider, model: string, favorite: boolean) => void;
     onSetApprovalMode: (mode: ApprovalMode) => void;
     onCompact: () => void;
     onToggleCompactChip: () => void;
@@ -50,12 +56,15 @@
   export const focus = () => textarea.focus();
 
   const asking = $derived(approvalMode === "ask");
+  const other = $derived<FollowUp>(followUp === "steer" ? "queue" : "steer");
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      if (canSend) onSend();
-    }
+    if (event.key !== "Enter" || event.isComposing) return;
+    // Shift + Enter is a new line; with the modifier too, it sends doing the other thing, as in T3 Code.
+    const flip = event.shiftKey && withModifier(event);
+    if (event.shiftKey && !flip) return;
+    event.preventDefault();
+    if (canSend) onSend(flip ? other : followUp);
   }
 </script>
 
@@ -65,11 +74,11 @@
     bind:value={draft}
     onkeydown={onKeydown}
     rows="2"
-    placeholder="Ask {PROVIDER_LABEL[provider]} to edit…"
+    placeholder={busy ? `Tell ${PROVIDER_LABEL[provider]} what to change…` : `Ask ${PROVIDER_LABEL[provider]} to edit…`}
     class="field-sizing-content block max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
   ></textarea>
   <div class="flex items-center gap-1 px-2 pb-2">
-    <ProviderPicker {provider} {model} {effort} {agents} onSelect={onSelectProvider} />
+    <ModelPicker {provider} {model} {effort} {agents} onSelect={onSelectProvider} onFavorite={onFavoriteModel} />
     <span class="mx-0.5 h-4 w-px bg-border"></span>
     <button
       type="button"
@@ -107,25 +116,44 @@
         {compactChip === "compact" ? "Compact" : "Full"}
       </button>
     {/if}
+    {#if !busy || canSend}
+      <span class="group relative flex">
+        <button
+          type="button"
+          class="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-30"
+          aria-label={!busy ? "Send" : followUp === "steer" ? "Steer message" : "Queue message"}
+          disabled={!canSend}
+          onclick={(event) => onSend(withModifier(event) ? other : followUp)}
+        >
+          <ArrowUp class="size-4" strokeWidth={2.5} />
+        </button>
+        {#if busy}
+          {@render tip(`Click to ${followUp}, ${MODIFIER}-click to ${other}`)}
+        {/if}
+      </span>
+    {/if}
     {#if busy}
-      <button
-        type="button"
-        class="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85"
-        aria-label="Stop"
-        onclick={onStop}
-      >
-        <Square class="size-3 fill-current" />
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-30"
-        aria-label="Send"
-        disabled={!canSend}
-        onclick={onSend}
-      >
-        <ArrowUp class="size-4" strokeWidth={2.5} />
-      </button>
+      <span class="group relative flex">
+        <button
+          type="button"
+          class="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85"
+          aria-label="Interrupt"
+          onclick={onStop}
+        >
+          <Square class="size-3 fill-current" />
+        </button>
+        {@render tip("Interrupt")}
+      </span>
     {/if}
   </div>
 </div>
+
+<!-- Shown at once, unlike a title: the shortcut is the point. -->
+{#snippet tip(text: string)}
+  <span
+    role="tooltip"
+    class="pointer-events-none absolute right-0 bottom-full z-50 mb-1.5 hidden rounded-md border bg-card px-2 py-1 text-xs whitespace-nowrap text-foreground shadow-lg shadow-black/10 group-hover:block group-has-focus-visible:block"
+  >
+    {text}
+  </span>
+{/snippet}

@@ -1,5 +1,6 @@
-import type { AgentModel, AgentStatus } from "#shared/protocol.ts";
+import { isAgentInstalling, type AgentModel, type AgentStatus, type Provider } from "#shared/protocol.ts";
 import { PROVIDER_LABEL } from "#lib/labels.ts";
+import { agentStatusLine } from "#lib/settings.ts";
 
 const EFFORT_LABEL: Record<string, string> = { xhigh: "Extra high" };
 
@@ -38,4 +39,120 @@ export function startsWith(agent: AgentStatus): string {
   const listed = listedModel(agent, model);
   const shown = effortShown(listed, effort);
   return [PROVIDER_LABEL[agent.provider], listed?.name ?? model, shown === "Default" ? null : shown].filter(Boolean).join(" · ");
+}
+
+/** A row of the composer's model picker: a model its agent offers, or the agent alone when its CLI lists none. */
+export interface PickerRow {
+  provider: Provider;
+  model: AgentModel | null;
+}
+
+/** An agent in the model picker's rail, with the rows its tab lists. */
+export interface PickerAgent {
+  provider: Provider;
+  /** Why it can't be picked: it's off, not installed or installing. Null when it can. */
+  blocked: string | null;
+  /** How it is when it isn't ready, such as "Signed out"; it can still be picked. */
+  status: string | null;
+  rows: PickerRow[];
+}
+
+export type PickerTab = Provider | "favorites";
+
+/** Older servers send no agents and list no models: then only these can be picked. */
+const OLDER_SERVER_AGENTS: readonly Provider[] = ["claude", "codex"];
+
+/** A model of an agent, as stars are kept: "claude:claude-opus-5-5". */
+export const modelKey = (provider: Provider, id: string) => `${provider}:${id}`;
+
+/** The picker's rail: each agent with what it offers, in the server's order. */
+export function pickerAgents(agents: AgentStatus[] | undefined, provider: Provider, model: string | null | undefined): PickerAgent[] {
+  if (!agents) return OLDER_SERVER_AGENTS.map((each) => ({ provider: each, blocked: null, status: null, rows: [{ provider: each, model: null }] }));
+  return agents.map((agent) => {
+    const label = PROVIDER_LABEL[agent.provider];
+    const blocked =
+      agent.state === "disabled"
+        ? `${label} is off in Settings → Agents`
+        : isAgentInstalling(agent.install)
+          ? `${label} is installing`
+          : agent.state === "not_installed"
+            ? `${label} isn't installed`
+            : null;
+    if (blocked) return { provider: agent.provider, blocked, status: null, rows: [] };
+    const current = agent.provider === provider ? (model ?? listedModel(agent, null)?.id) : undefined;
+    // A hidden model still shows in the thread that runs it.
+    const offered = (agent.models ?? []).filter((each) => inPicker(agent, each.id) || each.id === current);
+    // The thread's own model still shows when the CLI no longer lists it.
+    const unlisted = current && offered.length && !offered.some((each) => each.id === current) ? [{ id: current, name: current, efforts: [] }] : [];
+    const models: (AgentModel | null)[] = offered.length ? [...offered, ...unlisted] : [null];
+    return {
+      provider: agent.provider,
+      blocked: null,
+      // A signed-out one can still be picked: a message checks again, in case it signed in since.
+      status: agent.state === "ready" || agent.state === "checking" ? null : agentStatusLine(agent).title,
+      rows: models.map((each) => ({ provider: agent.provider, model: each })),
+    };
+  });
+}
+
+/**
+ * What a tab of the picker lists, as in T3 Code: an agent's starred models first, then the rest in its CLI's order;
+ * Favorites in agent order, then the CLI's; and a search ranks every agent's models.
+ */
+export function pickerRows(agents: PickerAgent[], tab: PickerTab, starred: ReadonlySet<string>, query: string): PickerRow[] {
+  const isStarred = (row: PickerRow) => !!row.model && starred.has(modelKey(row.provider, row.model.id));
+  const words = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  if (words.length) return searchRows(agents.flatMap((agent) => agent.rows), words, isStarred);
+  if (tab === "favorites") return agents.flatMap((agent) => agent.rows.filter(isStarred));
+  const rows = agents.find((agent) => agent.provider === tab)?.rows ?? [];
+  return [...rows.filter(isStarred), ...rows.filter((row) => !isStarred(row))];
+}
+
+// T3 Code's model search (packages/client-runtime/src/modelSearch.ts): every word has to match the name, the agent
+// or the id, a word matching earlier in that list ranking higher; the whole name ranks first, and a starred model
+// ranks as if it matched a little better.
+const EXACT_NAME_SCORE = -1000;
+const STARRED_BOOST = 24;
+
+function searchRows(rows: PickerRow[], words: string[], isStarred: (row: PickerRow) => boolean): PickerRow[] {
+  return rows
+    .flatMap((row, order) => {
+      const score = searchScore(row, words);
+      if (score === null) return [];
+      const starred = isStarred(row);
+      return [{ row, order, starred, score: starred ? score - STARRED_BOOST : score }];
+    })
+    .sort((a, b) => a.score - b.score || Number(b.starred) - Number(a.starred) || a.order - b.order)
+    .map((each) => each.row);
+}
+
+function searchScore(row: PickerRow, words: string[]): number | null {
+  const name = (row.model?.name ?? PROVIDER_LABEL[row.provider]).toLowerCase().replace(/\s+/gu, " ");
+  if (words.join(" ") === name) return EXACT_NAME_SCORE;
+  const fields = [name, row.provider, `${name} ${row.provider}`, ...(row.model ? [row.model.id.toLowerCase()] : [])];
+  let score = 0;
+  for (const word of words) {
+    const scores = fields.flatMap((field, index) => fieldScore(field, word, index * 10) ?? []);
+    if (!scores.length) return null;
+    score += Math.min(...scores);
+  }
+  return score;
+}
+
+function fieldScore(field: string, word: string, base: number): number | null {
+  if (field === word) return base;
+  if (field.startsWith(word)) return base + 2;
+  if ([" ", "-", "_", "/"].some((marker) => field.includes(marker + word))) return base + 4;
+  if (field.includes(word)) return base + 6;
+  if (word.length < 3) return null;
+  // Its letters in order with others between them: the fewer between, the better.
+  let at = -1;
+  let between = 0;
+  for (const letter of word) {
+    const next = field.indexOf(letter, at + 1);
+    if (next === -1) return null;
+    if (at !== -1) between += next - at - 1;
+    at = next;
+  }
+  return base + 100 + between * 4;
 }

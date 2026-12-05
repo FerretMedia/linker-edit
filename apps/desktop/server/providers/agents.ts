@@ -416,12 +416,22 @@ export function createAgents({
   if (enabled.size === 0) for (const provider of PROVIDERS) enabled.add(provider);
   const newThreads = new Map(PROVIDERS.map((provider) => [provider, modelChoice(saved[provider] ?? {}) ?? {}]));
   const hidden = new Map(PROVIDERS.map((provider) => [provider, new Set(saved[provider]?.hiddenModels)]));
+  const favorites = new Map(PROVIDERS.map((provider) => [provider, new Set(saved[provider]?.favoriteModels)]));
   const persist = () =>
     settings?.save({
       agents: Object.fromEntries(
         PROVIDERS.map((each) => {
           const hiddenModels = [...hidden.get(each)!];
-          return [each, { enabled: enabled.has(each), ...newThreads.get(each), ...(hiddenModels.length ? { hiddenModels } : {}) }];
+          const favoriteModels = [...favorites.get(each)!];
+          return [
+            each,
+            {
+              enabled: enabled.has(each),
+              ...newThreads.get(each),
+              ...(hiddenModels.length ? { hiddenModels } : {}),
+              ...(favoriteModels.length ? { favoriteModels } : {}),
+            },
+          ];
         }),
       ) as Settings["agents"],
     });
@@ -451,6 +461,7 @@ export function createAgents({
       models: last?.models ?? [],
       newThreads: newThreads.get(provider)!,
       hiddenModels: [...hidden.get(provider)!],
+      favoriteModels: [...favorites.get(provider)!],
     };
   }
 
@@ -578,6 +589,12 @@ export function createAgents({
       persist();
       changed();
       return null;
+    },
+    setModelFavorite(provider: Provider, model: string, favorite: boolean): void {
+      if (favorite) favorites.get(provider)!.add(model);
+      else favorites.get(provider)!.delete(model);
+      persist();
+      changed();
     },
     /** Why it can't be turned on or off; null when it was. */
     setEnabled(provider: Provider, on: boolean): string | null {

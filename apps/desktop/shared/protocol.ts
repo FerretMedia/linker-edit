@@ -81,6 +81,8 @@ export interface AgentStatus {
   newThreads?: ModelChoice;
   /** Model ids left out of the composer's menu; it still shows the new-thread model and the open thread's. Missing from older servers. */
   hiddenModels?: string[];
+  /** Model ids starred to the top of the composer's menu, in the order they were starred. Missing from older servers. */
+  favoriteModels?: string[];
 }
 
 /**
@@ -90,10 +92,20 @@ export interface AgentStatus {
  */
 export type ApprovalMode = "ask" | "auto";
 
+/** Like T3 Code: a message sent while the agent works steers its turn, or waits in the queue for a turn of its own. */
+export type FollowUp = "steer" | "queue";
+
+/** A message waiting for the running turn to end; it starts the next turn, one per turn. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+}
+
 export type ToolStatus = "running" | "done" | "error";
 
 export type ChatItem =
-  | { id: string; kind: "user"; text: string }
+  /** steer: sent while the agent worked, and whether it has read it yet. */
+  | { id: string; kind: "user"; text: string; steer?: "waiting" | "read" }
   | { id: string; kind: "assistant"; text: string }
   | {
       id: string;
@@ -758,9 +770,13 @@ export interface AppMeta {
   approvalMode: ApprovalMode;
   /** This computer's threads settle by themselves after this many days without activity; null never. */
   autoSettleAfterDays: number | null;
+  /** What a message sent while the agent works does. Missing from older servers, which steer. */
+  followUp?: FollowUp;
   /** This thread's turn is running. */
   busy: boolean;
   approvals: ApprovalRequest[];
+  /** This thread's queued messages, the next one first. Missing from older servers. */
+  queue?: QueuedMessage[];
   /** Missing from older servers. */
   questions?: QuestionRequest[];
   resolve: ResolveStatus;
@@ -831,8 +847,15 @@ export interface AppState extends AppMeta {
 
 export type ClientMessage =
   | LibraryClientMessage
-  /** compactFirst summarizes the chat before sending: for coming back after the prompt cache expired. */
-  | { type: "send"; text: string; compactFirst?: boolean }
+  /**
+   * compactFirst summarizes the chat before sending: for coming back after the prompt cache expired. mode, while the
+   * agent works: steer its turn, as without one, or queue the message.
+   */
+  | { type: "send"; text: string; compactFirst?: boolean; mode?: FollowUp }
+  /** One of the open thread's queued messages: off the queue, sent now (into the running turn if there is one), or next. */
+  | { type: "queue_remove"; id: string }
+  | { type: "queue_steer"; id: string }
+  | { type: "queue_to_front"; id: string }
   /** Summarizes the chat so far to free context. Claude only. */
   | { type: "compact" }
   | { type: "stop" }
@@ -847,6 +870,8 @@ export type ClientMessage =
   | ({ type: "set_agent_defaults" } & ModelSelection)
   /** Shows or hides a model in the composer's menu; the model new threads start with can't be hidden. */
   | { type: "set_model_hidden"; provider: Provider; model: string; hidden: boolean }
+  /** Stars a model to the top of the composer's menu, or unstars it. */
+  | { type: "set_model_favorite"; provider: Provider; model: string; favorite: boolean }
   /** Checks again whether each agent that's on works and is signed in. */
   | { type: "check_agents" }
   /** An agent that's off can't be picked and its threads can't send; the last one on stays on. */
@@ -856,6 +881,7 @@ export type ClientMessage =
   | { type: "cancel_agent_install"; provider: Provider }
   | { type: "remove_agent_install"; provider: Provider }
   | { type: "set_approval_mode"; mode: ApprovalMode }
+  | { type: "set_follow_up"; followUp: FollowUp }
   /** Days between AUTO_SETTLE_DAYS.min and max, or null to never settle threads by themselves. */
   | { type: "set_auto_settle"; days: number | null }
   | { type: "approve"; id: string; allow: boolean }
