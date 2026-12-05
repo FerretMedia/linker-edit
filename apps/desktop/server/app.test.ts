@@ -33,8 +33,8 @@ import { connectFakePlugin } from "./figma/fakePlugin.ts";
 import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
 import type { Gimp } from "./gimp/gimp.ts";
 import type { GraphicProject } from "./gimp/tools.ts";
-import { fileCollectionStore } from "./collections/store.ts";
-import { linkerWithOrgs } from "./collections/testing.ts";
+import { fileCollectionStore, NEW_COLLECTION, type SavedCollection } from "./collections/store.ts";
+import { linkerWithOrgs, memoryCollectionStore } from "./collections/testing.ts";
 import { createDriveClient } from "./drive/client.ts";
 import { createResolveHandoff } from "./drive/handoff.ts";
 import { parseLock } from "./drive/lock.ts";
@@ -426,6 +426,26 @@ describe("app approvals", () => {
     ]);
     const dir = workspaceProject.dir;
     expect(ran).toEqual([`list_timelines in ${dir}`, `set_current_timeline in ${dir}`, `add_markers in ${dir}`]);
+  });
+
+  it("tells the agent when a timeline it copied isn't in the format its series' Must gives", async () => {
+    const reels = { ...NEW_COLLECTION, id: "reels", kind: "series", name: "Reels", parentId: null, orgId: null, icon: { kind: "emoji", emoji: "🎬", color: "gray" }, rules: "## Must\n\n- 1080 × 1920, 25 fps.\n" } satisfies SavedCollection;
+    const copy = { id: "t9", name: "AI - Edit copy", width: "1920", height: "1080", frame_rate: 30 };
+    let warning: unknown;
+    const { app, send, turnDone } = setupWith(
+      {
+        store: memoryProjectStore([{ project: { ...workspaceProject, collection: { id: "reels", name: "Reels" } } }]),
+        collections: memoryCollectionStore([reels]),
+        checkResolve: async () => connected(null),
+        resolveTools: async () => ({ text: JSON.stringify(copy) }),
+      },
+      async () => {
+        warning = JSON.parse((await app.resolveTool("duplicate_timeline", {})).text).format_warning;
+      },
+    );
+    send({ type: "send", text: "copy the edit" });
+    await turnDone();
+    expect(warning).toMatch(/1920 × 1080 at 30 fps.*1080 × 1920 at 25 fps/);
   });
 
   it("starts with full access: Resolve changes run without asking, and the tools' own checks still refuse", async () => {

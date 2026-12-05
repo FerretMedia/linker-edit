@@ -77,6 +77,7 @@ import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenedProject, OpenOptions, ResolveProjects } from "./resolveProjects.ts";
 import { isAutoSettleDays, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
+import { withFormatWarning } from "./resolve/format.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, replacedCopyBackup, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
@@ -2792,7 +2793,9 @@ export function createApp(options: AppOptions) {
           const refusal = await allowChange(turn.thread, tool, input);
           if (refusal) return { text: refusal, isError: true };
         }
-        return { ...(await holdingResolve(() => run(tool, input, turn.dir, turn.signal))), isError: false };
+        const result = await holdingResolve(() => run(tool, input, turn.dir, turn.signal));
+        const briefs = collections.chain(project.saved).map((part) => part.rules);
+        return { ...result, text: withFormatWarning(tool, result.text, briefs), isError: false };
       } catch (error) {
         return { text: errorText(error), isError: true };
       }
