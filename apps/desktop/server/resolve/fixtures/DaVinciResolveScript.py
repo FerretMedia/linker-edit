@@ -568,9 +568,19 @@ class MediaPool:
         for n, info in enumerate(infos):
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
-            start = info.get("recordFrame", 90000)
-            length = info.get("endFrame", 10) - info.get("startFrame", 0)
-            out.append(Item({"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length}, kind, track, self))
+            # Without recordFrame, after the timeline's last clip. A source frame lasts timeline fps / its own fps
+            # timeline frames, and a clip is rounded to whole frames.
+            last = [i["end"] for k in ("video", "audio") for lane in timeline.tracks(k) for i in lane]
+            start = info.get("recordFrame", max(last, default=90000))
+            fps = float(timeline.GetSetting("timelineFrameRate"))
+            rate = fps / float(info["mediaPoolItem"].GetClipProperty("FPS") or fps)
+            length = round((info.get("endFrame", 10) - info.get("startFrame", 0)) * rate)
+            data = {"id": f"added-{n}", "name": info["mediaPoolItem"].GetName(), "start": start, "end": start + length}
+            lanes = timeline.tracks(kind)
+            while len(lanes) < track:
+                lanes.append([])
+            lanes[track - 1].append(data)
+            out.append(Item(data, kind, track, self, timeline))
         return out
 
 
