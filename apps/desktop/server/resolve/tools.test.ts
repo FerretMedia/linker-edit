@@ -233,6 +233,24 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(end).toBeCloseTo(2.9, 1);
     expect(found!.speech).toHaveLength(2);
     expect(missing).toMatchObject({ error: expect.stringContaining("There is no file") });
+
+    // The same talk at a festival: bass under it all the time, its peaks 18 dB over the silence threshold.
+    const festival = path.join(dir, "festival.wav");
+    execFileSync(ffmpeg!, [
+      "-hide_banner", "-loglevel", "error",
+      "-f", "lavfi", "-i", "sine=frequency=1000:duration=1",
+      "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=2",
+      "-f", "lavfi", "-i", "sine=frequency=1000:duration=1",
+      "-f", "lavfi", "-i", "anoisesrc=color=brown:amplitude=1:sample_rate=44100:duration=4:seed=7",
+      "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1[talk];[3:a]lowpass=f=150,volume=-12dB[bass];[talk][bass]amix=inputs=2:normalize=0[a]",
+      "-map", "[a]", festival,
+    ]);
+    type Found = { silences: [number, number][] }[];
+    expect((await tool<Found>("find_silences", { files: [festival] })).json[0]!.silences).toEqual([]);
+    const [band] = (await tool<Found>("find_silences", { files: [festival], speech_band: true })).json;
+    expect(band!.silences).toHaveLength(1);
+    expect(band!.silences[0]![0]).toBeCloseTo(1.1, 1);
+    expect(band!.silences[0]![1]).toBeCloseTo(2.9, 1);
   });
 
   it("names, switches and locks tracks of AI timelines only, adding missing ones", async () => {
