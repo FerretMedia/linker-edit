@@ -234,6 +234,23 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(calls()).toEqual([]);
   });
 
+  it("says a clip's track is locked and how to unlock it, before changing anything", async () => {
+    const locked = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [{ id: "t2", name: "AI - Cut", tracks_locked: ["video 2"], video: [[clip(90000, 90025, "free")], [clip(90000, 90025, "held")]], audio: [] }],
+      },
+    };
+    const { tool, calls } = resolve(locked);
+    const unlock = 'refused: Resolve changes no clip on a locked track, so nothing was changed. These are locked; set_tracks unlocks them: [{"type": "video", "index": 2, "locked": false}].';
+    expect(await refusal(tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["free", "held"], properties: { ZoomX: 2 } }))).toBe(unlock);
+    expect(await refusal(tool("remove_clips", { timeline: "AI - Cut", item_ids: ["held"] }))).toBe(unlock);
+    expect(calls()).toEqual([]);
+    await tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["free"], properties: { ZoomX: 2 } });
+    expect(calls()).toEqual([["SetProperty", "free", "ZoomX", 2]]);
+  });
+
   it("puts history rows back on a timeline as they are, adding missing tracks", async () => {
     const { tool, calls } = resolve();
     const result = await tool<{ added: { track: number; start: number }[] }>("add_clips", {

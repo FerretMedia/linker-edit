@@ -388,6 +388,9 @@ class Timeline:
     def GetIsTrackEnabled(self, kind, index):
         return f"{kind} {index}" not in self.data.get("tracks_off", [])
 
+    def GetIsTrackLocked(self, kind, index):
+        return f"{kind} {index}" in self.data.get("tracks_locked", [])
+
     # An audio track's channel format; blank for other tracks.
     def GetTrackSubType(self, kind, index):
         return self.data.get("track_formats", {}).get(f"{kind} {index}", "stereo" if kind == "audio" else "")
