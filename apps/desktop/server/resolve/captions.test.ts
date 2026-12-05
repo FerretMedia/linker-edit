@@ -129,6 +129,18 @@ describe("captions from Resolve's subtitles", () => {
     ]);
   });
 
+  it("times captions by the words heard when Resolve's subtitles are seconds off the audio", () => {
+    // The first test's subtitles, 2.3 s late, as Resolve 21.2 made them.
+    const subtitles = [
+      { start: 3.2, end: 4.8, text: "Hello farret." },
+      { start: 5.2, end: 6.8, text: "So gonna cut" },
+    ];
+    expect(timed(subtitleCaptions(subtitles, [{ words: heard, end: 9 }], limits))).toEqual([
+      { start: 1, end: 2.3, words: [["Hello", 1, 1.4], ["farret.", 1.5, 2]] },
+      { start: 3, end: 4.5, words: [["So", 3, 3.2], ["gonna", 3.3, 3.8], ["cut", 3.9, 4.2]] },
+    ]);
+  });
+
   it("prefers the user's edits: a changed word takes the time between its neighbours, and capitals and punctuation still match", () => {
     const subtitles = [
       { start: 0.9, end: 2.5, text: "HELLO, Ferret!" },
