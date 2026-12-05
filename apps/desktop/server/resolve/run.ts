@@ -101,9 +101,16 @@ const RESOLVE_LANGUAGES = new Map(
   ].map(([, code, name]) => [code!, `AUTO_CAPTION_${name}`]),
 );
 
-const languageSetting = (code: string | undefined): Record<string, string> => {
+// The languages Resolve subtitles without its extended language support: the AUTO_CAPTION_* before AFRIKAANS.
+const BASE_LANGUAGES = new Set(
+  `DANISH DUTCH ENGLISH FINNISH FRENCH GERMAN HINDI INDONESIAN ITALIAN JAPANESE KOREAN MALAY MANDARIN_SIMPLIFIED NORWEGIAN
+  POLISH PORTUGUESE ROMANIAN RUSSIAN SPANISH SWEDISH TAMIL THAI TURKISH VIETNAMESE`.split(/\s+/).map((name) => `AUTO_CAPTION_${name}`),
+);
+
+const languageSetting = (code: string | undefined): Record<string, string | boolean> => {
   const name = code && RESOLVE_LANGUAGES.get(code.trim().toLowerCase());
-  return name ? { SUBTITLE_LANGUAGE: name } : {};
+  if (!name) return {};
+  return BASE_LANGUAGES.has(name) ? { SUBTITLE_LANGUAGE: name } : { SUBTITLE_LANGUAGE: name, SUBTITLE_EXTENDED_LANGUAGE_SUPPORT: true };
 };
 
 /**
@@ -112,7 +119,7 @@ const languageSetting = (code: string | undefined): Record<string, string> => {
  */
 async function textOfRecord(
   connection: ResolveConnection,
-  args: { timeline: unknown; settings: Record<string, string | number>; enabled?: boolean },
+  args: { timeline: unknown; settings: Record<string, string | number | boolean>; enabled?: boolean },
   fixes: Record<string, string>,
   context: ToolContext,
 ): Promise<TextOfRecord> {
