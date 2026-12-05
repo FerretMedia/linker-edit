@@ -6,7 +6,7 @@ KEEP = ["Type", "File Path", "FPS", "Frames", "Duration", "Resolution", "Start T
 
 
 def folded(text):
-    # "é" may be one character or "e" and an accent, as macOS spells file names.
+    # An accented letter may be one character or a letter and an accent, as macOS spells file names.
     return unicodedata.normalize("NFC", str(text)).lower()
 
 
