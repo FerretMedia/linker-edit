@@ -150,3 +150,28 @@ test.describe("Claude's questions", () => {
     await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   });
 });
+
+test("a starred model is listed under Favorites at the top of the composer's menu, also after a reload", async ({ page }) => {
+  await page.goto("/");
+  const trigger = page.getByTitle("Agent and model");
+  const menu = page.getByRole("menu", { name: "Agent and model" });
+  const favorites = menu.getByRole("group", { name: "Favorites" });
+  await trigger.click();
+  await expect(favorites).toHaveCount(0);
+
+  // Starring keeps the menu open, and the model stays under Claude too.
+  await menu.getByRole("button", { name: "Add Opus 5.5 to favorites" }).click();
+  await expect(favorites.getByRole("menuitemradio", { name: "Opus 5.5" })).toBeVisible();
+  await expect(menu.getByRole("menuitemradio", { name: "Opus 5.5" })).toHaveCount(2);
+
+  await page.reload();
+  await trigger.click();
+  await expect(favorites.getByRole("menuitemradio", { name: "Opus 5.5" })).toBeVisible();
+
+  // Unstarred, it stays put until the menu closes.
+  await favorites.getByRole("button", { name: "Remove Opus 5.5 from favorites" }).click();
+  await expect(favorites.getByRole("button", { name: "Add Opus 5.5 to favorites" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await trigger.click();
+  await expect(favorites).toHaveCount(0);
+});

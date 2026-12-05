@@ -25,6 +25,7 @@
     onSend,
     onStop,
     onSelectProvider,
+    onFavoriteModel,
     onSetApprovalMode,
     onCompact,
     onToggleCompactChip,
@@ -45,6 +46,7 @@
     onSend: (mode: FollowUp) => void;
     onStop: () => void;
     onSelectProvider: (selection: ModelSelection) => void;
+    onFavoriteModel: (provider: Provider, model: string, favorite: boolean) => void;
     onSetApprovalMode: (mode: ApprovalMode) => void;
     onCompact: () => void;
     onToggleCompactChip: () => void;
@@ -76,7 +78,7 @@
     class="field-sizing-content block max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
   ></textarea>
   <div class="flex items-center gap-1 px-2 pb-2">
-    <ProviderPicker {provider} {model} {effort} {agents} onSelect={onSelectProvider} />
+    <ProviderPicker {provider} {model} {effort} {agents} onSelect={onSelectProvider} onFavorite={onFavoriteModel} />
     <span class="mx-0.5 h-4 w-px bg-border"></span>
     <button
       type="button"

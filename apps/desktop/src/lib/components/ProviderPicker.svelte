@@ -2,6 +2,7 @@
   import Brain from "@lucide/svelte/icons/brain";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Star from "@lucide/svelte/icons/star";
   import { isAgentInstalling, type AgentModel, type AgentStatus, type ModelSelection, type Provider } from "#shared/protocol.ts";
   import { PROVIDER_LABEL } from "#lib/labels.ts";
   import { effortOptions, effortShown, inPicker, keptEffort, listedModel } from "#lib/models.ts";
@@ -15,6 +16,7 @@
     effort,
     agents,
     onSelect,
+    onFavorite,
   }: {
     provider: Provider;
     /** The thread's; null or missing is the agent's default. */
@@ -23,6 +25,7 @@
     /** Missing from older servers, which list no models either: then only agents are offered. */
     agents?: AgentStatus[];
     onSelect: (selection: ModelSelection) => void;
+    onFavorite: (provider: Provider, model: string, favorite: boolean) => void;
   } = $props();
   let open = $state<"model" | "effort" | null>(null);
   let root: HTMLDivElement;
@@ -58,6 +61,17 @@
     }),
   );
 
+  const starred = (agent: AgentStatus, id: string) => !!agent.favoriteModels?.includes(id);
+  const favoriteKey = (provider: Provider, id: string) => `${provider}:${id}`;
+  // What was in Favorites when the menu opened stays until it closes, so unstarring a row doesn't move the rows under the pointer.
+  let kept = $state<string[]>([]);
+  // In agent order, then the CLI's, whatever order they were starred in; only what the menu offers anyway.
+  const favorites = $derived(
+    groups.flatMap(({ agent, models }) =>
+      agent ? models.filter((each) => starred(agent, each.id) || kept.includes(favoriteKey(agent.provider, each.id))).map((each) => ({ agent, each })) : [],
+    ),
+  );
+
   function pickModel(agent: AgentStatus, picked: AgentModel) {
     open = null;
     if (isCurrent(agent.provider, picked)) return;
@@ -75,6 +89,34 @@
   const item = "flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm transition-colors enabled:hover:bg-accent";
 </script>
 
+{#snippet modelRow(agent: AgentStatus, each: AgentModel, inFavorites: boolean)}
+  {@const isStarred = starred(agent, each.id)}
+  <div class="group/row flex items-center rounded-md transition-colors hover:bg-accent" role="none">
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={isCurrent(agent.provider, each)}
+      class="flex h-8 min-w-0 flex-1 items-center gap-2 pr-1 text-sm {inFavorites ? 'pl-2' : 'pl-7.5'}"
+      onclick={() => pickModel(agent, each)}
+    >
+      {#if inFavorites}<ProviderIcon provider={agent.provider} class="size-3.5 shrink-0" />{/if}
+      <span class="min-w-0 flex-1 truncate text-left">{each.name}</span>
+      {#if isCurrent(agent.provider, each)}<Check class="size-3.5 shrink-0 text-muted-foreground" />{/if}
+    </button>
+    <button
+      type="button"
+      class="mr-1 grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground {isStarred
+        ? ''
+        : 'opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 pointer-coarse:opacity-100'}"
+      aria-label="{isStarred ? 'Remove' : 'Add'} {each.name} {isStarred ? 'from' : 'to'} favorites"
+      title={isStarred ? "Remove from favorites" : "Add to favorites"}
+      onclick={() => onFavorite(agent.provider, each.id, !isStarred)}
+    >
+      <Star class="size-3.5 {isStarred ? 'fill-current text-warning' : ''}" />
+    </button>
+  </div>
+{/snippet}
+
 <svelte:window onpointerdown={closeOnOutside} onkeydown={(event) => event.key === "Escape" && (open = null)} />
 
 <div class="flex items-center gap-0.5" bind:this={root}>
@@ -85,7 +127,10 @@
       aria-haspopup="menu"
       aria-expanded={open === "model"}
       title="Agent and model"
-      onclick={() => (open = open === "model" ? null : "model")}
+      onclick={() => {
+        open = open === "model" ? null : "model";
+        kept = agents?.flatMap((agent) => (agent.favoriteModels ?? []).map((id) => favoriteKey(agent.provider, id))) ?? [];
+      }}
     >
       <ProviderIcon {provider} class="size-3.5 shrink-0" />
       <span class="max-w-40 truncate">{listed?.name ?? model ?? PROVIDER_LABEL[provider]}</span>
@@ -93,6 +138,17 @@
     </button>
     {#if open === "model"}
       <div class="{menu} max-h-[min(26rem,60vh)] w-64 overflow-y-auto" role="menu" aria-label="Agent and model">
+        {#if favorites.length}
+          <div role="group" aria-label="Favorites">
+            <div class="flex h-7 items-center gap-2 px-2 pt-1 text-xs text-muted-foreground" role="presentation">
+              <Star class="size-3.5" />
+              Favorites
+            </div>
+            {#each favorites as { agent, each } (favoriteKey(agent.provider, each.id))}
+              {@render modelRow(agent, each, true)}
+            {/each}
+          </div>
+        {/if}
         {#each groups as { value, agent, unavailable, reason, tooltip, models } (value)}
           {#if models.length && agent}
             <div class="flex h-7 items-center gap-2 px-2 pt-1 text-xs text-muted-foreground" role="presentation">
@@ -101,16 +157,7 @@
               {#if reason}<span class="text-2xs">{reason}</span>{/if}
             </div>
             {#each models as each (each.id)}
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={isCurrent(value, each)}
-                class="{item} pl-7.5"
-                onclick={() => pickModel(agent, each)}
-              >
-                <span class="min-w-0 flex-1 truncate text-left">{each.name}</span>
-                {#if isCurrent(value, each)}<Check class="size-3.5 shrink-0 text-muted-foreground" />{/if}
-              </button>
+              {@render modelRow(agent, each, false)}
             {/each}
           {:else}
             <button
