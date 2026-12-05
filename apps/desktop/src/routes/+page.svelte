@@ -932,19 +932,21 @@
         onClose={() => (panel = null)}
       />
     {:else if panel === "preview"}
-      <PreviewPanel
-        projectId={app.projectId}
-        preview={app.preview}
-        resolve={app.resolve}
-        busy={resolveBusy}
-        target={currentTarget}
-        onTarget={(target) => openPreview(target)}
-        onRender={(timelineId) => server.send({ type: "render_preview", timelineId })}
-        onApply={(timelineId) => app?.projectId && server.send({ type: "apply_timeline", projectId: app.projectId, timelineId })}
-        onComment={commentAt}
-        onStop={() => server.send({ type: "stop_preview" })}
-        onClose={() => (panel = null)}
-      />
+      {#key app.projectId}
+        <PreviewPanel
+          projectId={app.projectId}
+          preview={app.preview}
+          resolve={app.resolve}
+          busy={resolveBusy}
+          target={currentTarget}
+          onTarget={(target) => openPreview(target)}
+          onRender={(timelineId) => server.send({ type: "render_preview", timelineId })}
+          onApply={(timelineId) => app?.projectId && server.send({ type: "apply_timeline", projectId: app.projectId, timelineId })}
+          onComment={commentAt}
+          onStop={() => server.send({ type: "stop_preview" })}
+          onClose={() => (panel = null)}
+        />
+      {/key}
     {/if}
   </div>
 
