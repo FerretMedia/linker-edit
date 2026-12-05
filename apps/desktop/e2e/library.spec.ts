@@ -7,7 +7,7 @@ const music = path.join(os.tmpdir(), "linker-edit-e2e", "music");
 
 test("a music folder is added to the library, read, played and starred", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Library" }).click();
+  await page.getByTestId("sidebar").getByRole("button", { name: "Library" }).click();
   await expect(page).toHaveURL(/#library/);
   await page.getByRole("button", { name: "Universal" }).click();
   await expect(page.getByRole("heading", { name: "Universal library" })).toBeVisible();

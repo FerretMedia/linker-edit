@@ -402,7 +402,7 @@ Signed in with Linker, your own skills are on every computer you use, and a bran
 
 ## Library
 
-**Library** in the top right (or in Settings) opens the folders you reuse: music, sound effects, graphics, LUTs, footage, anything else. Linker-Edit only points at them. It never copies, moves or deletes a file in them.
+**Library** at the bottom of the sidebar (or in Settings) opens the folders you reuse: music, sound effects, graphics, LUTs, footage, anything else. Linker-Edit only points at them. It never copies, moves or deletes a file in them.
 
 - **Universal or this project.** Folders in the universal library are for every project, and are kept in `~/LinkerEdit/library.json`. A project's own folders come first for that project, and are kept in its `.linker-edit/local.json`, on this computer only.
 - **Read once.** Adding a folder reads each file's length, channels and loudness (LUFS) with the ffmpeg Linker-Edit comes with. That's kept in `~/LinkerEdit/cache/library`, and **Rescan**, or starting the app, only reads files that are new or changed.

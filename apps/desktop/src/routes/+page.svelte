@@ -9,7 +9,6 @@
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import Image from "@lucide/svelte/icons/image";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
-  import Library from "@lucide/svelte/icons/library";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorPlay from "@lucide/svelte/icons/monitor-play";
   import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
@@ -523,6 +522,7 @@
       onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
       onSettings={openSettings}
       onBrands={openBrands}
+      onLibrary={() => openLibrary(project ? "project" : "universal")}
       onUsage={() => (location.hash = "#usage")}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
     />
@@ -599,15 +599,6 @@
                 Thumbnail
               </button>
             {/if}
-            <button
-              type="button"
-              class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              title="Music, sound effects and graphics you reuse"
-              onclick={() => openLibrary(project ? "project" : "universal")}
-            >
-              <Library class="size-3.5" />
-              Library
-            </button>
             {#each PANELS.filter((toggle) => panels.includes(toggle.name)) as toggle (toggle.name)}
               <button
                 type="button"
