@@ -687,7 +687,14 @@ class Project:
 
     def StartRendering(self, jobs, interactive=False):
         job = self.GetRenderJobList()[0]
-        open(os.path.join(job["TargetDir"], job["OutputFilename"]), "w").write("rendered")
+        target = os.path.join(job["TargetDir"], job["OutputFilename"])
+        # STATE "render_source" is a real media file to render as, for what works on the rendered file.
+        if STATE.get("render_source"):
+            import shutil
+
+            shutil.copyfile(STATE["render_source"], target)
+        else:
+            open(target, "w").write("rendered")
         log("StartRendering", job["OutputFilename"])
         return True
 
