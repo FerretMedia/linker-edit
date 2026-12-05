@@ -144,7 +144,7 @@
       aria-label="Preview">{preview ?? "Point at an option, or pick one, to preview it."}</pre>
   {/if}
 
-  <div class="mt-3 flex items-center gap-2">
+  <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
     <button type="button" class="me-auto h-7 rounded-md border px-3 text-xs font-medium transition-colors hover:bg-accent" onclick={() => onAnswer(null)}>
       Dismiss
     </button>
