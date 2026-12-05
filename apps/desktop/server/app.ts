@@ -13,6 +13,7 @@ import type {
   DriveProjects,
   FigmaLink,
   FigmaStatus,
+  FollowUp,
   GraphicView,
   LibraryClientMessage,
   LibraryFolder,
@@ -75,7 +76,7 @@ import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
 import type { ResolveCheck } from "./resolveStatus.ts";
 import type { OpenedProject, OpenOptions, ResolveProjects } from "./resolveProjects.ts";
-import { isAutoSettleDays, parseRoles, type SettingsStore } from "./settings.ts";
+import { isAutoSettleDays, isFollowUp, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
 import { readOrigins, replacedCopyBackup, type Applied } from "./resolve/versions.ts";
@@ -261,6 +262,8 @@ export function createApp(options: AppOptions) {
   // Full access by default, like T3 Code: the rules are enforced in code, and the edit history undoes.
   // A switch to supervised is kept, so a restart never quietly turns it back into full access.
   let approvalMode: ApprovalMode = options.settings?.load().approvalMode ?? "auto";
+  // Steer, like T3 Code.
+  let followUp: FollowUp = options.settings?.load().followUp ?? "steer";
   let resolve: ResolveStatus = { state: "checking" };
   // An edit computer, for video and graphics, until the user says otherwise.
   let roles: ComputerRole[] = options.settings?.load().roles ?? ["graphics", "video"];
@@ -974,6 +977,7 @@ export function createApp(options: AppOptions) {
       agents: shared.agents,
       approvalMode,
       autoSettleAfterDays,
+      followUp,
       busy: entry?.thread.busy ?? false,
       approvals: entry?.thread.approvals() ?? [],
       queue: entry?.thread.queue ?? [],
@@ -2623,6 +2627,12 @@ export function createApp(options: AppOptions) {
         break;
       case "setup_collection":
         if (typeof message.id === "string") openSetup(client, message.id);
+        break;
+      case "set_follow_up":
+        if (!isFollowUp(message.followUp)) break;
+        followUp = message.followUp;
+        options.settings?.save({ followUp });
+        sendMeta();
         break;
       case "set_auto_settle":
         if (message.days !== null && !isAutoSettleDays(message.days)) break;

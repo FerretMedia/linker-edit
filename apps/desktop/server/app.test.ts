@@ -15,6 +15,7 @@ import type {
   ClientMessage,
   DriveSync,
   FigmaLink,
+  FollowUp,
   GraphicView,
   HistoryEntry,
   ModelChoice,
@@ -660,14 +661,18 @@ describe("app approvals", () => {
     expect(client.state.approvals).toEqual([]);
   });
 
-  it("keeps supervised mode across restarts", () => {
-    const saved: { approvalMode?: "ask" | "auto" } = {};
-    const settings = { load: () => ({ ...saved }), save: (changes: typeof saved) => void Object.assign(saved, changes) };
+  it("keeps supervised mode and queueing follow-ups across restarts", () => {
+    const saved: Settings = {};
+    const settings = { load: () => ({ ...saved }), save: (changes: Settings) => void Object.assign(saved, changes) };
     const first = setupWith({ settings });
+    // Follow-ups steer by default, as in T3 Code.
+    expect(first.client.state.followUp).toBe("steer");
     first.send({ type: "set_approval_mode", mode: "ask" });
-    expect(saved).toEqual({ approvalMode: "ask" });
+    first.send({ type: "set_follow_up", followUp: "queue" });
+    first.send({ type: "set_follow_up", followUp: "interrupt" as FollowUp });
+    expect(saved).toEqual({ approvalMode: "ask", followUp: "queue" });
     first.disconnect();
-    expect(setupWith({ settings }).client.state.approvalMode).toBe("ask");
+    expect(setupWith({ settings }).client.state).toMatchObject({ approvalMode: "ask", followUp: "queue" });
   });
 
   it("starts new threads with the agent picked last, also after a restart", () => {
