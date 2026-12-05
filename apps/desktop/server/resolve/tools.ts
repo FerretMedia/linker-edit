@@ -108,12 +108,12 @@ const tools: ResolveTool[] = [
     name: "get_timeline",
     kind: "read",
     description:
-      'A timeline\'s clips per track and its markers. Each clip has id, name, start and end (timeline frames, end exclusive), source_start and source_end (frames in its media) and media (a media pool id; "media" at the top maps ids to name, file path and fps). Marker frames count from the timeline\'s first frame. Narrow long timelines with track_type, track and a frame range.',
+      'A timeline\'s clips per track, its subtitles and its markers. Each clip has id, name, start and end (timeline frames, end exclusive), source_start and source_end (frames in its media) and media (a media pool id; "media" at the top maps ids to name, file path and fps). Each subtitle has id, start, end and text. Marker frames count from the timeline\'s first frame. Narrow long timelines with track_type, track and a frame range.',
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
-        track_type: { type: "string", enum: ["video", "audio"], description: "Only video or only audio tracks." },
+        track_type: { type: "string", enum: ["video", "audio", "subtitle"], description: "Only video, audio or subtitle tracks." },
         track: { type: "integer", description: "Only this track number, starting at 1." },
         from_frame: { type: "integer", description: "Only clips that end at or after this timeline frame." },
         to_frame: { type: "integer", description: "Only clips that start at or before this timeline frame." },
@@ -238,7 +238,7 @@ const tools: ResolveTool[] = [
     name: "add_clips",
     kind: "write",
     description:
-      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one.',
+      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one. A subtitle file (an .srt from import_media) goes on a subtitle track, its first subtitle at start and the rest after it as the file times them; the result lists each subtitle.',
     inputSchema: {
       type: "object",
       properties: {
@@ -253,7 +253,7 @@ const tools: ResolveTool[] = [
               source_end: { type: "number", description: "End frame in the media, as get_timeline reports it." },
               start: { type: "number", description: "Timeline frame to place it at, counted as in get_timeline. A timeline begins at its start_frame, which is hardly ever 0." },
               track: { type: "integer", description: "Track number, starting at 1. Missing tracks are added." },
-              type: { type: "string", enum: ["video", "audio", "both"], description: 'Which part of the clip. Defaults to "both".' },
+              type: { type: "string", enum: ["video", "audio", "both", "subtitle"], description: 'Which part of the clip. Defaults to "subtitle" for a subtitle file and "both" for the rest.' },
             },
             required: ["media"],
           },
@@ -266,7 +266,7 @@ const tools: ResolveTool[] = [
   {
     name: "remove_clips",
     kind: "write",
-    description: "Takes clips off an AI timeline. Their media stays in the media pool.",
+    description: "Takes clips and subtitles off an AI timeline. Their media stays in the media pool.",
     inputSchema: {
       type: "object",
       properties: {

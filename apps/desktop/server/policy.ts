@@ -116,7 +116,7 @@ const FORBIDDEN_CALLS =
   /\b(LoadProject|LoadCloudProject|CloseProject|CreateProject|CreateCloudProject|DeleteProject|ImportProject|ImportCloudProject|RestoreProject|RestoreCloudProject|ArchiveProject|SetCurrentDatabase|DeleteTimelines|DeleteFolders|DeleteClips|DeleteClipMattes|DeleteRenderJob|DeleteAllRenderJobs|DeleteRenderPreset|ReplaceClip|Quit)\b|\b(getattr|eval|exec|compile|__import__)\s*\(|__getattribute__/;
 
 export const FORBIDDEN_SCRIPT =
-  "Linker-Edit doesn't let scripts open, close, create or switch Resolve projects or databases, delete media, bins, timelines, render jobs or render presets, or replace a clip's media, and scripts may not name those calls or use getattr, eval or exec. Use the linker tools (remove_clips takes clips off an AI timeline), or ask the user to switch projects in Linker-Edit's sidebar.";
+  "Linker-Edit doesn't let scripts open, close, create or switch Resolve projects or databases, delete media, bins, timelines, render jobs or render presets, or replace a clip's media, and scripts may not name those calls or use getattr, eval or exec. Use the linker tools (remove_clips takes clips and subtitles off an AI timeline), or ask the user to switch projects in Linker-Edit's sidebar.";
 
 const START_INSTEAD = "Use the linker tool start_resolve: it starts Resolve and opens this folder's project.";
 

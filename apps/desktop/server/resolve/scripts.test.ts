@@ -261,6 +261,36 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     ]);
   });
 
+  it("places a subtitle file at the frame and subtitle track asked, and reads and removes subtitles like clips", async () => {
+    const srt = { id: "srt", name: "captions.srt", path: "D:/captions.srt", props: { Type: "Subtitle" }, cues: [{ text: "Hi", start: 0, end: 50 }, { text: "there", start: 60, end: 100 }] };
+    const subtitled = {
+      ...STATE,
+      project: { ...STATE.project, timelines: [{ ...STATE.project.timelines[1]!, subtitle: [[{ id: "s1", name: "Hello there", start: 90000, end: 90020 }]] }] },
+      media: { ...STATE.media, clips: [...STATE.media.clips, srt] },
+    };
+    const { tool, calls } = resolve(subtitled);
+    const placed = await tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "srt", start: 90100, track: 2 }] });
+    expect(placed.added).toEqual([
+      { id: "srt-1", name: "Hi", type: "subtitle", track: 2, start: 90100, end: 90150 },
+      { id: "srt-2", name: "there", type: "subtitle", track: 2, start: 90160, end: 90200 },
+    ]);
+    expect(calls()).toEqual([
+      ["AddTrack", "AI - Cut", "subtitle"],
+      ["SetCurrentTimeline", "AI - Cut"],
+      ["AppendToTimeline", "AI - Cut", [{ mediaPoolItem: "srt" }]],
+      ["MoveItems", "AI - Cut", ["srt-1", "srt-2"], { trackIndex: 2, startFrame: 90100 }],
+    ]);
+    const unmoved = await resolve({ ...subtitled, no_move_items: true }).tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "srt", start: 90100 }] });
+    expect(unmoved).toMatchObject({ added: [{ start: 90025 }, { start: 90085 }], notes: [expect.stringContaining("where Resolve put them")] });
+
+    expect(await tool("get_timeline", { timeline: "AI - Cut", track_type: "subtitle" })).toMatchObject({
+      video: [],
+      subtitle: [{ track: 1, items: [{ id: "s1", start: 90000, end: 90020, text: "Hello there" }] }],
+    });
+    expect(await tool("remove_clips", { timeline: "AI - Cut", item_ids: ["s1", "i4"] })).toMatchObject({ removed: 2 });
+    expect(calls()).toContainEqual(["DeleteClips", "AI - Cut", ["s1", "i4"], false]);
+  });
+
   it("says which media or clips don't exist", async () => {
     const { tool } = resolve();
     expect(await refusal(tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "m1", start: 90000 }, { media: "m1", start: "50" }] }))).toBe(

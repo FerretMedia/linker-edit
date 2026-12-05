@@ -404,6 +404,24 @@ class Timeline:
         log("DeleteClips", self.data["name"], [i.GetUniqueId() for i in items], ripple)
         return True
 
+    def MoveItems(self, items, position, linked=True, subframe=False):
+        """Moves the leftmost item (lowest track on ties) to position and the others with it, or none when one can't go."""
+        log("MoveItems", self.data["name"], [i.GetUniqueId() for i in items], position)
+        if STATE.get("no_move_items"):
+            return False
+        first = min(items, key=lambda i: (i.data["start"], i.track))
+        shift = position.get("startFrame", first.data["start"]) - first.data["start"]
+        rise = position.get("trackIndex", first.track) - first.track
+        if any(not 1 <= i.track + rise <= self.GetTrackCount(i.track_type) for i in items):
+            return False
+        for i in items:
+            self.tracks(i.track_type)[i.track - 1].remove(i.data)
+            i.track += rise
+            i.data["start"] += shift
+            i.data["end"] += shift
+            self.tracks(i.track_type)[i.track - 1].append(i.data)
+        return True
+
     def GetMarkers(self):
         return {str(m["frame"]): {k: v for k, v in m.items() if k != "frame"} for m in self.data.get("markers", [])}
 
@@ -566,6 +584,19 @@ class MediaPool:
         log("AppendToTimeline", timeline.GetName(), [dict(info, mediaPoolItem=info["mediaPoolItem"].GetUniqueId()) for info in infos])
         out = []
         for n, info in enumerate(infos):
+            clip = info["mediaPoolItem"]
+            # A subtitle file's subtitles go on subtitle track 1 after the timeline's end, whatever recordFrame and
+            # trackIndex say, as in Resolve 21.2.
+            if "cues" in clip.data:
+                tracks = timeline.tracks("subtitle")
+                if not tracks:
+                    tracks.append([])
+                end = timeline.GetEndFrame()
+                for k, cue in enumerate(clip.data["cues"]):
+                    data = {"id": f"{clip.GetUniqueId()}-{k + 1}", "name": cue["text"], "start": end + cue["start"], "end": end + cue["end"]}
+                    tracks[0].append(data)
+                    out.append(Item(data, "subtitle", 1, self, timeline))
+                continue
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
             start = info.get("recordFrame", 90000)

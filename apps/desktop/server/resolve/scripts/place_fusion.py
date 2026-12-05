@@ -109,7 +109,7 @@ def overlay(x):
 def effect(x):
     item = items_by_id(t, [x["item"]])[0]
     if (call(item, "GetTrackTypeAndIndex") or ["video"])[0] != "video":
-        raise Refused(f"{x['item']} is an audio clip. A Fusion effect goes on a video clip.")
+        raise Refused(f"{x['item']} isn't a video clip. A Fusion effect goes on a video clip.")
     comp = call(item, "GetFusionCompByIndex", 1) if (call(item, "GetFusionCompCount") or 0) > 0 else call(item, "AddFusionComp")
     if not comp:
         raise Refused(f"Resolve didn't give clip {x['item']} a Fusion composition.")
