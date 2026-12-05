@@ -3,6 +3,7 @@
 # audio_channel
 t = find_timeline(ARGS.get("timeline"))
 items = items_by_id(t, ARGS.get("item_ids"))
+require_unlocked(t, items)
 properties = ARGS.get("properties") or {}
 enabled = ARGS.get("enabled")
 fades = {key: int(ARGS[arg]) for key, arg in (("FadeIn", "fade_in"), ("FadeOut", "fade_out")) if ARGS.get(arg) is not None}
