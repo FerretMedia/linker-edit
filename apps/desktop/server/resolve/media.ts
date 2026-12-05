@@ -55,12 +55,16 @@ export function parseSilences(log: string, padding: number): Omit<Silences, "fil
   return { duration: round(duration), silences, speech, silent_seconds: round(silent) };
 }
 
+// The voice's frequencies. Bass is far louder than a voice at its frequencies, so the low side is cut twice as steeply.
+const SPEECH_BAND = "highpass=f=300,highpass=f=300,lowpass=f=3400,";
+
 export async function findSilences(
   ffmpeg: string,
   file: string,
-  { minSilence = 0.5, thresholdDb = -35, padding = 0.1 }: { minSilence?: number; thresholdDb?: number; padding?: number } = {},
+  { minSilence = 0.5, thresholdDb = -35, padding = 0.1, speechBand = false }: { minSilence?: number; thresholdDb?: number; padding?: number; speechBand?: boolean } = {},
 ): Promise<Silences> {
-  const { code, stderr } = await run(ffmpeg, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", `silencedetect=noise=${thresholdDb}dB:d=${minSilence}`, "-f", "null", "-"]);
+  const filter = `${speechBand ? SPEECH_BAND : ""}silencedetect=noise=${thresholdDb}dB:d=${minSilence}`;
+  const { code, stderr } = await run(ffmpeg, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", filter, "-f", "null", "-"]);
   if (code !== 0 && !/silence|Duration/.test(stderr)) {
     throw new Error(`ffmpeg couldn't read ${file}: ${stderr.trim().split("\n").at(-1) ?? ""}`);
   }
