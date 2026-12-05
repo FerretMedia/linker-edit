@@ -286,6 +286,43 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(calls()).toContainEqual(["AddMarker", "AI - Cut", 20, "Red", "Here", "", 1]);
   });
 
+  it("changes clips' speed, trimming each to play the same part of its media", async () => {
+    const cut = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [{ id: "t2", name: "AI - Cut", video: [[clip(90000, 90025, "a"), clip(90025, 90075, "b"), clip(90075, 90100, "c")]], audio: [] }],
+      },
+    };
+    type Retimed = { retimed: { id: string; start: number; end: number }[]; short?: string[] };
+    const { tool, calls } = resolve(cut);
+    expect(await tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a", "b"], speed: 250 })).toMatchObject({
+      retimed: [
+        { id: "a", start: 90000, end: 90010 },
+        { id: "b", start: 90025, end: 90045 },
+      ],
+    });
+    expect(calls()).toEqual([
+      ["SetSpeed", "a", { Percentage: 250, RippleTimeline: false }],
+      ["SetRightOffset", "a", 15],
+      ["SetSpeed", "b", { Percentage: 250, RippleTimeline: false }],
+      ["SetRightOffset", "b", 30],
+    ]);
+
+    // Slower without ripple, a clip keeps its length and says so.
+    const slower = await tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["c"], speed: 50 });
+    expect(slower.retimed).toEqual([{ id: "c", start: 90075, end: 90100 }]);
+    expect(slower.short).toEqual(["c: plays the first 25 of the 50 frames it needs at this speed; ripple: true lengthens it"]);
+
+    // With ripple, Resolve fits the length itself and moves the clips after it.
+    const rippled = resolve(cut);
+    expect(await rippled.tool<Retimed>("set_clip_properties", { timeline: "AI - Cut", item_ids: ["b"], speed: 50, ripple: true })).toMatchObject({
+      retimed: [{ id: "b", start: 90025, end: 90125 }],
+    });
+    expect(rippled.calls()).toEqual([["SetSpeed", "b", { Percentage: 50, RippleTimeline: true }]]);
+    expect(await refusal(tool("set_clip_properties", { timeline: "AI - Cut", item_ids: ["a"], speed: 0 }))).toMatch(/^refused: speed is a percentage above 0/);
+  });
+
   it("imports into a bin it makes, then goes back to the bin that was open", async () => {
     const { tool, calls } = resolve();
     expect(await tool("import_media", { paths: ["D:/Music/song.wav"], bin: "AI imports/Music" })).toEqual({
