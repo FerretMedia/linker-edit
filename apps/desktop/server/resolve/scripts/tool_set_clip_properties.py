@@ -1,5 +1,6 @@
 # set_clip_properties: transform, crop, opacity, speed and the like on a timeline's clips.
-# ARGS: timeline, item_ids, properties ({name: value}), enabled (bool), fade_in, fade_out (frames), speed (percent), ripple (bool)
+# ARGS: timeline, item_ids, properties ({name: value}), enabled (bool), fade_in, fade_out (frames), speed (percent), ripple (bool),
+# audio_channel
 t = find_timeline(ARGS.get("timeline"))
 items = items_by_id(t, ARGS.get("item_ids"))
 properties = ARGS.get("properties") or {}
@@ -7,10 +8,23 @@ enabled = ARGS.get("enabled")
 fades = {key: int(ARGS[arg]) for key, arg in (("FadeIn", "fade_in"), ("FadeOut", "fade_out")) if ARGS.get(arg) is not None}
 speed = ARGS.get("speed")
 ripple = bool(ARGS.get("ripple"))
-if not properties and enabled is None and not fades and speed is None:
-    raise Refused("Pass properties to set, fades, speed, or enabled.")
+channel = ARGS.get("audio_channel")
+if not properties and enabled is None and not fades and speed is None and channel is None:
+    raise Refused("Pass properties to set, fades, speed, audio_channel, or enabled.")
 if speed is not None and not float(speed) > 0:
     raise Refused("speed is a percentage above 0: 200 plays a clip twice as fast, 50 at half speed.")
+
+
+def route(item, channel):
+    """Plays one source channel on every channel of an audio clip. Resolve takes exactly one track, as the clip has."""
+    tracks = json.loads(call(item, "GetSourceAudioChannelMapping") or "{}").get("track_mapping") or {}
+    if len(tracks) != 1:
+        return False
+    ((key, track),) = tracks.items()
+    mapping = {"track_mapping": {key: dict(track, channel_idx=[channel] * len(track.get("channel_idx") or []))}}
+    return call(item, "SetSourceAudioChannelMapping", json.dumps(mapping))
+
+
 refused = []
 retimed = []
 short = []
@@ -24,6 +38,8 @@ for item in items:
         refused.append(f"{item_id}: fades")
     if enabled is not None and not call(item, "SetClipEnabled", bool(enabled)):
         refused.append(f"{item_id}: enabled")
+    if channel is not None and not route(item, int(channel)):
+        refused.append(f"{item_id}: audio_channel")
     if speed is not None:
         before = (call(item, "GetSpeed") or {}).get("Percentage") or 100.0
         length = call(item, "GetEnd") - call(item, "GetStart")

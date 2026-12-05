@@ -263,6 +263,18 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(missing).toMatchObject({ error: expect.stringContaining("There is no file") });
   });
 
+  it.skipIf(!ffmpeg)("says which clips it added have their sound on one channel only, as a mic plugged into one side records it", async () => {
+    const media = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-mic-"));
+    const stereo = (file: string, right: string) =>
+      execFileSync(ffmpeg!, ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-f", "lavfi", "-i", right, "-filter_complex", "[0:a][1:a]amerge=inputs=2", path.join(media, file)]);
+    stereo("mic.wav", "anullsrc=r=44100:cl=mono:d=1");
+    stereo("both.wav", "sine=frequency=300:duration=1");
+    const clips = ["mic", "both"].map((id) => ({ id, name: `${id}.wav`, path: path.join(media, `${id}.wav`) }));
+    const { tool } = setup({ ...STATE, media: { name: "Master", clips } });
+    const added = await tool("add_clips", { timeline: "AI - Cut", clips: [{ media: "mic", type: "audio" }, { media: "both", type: "audio" }, { media: "mic", type: "audio" }] });
+    expect(added.json).toMatchObject({ one_channel: [{ media: "mic", channel: 1, item_ids: ["added-0", "added-2"] }] });
+  });
+
   it("names, switches and locks tracks, adding missing ones", async () => {
     const { tool, calls } = setup();
     const result = await tool("set_tracks", {

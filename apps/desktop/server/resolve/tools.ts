@@ -240,7 +240,7 @@ const tools: ResolveTool[] = [
     name: "add_clips",
     kind: "write",
     description:
-      'Puts media pool clips on a timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one. A subtitle file (an .srt from import_media) goes on a subtitle track, its first subtitle at start and the rest after it as the file times them; the result lists each subtitle.',
+      'Puts media pool clips on a timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one. A subtitle file (an .srt from import_media) goes on a subtitle track, its first subtitle at start and the rest after it as the file times them; the result lists each subtitle. one_channel lists the clips whose sound is on one channel only, as a mic plugged into one side records it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -283,7 +283,7 @@ const tools: ResolveTool[] = [
     name: "set_clip_properties",
     kind: "write",
     description:
-      'Sets clip properties on an AI timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
+      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
     inputSchema: {
       type: "object",
       properties: {
@@ -300,6 +300,11 @@ const tools: ResolveTool[] = [
             "Percent: 200 plays twice as fast, 50 at half speed. A faster clip is trimmed to play the same part of its media and leaves a gap after it; a slower one keeps its length and plays less, unless ripple.",
         },
         ripple: { type: "boolean", description: "With speed: the clip takes the length the new speed gives it, and the clips after it on its track move to close the gap or make room." },
+        audio_channel: {
+          type: "integer",
+          minimum: 1,
+          description: "Audio clips: plays this channel of the clip's file on both sides, for a mic recorded on one channel (add_clips' one_channel says which).",
+        },
       },
       required: ["item_ids"],
     },
