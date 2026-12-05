@@ -471,18 +471,20 @@ class Timeline:
     def DeleteClips(self, items, ripple=False):
         log("DeleteClips", self.data["name"], [i.GetUniqueId() for i in items], ripple)
         gone = [i.GetUniqueId() for i in items]
-        for kind in ("video", "audio"):
+        for kind in ("video", "audio", "subtitle"):
             for track in self.tracks(kind):
                 track[:] = [i for i in track if i["id"] not in gone]
         return True
 
     def MoveItems(self, items, position, linked=True, subframe=False):
-        """Moves the leftmost item to position, the others with it, without moving anything else. Fails when one would
-        overlap a clip, or its track doesn't exist or is locked."""
+        """Moves the leftmost item (lowest track on ties) to position, the others with it, without moving anything else.
+        Fails when one would overlap a clip, or its track doesn't exist or is locked."""
         if STATE.get("resolve_before_21_1_2"):
             raise AttributeError("MoveItems")
         log("MoveItems", self.data["name"], [i.GetUniqueId() for i in items], position)
-        first = min(items, key=lambda i: i.data["start"])
+        if STATE.get("no_move_items"):
+            return False
+        first = min(items, key=lambda i: (i.data["start"], i.track))
         shift = position.get("startFrame", first.data["start"]) - first.data["start"]
         rise = position.get("trackIndex", first.track) - first.track
         moving = [i.data for i in items]
@@ -676,6 +678,19 @@ class MediaPool:
         log("AppendToTimeline", timeline.GetName(), [dict(info, mediaPoolItem=info["mediaPoolItem"].GetUniqueId()) for info in infos])
         out = []
         for info in infos:
+            clip = info["mediaPoolItem"]
+            # A subtitle file's subtitles go on subtitle track 1 after the timeline's end, whatever recordFrame and
+            # trackIndex say, as in Resolve 21.2.
+            if "cues" in clip.data:
+                tracks = timeline.tracks("subtitle")
+                if not tracks:
+                    tracks.append([])
+                end = timeline.GetEndFrame()
+                for k, cue in enumerate(clip.data["cues"]):
+                    data = {"id": f"{clip.GetUniqueId()}-{k + 1}", "name": cue["text"], "start": end + cue["start"], "end": end + cue["end"]}
+                    tracks[0].append(data)
+                    out.append(Item(data, "subtitle", 1, self, timeline))
+                continue
             kind = {1: "video", 2: "audio"}.get(info.get("mediaType"), "video")
             track = info.get("trackIndex", 1)
             start = info.get("recordFrame", 90000)

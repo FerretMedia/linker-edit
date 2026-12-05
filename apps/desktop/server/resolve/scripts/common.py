@@ -105,7 +105,7 @@ def items_by_id(t, ids):
     if not wanted:
         raise Refused("Pass the clips' ids in item_ids. get_timeline lists them.")
     found = {}
-    for track_type in ("video", "audio"):
+    for track_type in ("video", "audio", "subtitle"):
         for _, item in track_items(t, track_type):
             item_id = call(item, "GetUniqueId")
             if item_id in wanted:
