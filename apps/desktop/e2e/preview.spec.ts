@@ -23,3 +23,24 @@ test("after switching projects the preview shows the new project's timeline or w
   await expect(preview.getByText('Resolve has "Launch" open, not this project\'s "Promo".', { exact: false })).toBeVisible();
   await expect(preview.getByText("Launch edit", { exact: true })).toHaveCount(0);
 });
+
+test("a reload that fails shows why instead of the timeline it could not refresh", async ({ page, baseURL }) => {
+  await fakeMachine(page, "/ws", await templateState(String(baseURL)), "Studio-PC", [project("launch", "Launch", [thread("t1", "Cut the teaser")])]);
+  let resolveOpen = true;
+  await page.route(
+    (url) => url.pathname === "/api/timeline",
+    (route) =>
+      resolveOpen
+        ? route.fulfill({ json: { id: "tl1", name: "Launch edit", commit: null, fps: 25, width: 1920, height: 1080, duration: 12, video: [], audio: [], markers: [] } })
+        : route.fulfill({ status: 500, json: { error: "Resolve is not running." } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("complementary").filter({ has: page.getByRole("heading", { name: "Preview", exact: true }) });
+  await expect(preview.getByText("Launch edit", { exact: true })).toBeVisible();
+
+  resolveOpen = false;
+  await preview.getByRole("button", { name: "reload", exact: true }).click();
+  await expect(preview.getByText("Resolve is not running.")).toBeVisible();
+  await expect(preview.getByText("Launch edit", { exact: true })).toHaveCount(0);
+});

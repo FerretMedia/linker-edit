@@ -111,7 +111,9 @@
         timeline = body;
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) loadError = error instanceof Error ? error.message : String(error);
+        if (controller.signal.aborted) return;
+        timeline = null;
+        loadError = error instanceof Error ? error.message : String(error);
       })
       .finally(() => {
         if (!controller.signal.aborted) loading = false;
