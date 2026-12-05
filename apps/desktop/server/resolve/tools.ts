@@ -283,7 +283,7 @@ const tools: ResolveTool[] = [
     name: "set_clip_properties",
     kind: "write",
     description:
-      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off.',
+      'Sets clip properties on an AI timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off. speed changes how fast clips play and returns their new start and end.',
     inputSchema: {
       type: "object",
       properties: {
@@ -293,6 +293,13 @@ const tools: ResolveTool[] = [
         fade_in: { type: "integer", minimum: 0, description: "Frames to fade in over: sound on an audio clip, from black on a video clip. 0 takes it away." },
         fade_out: { type: "integer", minimum: 0, description: "Frames to fade out over." },
         enabled: { type: "boolean" },
+        speed: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description:
+            "Percent: 200 plays twice as fast, 50 at half speed. A faster clip is trimmed to play the same part of its media and leaves a gap after it; a slower one keeps its length and plays less, unless ripple.",
+        },
+        ripple: { type: "boolean", description: "With speed: the clip takes the length the new speed gives it, and the clips after it on its track move to close the gap or make room." },
       },
       required: ["item_ids"],
     },

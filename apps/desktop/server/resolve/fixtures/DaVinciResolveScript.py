@@ -143,6 +143,23 @@ class Item:
     def GetSpeed(self):
         return None if STATE.get("resolve_before_21_1") else {"Percentage": self.data.get("speed", 100.0), "PitchCorrection": False}
 
+    # As Resolve's Change Clip Speed: the clip keeps its length unless RippleTimeline, which fits the length to the
+    # new speed and moves the clips after it on its track.
+    def SetSpeed(self, options):
+        log("SetSpeed", self.data["id"], options)
+        if STATE.get("resolve_before_21_1"):
+            return None
+        before = self.data.get("speed", 100.0)
+        self.data["speed"] = options["Percentage"]
+        if options.get("RippleTimeline"):
+            end = self.data["end"]
+            self.data["end"] = self.data["start"] + round((end - self.data["start"]) * before / options["Percentage"])
+            for other in self.timeline.tracks(self.track_type)[self.track - 1]:
+                if other["start"] >= end:
+                    other["start"] += self.data["end"] - end
+                    other["end"] += self.data["end"] - end
+        return True
+
     def GetEffects(self, category):
         if STATE.get("resolve_before_21_1"):
             return None
