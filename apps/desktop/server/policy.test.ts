@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideToolCall, FORBIDDEN_SCRIPT, isResolveWrite, needsApproval } from "./policy.ts";
+import { decideToolCall, DELETION_DECLINED, FORBIDDEN_SCRIPT, isDeletion, isResolveWrite, needsApproval } from "./policy.ts";
 import { RESOLVE_TOOLS } from "./resolve/tools.ts";
 
 describe("needsApproval", () => {
@@ -58,6 +58,56 @@ describe("isResolveWrite", () => {
   });
 });
 
+describe("isDeletion", () => {
+  it.each([
+    "rm -rf renders",
+    "rm notes.md",
+    "sudo rm x",
+    "ls && rm x",
+    "cd exports; rmdir old",
+    "unlink exports/a.otio",
+    "/bin/rm x",
+    "echo $(rm x)",
+    "find . -name '*.tmp' -delete",
+    "find . -name '*.tmp' -exec rm {} \\;",
+    "ls *.tmp | xargs rm",
+    "rsync -a --delete a/ b/",
+    "git clean -fdx",
+    "git rm notes.md",
+    "del C:\\Users\\me\\x.mov",
+    "rd /s /q old",
+    "Remove-Item -Recurse renders",
+    "remove-item x",
+    "Get-ChildItem *.tmp | Remove-Item",
+    "ri x",
+  ])("deletes: %s", (command) => {
+    expect(isDeletion("Bash", { command })).toBe(true);
+    expect(isDeletion("PowerShell", { command })).toBe(true);
+  });
+
+  it.each([
+    "ls -la",
+    "git log -- resolve",
+    "git status",
+    "docker run --rm image",
+    "npm run format",
+    "cat rm.txt",
+    "echo model",
+    "grep -r 'delete' notes",
+    "ffmpeg -i in.mov -y out.mp4",
+  ])("doesn't delete: %s", (command) => {
+    expect(isDeletion("Bash", { command })).toBe(false);
+  });
+
+  it("looks at shell commands and Resolve scripts only", () => {
+    expect(isDeletion("shell", { command: "rm x" })).toBe(true);
+    expect(isDeletion("Write", { command: "rm x" })).toBe(false);
+    expect(isDeletion("mcp__resolve__run_script", { script: "pool.DeleteTimelines([t])" })).toBe(true);
+    expect(isDeletion("mcp__resolve__run_script", { script: "result = project.GetName()" })).toBe(false);
+    expect(isDeletion("mcp__linker__remove_clips", { script: "pool.DeleteTimelines([t])" })).toBe(false);
+  });
+});
+
 describe("decideToolCall", () => {
   const decide = (tool: string, input: Record<string, unknown>, mode: "ask" | "auto" = "auto", answer = true) => {
     const asked: string[] = [];
@@ -82,21 +132,48 @@ describe("decideToolCall", () => {
   it.each([
     'resolve.GetProjectManager().LoadProject("Other")',
     "pm.SetCurrentDatabase({'DbType': 'Disk', 'DbName': 'X'})",
-    "project.GetMediaPool().DeleteClips([clip])",
-    "pool.DeleteTimelines([t])",
     "pm.CloseProject (project)",
-    "project.DeleteAllRenderJobs()",
-    "project.DeleteRenderJob(job_id)",
-    "project.DeleteRenderPreset('Mine')",
-    "item.ReplaceClip('D:/other.mov')",
+    "pm.DeleteProject('Old')",
+    "pm.DeleteFolder('Old projects')",
+    "pm.ArchiveProject('Old', 'D:/old.dra')",
     'load = pm.LoadProject\nload("Other")',
     'getattr(pm, "Load" + "Project")("Other")',
     'eval("pm.Load" + "Project(1)")',
     'exec(code)',
-  ])("refuses a script that switches projects, deletes or swaps media, in both modes: %s", async (script) => {
+    // A deletion can't hide behind code built from strings either.
+    'pool.DeleteTimelines([t])\neval("x")',
+    'getattr(pool, "Delete" + "Clips")([clip])',
+  ])("refuses a script that switches or deletes projects, or can't be checked, in both modes: %s", async (script) => {
     for (const mode of ["auto", "ask"] as const) {
       expect(await decide("mcp__resolve__run_script", { script }, mode)).toEqual({ decision: { allow: false, message: FORBIDDEN_SCRIPT }, asked: [] });
     }
+  });
+
+  it.each([
+    "project.GetMediaPool().DeleteClips([clip])",
+    "pool.DeleteTimelines([t])",
+    "pool.DeleteFolders([bin])",
+    "pool.DeleteClipMattes(clip, ['D:/matte.png'])",
+    "project.DeleteAllRenderJobs()",
+    "project.DeleteRenderJob(job_id)",
+    "project.DeleteRenderPreset('Mine')",
+    "item.ReplaceClip('D:/other.mov')",
+  ])("asks once before a script that deletes, in both modes, and doesn't run it when denied: %s", async (script) => {
+    for (const mode of ["auto", "ask"] as const) {
+      expect(await decide("mcp__resolve__run_script", { script }, mode)).toEqual({ decision: { allow: true }, asked: ["mcp__resolve__run_script"] });
+      expect(await decide("mcp__resolve__run_script", { script }, mode, false)).toEqual({
+        decision: { allow: false, message: DELETION_DECLINED },
+        asked: ["mcp__resolve__run_script"],
+      });
+    }
+  });
+
+  it("asks before a shell command that deletes files, in both modes", async () => {
+    for (const mode of ["auto", "ask"] as const) {
+      expect(await decide("Bash", { command: "rm -rf renders/old" }, mode)).toEqual({ decision: { allow: true }, asked: ["Bash"] });
+      expect((await decide("PowerShell", { command: "Remove-Item renders/old" }, mode, false)).decision).toEqual({ allow: false, message: DELETION_DECLINED });
+    }
+    expect(await decide("Bash", { command: "ls renders" }, "auto")).toEqual({ decision: { allow: true }, asked: [] });
   });
 
   it("points agents that launch Resolve to start_resolve, in both modes", async () => {
