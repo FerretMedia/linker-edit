@@ -190,7 +190,7 @@
   const thread = $derived(project?.threads.find((candidate) => candidate.id === app?.threadId) ?? null);
   const rendering = $derived(app?.preview.state === "rendering");
   const canSend = $derived(
-    server.connected && !!app?.threadId && !app.busy && (!app.blocked || app.blocked.canSend === true) && !rendering && draft.trim().length > 0,
+    server.connected && !!app?.threadId && (!app.blocked || app.blocked.canSend === true) && !rendering && draft.trim().length > 0,
   );
   let now = $state(Date.now());
   // The cache expiry the user switched to sending the full chat for.

@@ -11,6 +11,7 @@ It isn't a new editor or a black-box render service. Your footage, project and t
 ## What works today
 
 - **Chat with Claude, Codex or Antigravity** about your open Resolve project. They read it and edit it directly with Linker-Edit's own Resolve tools, which run through the MCP server that comes with DaVinci Resolve Studio. There's nothing extra to install.
+- **Change course while it works.** Send a message while the agent is busy. Claude reads it after its current step and changes course; Codex and Antigravity stop and start again with it. **Stop** ends the turn and drops messages it hasn't read yet.
 - **See where a long edit is.** A turn of three or more tool calls shows the stages it went through instead of its tool rows: Take stock, Plan, Rough cut, Cover, Sound, Titles, Color, Check. The stage it's in now pulses while it works, and the row stays at the top while you scroll through that turn. Click a stage for its tool calls, or the count for all of them. A training thread shows what it learns from instead: Projects, Videos, Raw footage, Notes, Rules.
 - **Projects and threads.** Each Resolve project gets its own threads and edit history in the sidebar, whether it lives on this computer, on a network database or in Blackmagic Cloud.
 - **Graphics in GIMP.** A project can also be a thumbnail or another graphic. The agent makes it in GIMP, fills in your own GIMP templates, and shows each render beside the chat as it works. A video's **Thumbnail** button starts one from stills of the video.

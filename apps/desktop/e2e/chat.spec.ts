@@ -12,6 +12,11 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   // A script through Resolve's own run_script shows the script itself.
   await expect(approval).toHaveText(/Allow Resolve:\s*run_script/);
   await expect(page.locator("pre").filter({ hasText: "result = resolve.GetVersionString()" }).first()).toBeVisible();
+  // A message sent while Claude works goes to it mid-turn; the change waiting for an OK still waits.
+  await page.getByRole("textbox").fill("Keep the logo");
+  await page.getByRole("textbox").press("Enter");
+  await expect(page.getByText("Keep the logo")).toBeVisible();
+  await expect(approval).toHaveText(/Allow Resolve:\s*run_script/);
   await page.getByRole("button", { name: "Allow", exact: true }).click();
 
   await expect(approval).toHaveText(/Allow tool:\s*Write/);

@@ -50,6 +50,14 @@
   export const focus = () => textarea.focus();
 
   const asking = $derived(approvalMode === "ask");
+  // Claude takes a message mid-turn; the others stop and start again with it.
+  const sendTitle = $derived(
+    !busy
+      ? undefined
+      : provider === "claude"
+        ? "Claude reads this after its current step and changes course."
+        : `${PROVIDER_LABEL[provider]} stops and starts again with your message.`,
+  );
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -65,7 +73,7 @@
     bind:value={draft}
     onkeydown={onKeydown}
     rows="2"
-    placeholder="Ask {PROVIDER_LABEL[provider]} to edit…"
+    placeholder={busy ? `Tell ${PROVIDER_LABEL[provider]} what to change…` : `Ask ${PROVIDER_LABEL[provider]} to edit…`}
     class="field-sizing-content block max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
   ></textarea>
   <div class="flex items-center gap-1 px-2 pb-2">
@@ -107,6 +115,18 @@
         {compactChip === "compact" ? "Compact" : "Full"}
       </button>
     {/if}
+    {#if !busy || canSend}
+      <button
+        type="button"
+        class="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-30"
+        aria-label="Send"
+        title={sendTitle}
+        disabled={!canSend}
+        onclick={onSend}
+      >
+        <ArrowUp class="size-4" strokeWidth={2.5} />
+      </button>
+    {/if}
     {#if busy}
       <button
         type="button"
@@ -115,16 +135,6 @@
         onclick={onStop}
       >
         <Square class="size-3 fill-current" />
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-30"
-        aria-label="Send"
-        disabled={!canSend}
-        onclick={onSend}
-      >
-        <ArrowUp class="size-4" strokeWidth={2.5} />
       </button>
     {/if}
   </div>
