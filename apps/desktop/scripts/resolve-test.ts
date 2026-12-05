@@ -6,8 +6,8 @@
 //
 // It starts Resolve when it isn't running, as start_resolve does, and works only in a project of its own,
 // "Linker-Edit Resolve Test", in Resolve's local database. It saves the project that was open and opens it again at
-// the end, or quits the Resolve it started. Each run adds its own timelines, and a bin of media it makes with ffmpeg;
-// it deletes nothing. It calls the tools directly: no agent, no tokens, nothing read from or written to ~/LinkerEdit
+// the end, or quits the Resolve it started. Each run starts by clearing that project's timelines and media bins, and
+// clears its own at the end when every check passed; after a failure they stay to look at. It calls the tools directly: no agent, no tokens, nothing read from or written to ~/LinkerEdit
 // apart from using the speech engine that is already downloaded there.
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -230,6 +230,20 @@ if (open.project?.name !== PROJECT) {
   process.exit(1);
 }
 console.log(`Working in "${PROJECT}"${before.project && before.project.name !== PROJECT ? `; "${before.project.name}" was open` : ""}.\n`);
+
+/** Deletes every timeline and media bin in the test's own project, which nothing else uses. Refuses in any other project. */
+const clearProject = () =>
+  python<{ timelines: number; bins: number }>(
+    `if p.GetName() != ARGS["project"]:
+    raise Exception("Not clearing: the open project isn't " + ARGS["project"])
+pool = p.GetMediaPool()
+timelines = [t for t in (p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)) if t]
+bins = pool.GetRootFolder().GetSubFolderList() or []
+result = {"timelines": len(timelines) if timelines and pool.DeleteTimelines(timelines) else 0, "bins": len(bins) if bins and pool.DeleteFolders(bins) else 0}`,
+    { project: PROJECT },
+  );
+const cleared = await clearProject();
+console.log(`Cleared ${cleared.timelines} timelines and ${cleared.bins} bins left by earlier runs.\n`);
 
 const paths = ["tone.mov", "mic.wav", "square.png", "square4k.mov", "captions.srt", ...(media.speech ? ["speech.mov"] : [])].map(file);
 const imported = await tool<{ imported: { id: string; name: string; file_path: string }[] }>("import_media", { paths, bin: `Linker-Edit Resolve Test/${stamp}` });
@@ -550,6 +564,9 @@ await check("add_captions in a design: finishes, designed, each caption starts w
 
 // —— Back as it was ————————————————————————————————————————————————————————————————————————————————————————————
 
+const failed = rows.filter((row) => row.status === "FAIL").length;
+if (failed) console.log(`\nKept this run's timelines in "${PROJECT}" to look at: ${failed} checks failed.`);
+else await clearProject().then(({ timelines, bins }) => console.log(`\nCleared this run's ${timelines} timelines and ${bins} bins.`));
 await python("result = resolve.GetProjectManager().SaveProject()");
 if (startedHere) {
   await python("result = resolve.Quit()").catch(() => {});
@@ -572,6 +589,5 @@ connection.close();
 const width = Math.max(...rows.map((row) => row.check.length));
 console.log(`\n${"Check".padEnd(width)}  Result  Measured`);
 for (const row of rows) console.log(`${row.check.padEnd(width)}  ${row.status.padEnd(6)}  ${row.value}`);
-const failed = rows.filter((row) => row.status === "FAIL").length;
 console.log(`\n${rows.length - failed} of ${rows.length} passed or skipped. Media and renders: ${work}`);
 process.exit(failed ? 1 : 0);
