@@ -132,6 +132,18 @@ def items_by_id(t, ids):
     return [found[i] for i in wanted]
 
 
+def require_unlocked(t, items):
+    """Resolve changes no clip on a locked track, and only answers False: say which track and how to unlock it."""
+    locked = []
+    for item in items:
+        kind, index = call(item, "GetTrackTypeAndIndex") or [None, None]
+        if kind and call(t, "GetIsTrackLocked", kind, index) and (kind, index) not in locked:
+            locked.append((kind, index))
+    if locked:
+        unlock = ", ".join(f'{{"type": "{kind}", "index": {index}, "locked": false}}' for kind, index in locked)
+        raise Refused(f"Resolve changes no clip on a locked track, so nothing was changed. These are locked; set_tracks unlocks them: [{unlock}].")
+
+
 def source_range(item):
     start, end = call(item, "GetSourceStartFrame"), call(item, "GetSourceEndFrame")
     if start is None:
