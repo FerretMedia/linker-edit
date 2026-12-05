@@ -298,7 +298,7 @@ const HANDLERS: Record<string, Handler> = {
   async study_timeline(connection, input) {
     return analyzeTimeline(await connection.runScript("tool_get_timeline", { timeline: input.timeline, properties: true }, 60));
   },
-  // Both remember what the new AI timeline is a version of, so the user can make it the main one later.
+  // Both remember what the new timeline is a version of, so the user can make it the main one later.
   async duplicate_timeline(connection, input, context) {
     const result = await connection.runScript<{ id: string; copied_from: TimelineRef }>("tool_duplicate_timeline", input, 30);
     recordOrigin(context.dir, result.id, result.copied_from);
@@ -327,7 +327,7 @@ const HANDLERS: Record<string, Handler> = {
     const created = (await HANDLERS.create_timeline!(
       connection,
       {
-        name: `${metadata.name.replace(/^AI - /, "")} (restored ${commit.trim().slice(0, 7)})`,
+        name: `${metadata.name} (restored ${commit.trim().slice(0, 7)})`,
         width: metadata.width,
         height: metadata.height,
         frame_rate: metadata.frame_rate,
@@ -413,12 +413,8 @@ const HANDLERS: Record<string, Handler> = {
     if (start === undefined || !Number.isInteger(start)) throw new Error("Pass frame: the timeline frame the title starts at.");
     const duration = num(input.duration);
     if (duration !== undefined && !(Number.isInteger(duration) && duration > 0)) throw new Error("duration is a whole number of frames.");
-    // The timeline's size and frame rate, and a refusal before anything is added.
     type Read = { id: string; name: string; width: unknown; height: unknown; frame_rate: unknown; start_frame: number };
     const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", from_frame: start, to_frame: start }, 30);
-    if (!read.name.startsWith("AI - ")) {
-      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
-    }
     const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
     if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
     if (start < read.start_frame) throw new Error(`frame counts on the timeline, which starts at frame ${read.start_frame}.`);
@@ -488,9 +484,6 @@ const HANDLERS: Record<string, Handler> = {
 
     type Read = { id: string; name: string; start_frame: number; video: { items: { id: string; start: number; end: number }[] }[] };
     const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", ...(onClip ? {} : { from_frame: target.frame, to_frame: target.frame }) }, 30);
-    if (!read.name.startsWith("AI - ")) {
-      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
-    }
     let where: Where;
     let start: number;
     if (onClip) {
@@ -567,10 +560,6 @@ const HANDLERS: Record<string, Handler> = {
       { timeline: input.timeline, track_type: "audio", track, from_frame: num(input.from_frame), to_frame: num(input.to_frame) },
       30,
     );
-    // place_fusion refuses it too; this saves transcribing first.
-    if (!read.name.startsWith("AI - ")) {
-      throw new Error(`"${read.name}" isn't an AI timeline, so Linker-Edit won't change it. Copy it with duplicate_timeline and work on the copy.`);
-    }
     const frame = { width: Number(read.width), height: Number(read.height), fps: Number.parseFloat(String(read.frame_rate)) };
     if (!(frame.width > 0 && frame.height > 0 && frame.fps > 0)) throw new Error("Resolve didn't say this timeline's size and frame rate.");
     const clips = (read.audio[0]?.items ?? []).filter((clip) => clip.media && read.media[clip.media]?.path && clip.enabled !== false);

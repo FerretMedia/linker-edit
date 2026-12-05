@@ -1,7 +1,6 @@
-# set_tracks: names, turns on or off, and locks an AI timeline's tracks, adding missing ones.
+# set_tracks: names, turns on or off, and locks a timeline's tracks, adding missing ones.
 # ARGS: timeline, tracks [{type, index, name, enabled, locked}]
 t = find_timeline(ARGS.get("timeline"))
-require_ai(t)
 tracks = ARGS.get("tracks") or []
 if not tracks:
     raise Refused("Pass the tracks to change.")

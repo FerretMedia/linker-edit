@@ -1,7 +1,6 @@
 // Linker-Edit's own Resolve tools, which agents get in the "linker" MCP server. Each runs a script from
-// server/resolve/scripts through Resolve's own MCP server. The rules are in the scripts, not only in the
-// prompt: they change only "AI - " timelines, and nothing here deletes media, bins or projects or opens
-// another project.
+// server/resolve/scripts through Resolve's own MCP server. Nothing here deletes media, bins or projects or
+// opens another project.
 import { DESIGN_SCHEMA, DESIGNS_FOLDER, MOTIONS, STOCK, STOCK_NAMES } from "./designs.ts";
 
 const stock = (kind: "title" | "caption") => STOCK_NAMES.filter((name) => STOCK[name].kind === kind).join(", ");
@@ -101,7 +100,7 @@ const tools: ResolveTool[] = [
     name: "list_timelines",
     kind: "read",
     description:
-      'Every timeline in the open project: id, name, frame rate, size, first and last frame, track counts, which one is current, and "ai": true for timelines agents made (named "AI - …"), the only ones Linker-Edit\'s tools change.',
+      'Every timeline in the open project: id, name, frame rate, size, first and last frame, track counts, and which one is current.',
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -178,11 +177,11 @@ const tools: ResolveTool[] = [
     name: "create_timeline",
     kind: "write",
     description:
-      'Makes a new, empty timeline named "AI - <name>" (a number is added when the name is taken) and opens it. Leave out the size and frame rate to use the project\'s.',
+      'Makes a new, empty timeline with that name (a number is added when the name is taken) and opens it. Leave out the size and frame rate to use the project\'s.',
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: 'Short description; "AI - " is added.' },
+        name: { type: "string" },
         width: { type: "integer" },
         height: { type: "integer" },
         frame_rate: { type: "number", description: "Only settable on a new, empty timeline." },
@@ -200,23 +199,23 @@ const tools: ResolveTool[] = [
     name: "duplicate_timeline",
     kind: "write",
     description:
-      'Copies a timeline to a new one named "AI - <name>" and opens the copy. To change a timeline that isn\'t an AI timeline, copy it with this and work on the copy. Once the user is happy with the copy, they can make it the main timeline.',
+      'Copies a timeline to a new one and opens the copy. Once the user is happy with the copy, they can make it the main timeline.',
     inputSchema: {
       type: "object",
-      properties: { timeline: timelineRef, name: { type: "string", description: 'Defaults to "<timeline> copy"; "AI - " is added.' } },
+      properties: { timeline: timelineRef, name: { type: "string", description: 'Defaults to "<timeline> copy".' } },
     },
   },
   {
     name: "reframe",
     kind: "write",
     description:
-      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "AI - <timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On an AI timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are.',
+      'Makes a vertical (1080 × 1920) or square (1080 × 1080) version of a timeline in one call: a copy named "<timeline> vertical" (or "square") at that size, opened, with every video clip zoomed to fill the frame and moved to its subject. Resolve\'s Smart Reframe follows the subject through each clip; a clip in clips is moved so the point you give is in the middle, as far as its picture reaches. Returns each clip\'s zoom and position, and its middle frame as an image to check. On a timeline already that size nothing is copied: only the clips in clips are moved again, or every clip without clips. Titles and generators stay as they are.',
     inputSchema: {
       type: "object",
       properties: {
         timeline: timelineRef,
         shape: { type: "string", enum: ["vertical", "square"], description: 'Defaults to "vertical".' },
-        name: { type: "string", description: 'For the copy. Defaults to "<timeline> <shape>"; "AI - " is added.' },
+        name: { type: "string", description: 'For the copy. Defaults to "<timeline> <shape>".' },
         clips: {
           type: "array",
           description: "Clips to place by hand, by their id on timeline: where the subject is in the clip's own picture.",
@@ -238,7 +237,7 @@ const tools: ResolveTool[] = [
     name: "add_clips",
     kind: "write",
     description:
-      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one.',
+      'Puts media pool clips on a timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one.',
     inputSchema: {
       type: "object",
       properties: {
@@ -266,7 +265,7 @@ const tools: ResolveTool[] = [
   {
     name: "remove_clips",
     kind: "write",
-    description: "Takes clips off an AI timeline. Their media stays in the media pool.",
+    description: "Takes clips off a timeline. Their media stays in the media pool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -281,7 +280,7 @@ const tools: ResolveTool[] = [
     name: "set_clip_properties",
     kind: "write",
     description:
-      'Sets clip properties on an AI timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off.',
+      'Sets clip properties on a timeline\'s clips, by Resolve\'s names: Pan, Tilt, ZoomX, ZoomY, Opacity, RotationAngle, CropLeft/Right/Top/Bottom, FlipX, FlipY, CompositeMode, AudioVolume (dB), AudioPan and more (get_scripting_docs section "Looking up Timeline item properties"). enabled turns clips on or off.',
     inputSchema: {
       type: "object",
       properties: {
@@ -298,7 +297,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_markers",
     kind: "write",
-    description: "Adds markers to an AI timeline. Frames count from the timeline's first frame, as get_timeline reports markers.",
+    description: "Adds markers to a timeline. Frames count from the timeline's first frame, as get_timeline reports markers.",
     inputSchema: {
       type: "object",
       properties: {
@@ -325,7 +324,7 @@ const tools: ResolveTool[] = [
     name: "restore_timeline",
     kind: "write",
     description:
-      'Rebuilds a timeline exactly as it was in a save of the edit history, as a new "AI - <name> (restored <commit>)" timeline: its size, frame rate and start timecode, every clip on its track, clip properties, disabled clips and markers. Nothing that exists changes. When the saved timeline still exists, the restored one can replace it once the user approves. Titles, generators, color grades and effects aren\'t in the history; the result lists what was left out. Use this to undo or go back to a saved version.',
+      'Rebuilds a timeline exactly as it was in a save of the edit history, as a new "<name> (restored <commit>)" timeline: its size, frame rate and start timecode, every clip on its track, clip properties, disabled clips and markers. Nothing that exists changes. When the saved timeline still exists, the restored one can replace it once the user approves. Titles, generators, color grades and effects aren\'t in the history; the result lists what was left out. Use this to undo or go back to a saved version.',
     inputSchema: {
       type: "object",
       properties: {
@@ -410,12 +409,12 @@ const tools: ResolveTool[] = [
     name: "import_timeline",
     kind: "write",
     description:
-      'Makes a new AI timeline from an OTIO, EDL, FCPXML, FCP 7 XML or AAF file, linked to clips already in the media pool, and opens it. Useful for edits easier to write as a file than clip by clip.',
+      'Makes a new timeline from an OTIO, EDL, FCPXML, FCP 7 XML or AAF file, linked to clips already in the media pool, and opens it. Useful for edits easier to write as a file than clip by clip.',
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "The file: absolute, or relative to the working folder." },
-        name: { type: "string", description: '"AI - " is added.' },
+        name: { type: "string" },
         import_media: { type: "boolean", description: "Also import the media files it names into the media pool. Off by default." },
       },
       required: ["path", "name"],
@@ -426,7 +425,7 @@ const tools: ResolveTool[] = [
     name: "add_title",
     kind: "write",
     description:
-      "Adds a Fusion title (Text+ by default) with your text to an AI timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length and no animation; the result says where it went. For a lower third or title card at a length you choose, animated, use add_animated_title.",
+      "Adds a Fusion title (Text+ by default) with your text to a timeline at a frame, on the video track Resolve picks there. It gets Resolve's standard title length and no animation; the result says where it went. For a lower third or title card at a length you choose, animated, use add_animated_title.",
     inputSchema: {
       type: "object",
       properties: {
@@ -443,7 +442,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to an AI timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change in Resolve: its text, font, size and colors in the Inspector, its keyframes on the Fusion page. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -464,7 +463,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_fusion",
     kind: "write",
-    description: `Adds any Fusion animation to an AI timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls publish inputs to the Inspector. Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
+    description: `Adds any Fusion animation to a timeline as a Fusion comp the user can open and change on the Fusion page, never as rendered video: shapes, backgrounds, particles, text animated per character, logo reveals, glitches, or an effect on a clip such as a zoom, a shake or a mask reveal. Read the fusion-animation skill first: it has the graph format, Fusion's tool and input ids, keyframes and expressions, and worked graphs. The graph names its tools by Fusion's RegID with their inputs; one tool is its output, and controls publish inputs to the Inspector. Pass a graph, or the name of a graph design saved with save_design, with values for its controls. On a clip, the graph goes into the clip's own Fusion comp and reads its picture as MediaIn1, replacing the clip's earlier add_fusion effect; anywhere else, it goes on a new Fusion clip from a frame for a length, on a top video track named "Graphics" by default. Keyframes count from the clip's first frame, 0. The result says which tools Fusion didn't make and which inputs it doesn't have: fix those, then look at the frames it names with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -514,7 +513,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_captions",
     kind: "write",
-    description: `Adds captions to an AI timeline. First as Resolve's own subtitles, which Resolve Studio makes from the timeline's audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no design that is all, and tell_user in the result says what to tell the user. With a design, it also transcribes the speech on an audio track (cached), times the subtitles' words by it, and adds each caption as a Fusion title in that design on a top video track named "Captions": the word being said in the design's highlight color, words appearing as they are said if the design says so. The subtitle track is then turned off so they don't show twice. Captions keep to the part of the frame a phone's buttons don't cover and never run across a cut. Stock designs: ${stock("caption")}; or one saved with save_design. Only when the user or the rules ask for captions. The result lists each caption at its timeline frames, and the ids of the caption clips.`,
+    description: `Adds captions to a timeline. First as Resolve's own subtitles, which Resolve Studio makes from the timeline's audio onto a subtitle track where the user can edit the text; subtitles already on the timeline are kept as they are, edits included. With no design that is all, and tell_user in the result says what to tell the user. With a design, it also transcribes the speech on an audio track (cached), times the subtitles' words by it, and adds each caption as a Fusion title in that design on a top video track named "Captions": the word being said in the design's highlight color, words appearing as they are said if the design says so. The subtitle track is then turned off so they don't show twice. Captions keep to the part of the frame a phone's buttons don't cover and never run across a cut. Stock designs: ${stock("caption")}; or one saved with save_design. Only when the user or the rules ask for captions. The result lists each caption at its timeline frames, and the ids of the caption clips.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -535,7 +534,7 @@ const tools: ResolveTool[] = [
   {
     name: "set_tracks",
     kind: "write",
-    description: "Names, turns on or off, and locks an AI timeline's tracks. Tracks that don't exist yet are added.",
+    description: "Names, turns on or off, and locks a timeline's tracks. Tracks that don't exist yet are added.",
     inputSchema: {
       type: "object",
       properties: {
@@ -561,7 +560,7 @@ const tools: ResolveTool[] = [
   {
     name: "remove_markers",
     kind: "write",
-    description: 'Removes markers from an AI timeline, by frame or by color ("All" for every one).',
+    description: 'Removes markers from a timeline, by frame or by color ("All" for every one).',
     inputSchema: {
       type: "object",
       properties: { timeline: timelineRef, frames: { type: "array", items: { type: "integer" } }, color: { type: "string" } },
@@ -571,7 +570,7 @@ const tools: ResolveTool[] = [
     name: "set_color",
     kind: "write",
     description:
-      "Grades an AI timeline's clips: a LUT or a CDL on a node of each, or copy_from another clip's grade onto them (to match shots).",
+      "Grades a timeline's clips: a LUT or a CDL on a node of each, or copy_from another clip's grade onto them (to match shots).",
     inputSchema: {
       type: "object",
       properties: {
@@ -609,7 +608,7 @@ const tools: ResolveTool[] = [
   {
     name: "detect_scene_cuts",
     kind: "write",
-    description: "Has Resolve cut an AI timeline's clips where the scene changes, to split long recordings into shots. Waits until Resolve is done.",
+    description: "Has Resolve cut a timeline's clips where the scene changes, to split long recordings into shots. Waits until Resolve is done.",
     inputSchema: { type: "object", properties: { timeline: timelineRef } },
   },
   {
