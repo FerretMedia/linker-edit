@@ -40,10 +40,9 @@ files), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
   sends commands back; a rule enforced only in the UI isn't enforced.
 - **Node runs the TypeScript itself** (`node server/index.ts`): only erasable
   syntax (no enums, namespaces or parameter properties), imports end in `.ts`.
-- **Guardrails live in code, not prompts.** What agents may not do (change a
-  timeline not named `AI - …`, delete media, switch projects) is refused by the
-  tools and the hook in both approval modes. The README's "How approvals work"
-  is the contract; keep the two in step.
+- **Guardrails live in code, not prompts.** What agents may not do (delete media,
+  switch projects) is refused by the tools and the hook in both approval modes.
+  The README's "How approvals work" is the contract; keep the two in step.
 - **Pull requests go to `main`.** Only `.github/workflows/release.yml`, run by
   hand, ships; see `RELEASING.md`.
 
