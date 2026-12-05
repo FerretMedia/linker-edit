@@ -15,6 +15,7 @@
   import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
   import Network from "@lucide/svelte/icons/network";
+  import PanelLeft from "@lucide/svelte/icons/panel-left";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
@@ -34,6 +35,7 @@
   import QueuedMessages from "#lib/components/QueuedMessages.svelte";
   import ProjectSettingsDialog from "#lib/components/ProjectSettingsDialog.svelte";
   import SettingsPage from "#lib/components/SettingsPage.svelte";
+  import Sheet from "#lib/components/Sheet.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import NewVideoStarter from "#lib/components/NewVideoStarter.svelte";
   import TrainingStarter from "#lib/components/TrainingStarter.svelte";
@@ -187,6 +189,35 @@
   let panel = $state<ProjectPanel | null>(null);
   const historyOpen = $derived(panel === "history");
 
+  // T3 Code's breakpoints: narrower than 768px the chat has the window to itself and the sidebar opens over it (its
+  // useIsMobile), and up to 1180px a side panel opens over the chat instead of squeezing it (DIFF_INLINE_LAYOUT_MEDIA_QUERY).
+  const DRAWER_BELOW = 768;
+  const SHEET_UP_TO = 1180;
+  let innerWidth = $state(window.innerWidth);
+  const sidebarLayout = $derived(innerWidth < DRAWER_BELOW ? "drawer" : "inline");
+  const panelLayout = $derived(innerWidth <= SHEET_UP_TO ? "sheet" : "inline");
+  let drawerOpen = $state(false);
+  $effect(() => {
+    // Narrowed again after growing past it, the window shows the chat first.
+    if (sidebarLayout === "inline") drawerOpen = false;
+  });
+  // The panel a sheet shows, kept while it slides out so it doesn't empty first.
+  let sheetPanel = $state<ProjectPanel | null>(null);
+  $effect(() => {
+    if (panel) sheetPanel = panel;
+    else {
+      const timer = setTimeout(() => (sheetPanel = null), 200);
+      return () => clearTimeout(timer);
+    }
+  });
+  /** A sidebar action that opens a thread, a page or a dialog closes the drawer first. */
+  const fromDrawer =
+    <A extends unknown[]>(action: (...args: A) => void) =>
+    (...args: A) => {
+      drawerOpen = false;
+      action(...args);
+    };
+
   const app = $derived(server.state);
   const roles = $derived(app ? rolesOf(app) : []);
   const takesProjects = $derived(holdsProjects(roles));
@@ -250,6 +281,12 @@
   /** Feedback on the preview starts with where in the video it is about. */
   function commentAt(place: string) {
     setDraft(`${draft.trim() ? `${draft.trimEnd()}\n` : ""}${place}: `);
+    toComposer();
+  }
+
+  /** From a panel: one over the chat gets out of the way. */
+  function toComposer() {
+    if (panelLayout === "sheet") panel = null;
     composer?.focus();
   }
 
@@ -367,14 +404,14 @@
     if ((panel === "graphic" || (panel === "history" && panels.includes("graphic"))) && server.connected && app?.projectId) server.send({ type: "load_graphic" });
   });
 
-  // A graphic project opens with its graphic beside the chat, so each render shows as the agent works; on a wide
-  // enough window only, so the chat keeps its room.
+  // A graphic project opens with its graphic beside the chat, so each render shows as the agent works; only where it
+  // fits beside the chat, so it never covers it.
   let panelsOf: string | null = null;
   $effect(() => {
     const id = project?.id ?? null;
     if (id === panelsOf) return;
     panelsOf = id;
-    if (panels.includes("graphic") && untrack(() => !panel) && innerWidth >= 1024) panel = "graphic";
+    if (panels.includes("graphic") && untrack(() => !panel) && panelLayout === "inline") panel = "graphic";
   });
 
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
@@ -388,7 +425,7 @@
     const names = entry.timelines.map((timeline) => `"${timeline.name}"`);
     const which = names.length ? `${names.join(", ")} as ${names.length === 1 ? "it was" : "they were"}` : "the timelines as they were";
     setDraft(`Restore ${which} in save ${entry.commit} ("${entry.subject}") with restore_timeline.`);
-    composer?.focus();
+    toComposer();
   }
 
   function togglePanel(name: ProjectPanel) {
@@ -466,7 +503,7 @@
   const toasts = $derived(machines.list.flatMap((entry) => entry.server.toasts.map((toast) => ({ entry, toast }))));
 </script>
 
-<svelte:window onfocus={onWindowFocus} onhashchange={onHashChange} onkeydown={onKeydown} />
+<svelte:window bind:innerWidth onfocus={onWindowFocus} onhashchange={onHashChange} onkeydown={onKeydown} />
 
 {#if !machines.loaded}
   <div class="title-bar grid h-full place-items-center text-sm text-muted-foreground">Connecting to the Linker-Edit server…</div>
@@ -502,7 +539,7 @@
     onClose={closeSettings}
   />
 {:else}
-  <div class="title-bar-row flex h-full">
+  {#snippet sidebar()}
     <Sidebar
       meta={active && app ? { machineId: active.id, app } : null}
       machines={sidebarMachines}
@@ -512,20 +549,39 @@
       loading={machines.list.some((entry) => entry.status !== "offline" && !entry.server.state && !entry.cached)}
       selected={active && app?.threadId ? { machineId: active.id, threadId: app.threadId } : null}
       send={sendTo}
-      onSelect={selectThread}
-      onNewThread={(machineId, projectId) => {
+      onSelect={fromDrawer(selectThread)}
+      onNewThread={fromDrawer((machineId, projectId) => {
         sendAndOpen(machineId, { type: "new_thread", projectId });
         composer?.focus();
-      }}
-      onAddProject={() => (dialog = { kind: "add" })}
-      onAddOpen={(machineId) => (dialog = { kind: "add", open: machineId })}
-      onMirror={(machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } })}
-      onProjectSettings={(machineId, projectId) => (dialog = { kind: "settings", machineId, projectId })}
-      onSettings={openSettings}
-      onBrands={openBrands}
-      onUsage={() => (location.hash = "#usage")}
+      })}
+      onAddProject={fromDrawer(() => (dialog = { kind: "add" }))}
+      onAddOpen={fromDrawer((machineId) => (dialog = { kind: "add", open: machineId }))}
+      onMirror={fromDrawer((machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } }))}
+      onProjectSettings={fromDrawer((machineId, projectId) => (dialog = { kind: "settings", machineId, projectId }))}
+      onSettings={fromDrawer(openSettings)}
+      onBrands={fromDrawer(openBrands)}
+      onUsage={fromDrawer(() => (location.hash = "#usage"))}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
+      drawer={sidebarLayout === "drawer"}
     />
+  {/snippet}
+  {#snippet sidebarToggle()}
+    <button
+      type="button"
+      class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      title="Threads"
+      aria-label="Toggle sidebar"
+      aria-expanded={drawerOpen}
+      onclick={() => (drawerOpen = !drawerOpen)}
+    >
+      <PanelLeft class="size-4" />
+    </button>
+  {/snippet}
+
+  <div class="title-bar-row flex h-full">
+    {#if sidebarLayout === "inline"}
+      {@render sidebar()}
+    {/if}
 
     <main class="flex min-w-0 flex-1 flex-col">
       {#if web.networkNotice || web.listProblem}
@@ -545,7 +601,10 @@
         </div>
       {/if}
       {#if !app}
-        <div class="title-bar grid flex-1 place-items-center px-5">
+        <div class="title-bar relative grid flex-1 place-items-center px-5">
+          {#if sidebarLayout === "drawer"}
+            <div class="absolute top-3 left-3">{@render sidebarToggle()}</div>
+          {/if}
           {#if noComputers}
             <div class="flex max-w-sm flex-col items-center gap-3 text-center">
               <Monitor class="size-7 text-muted-foreground/70" />
@@ -573,15 +632,21 @@
           {/if}
         </div>
       {:else}
-        <header class="title-bar flex h-13 shrink-0 items-center gap-2 border-b px-5">
+        <!-- Leftmost without the sidebar, it clears macOS's traffic lights; narrow, its buttons show only their icons. -->
+        <header
+          class="title-bar @container flex h-13 shrink-0 items-center gap-2 border-b px-5 {sidebarLayout === 'drawer' ? 'title-bar-start pl-3' : ''}"
+        >
+          {#if sidebarLayout === "drawer"}
+            {@render sidebarToggle()}
+          {/if}
           <h1 class="min-w-0 truncate text-sm font-medium">{chatTitle}</h1>
           {#if project}
-            <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground" title={project.dir}>
+            <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground @max-[42rem]:hidden" title={project.dir}>
               {project.name}
             </span>
           {/if}
           {#if active && machines.list.length > 1}
-            <span class="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground" title="On {active.name}">
+            <span class="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground @max-[42rem]:hidden" title="On {active.name}">
               <Monitor class="size-3" />
               {active.name}
             </span>
@@ -596,7 +661,7 @@
                 onclick={() => server.send({ type: "make_thumbnail", projectId: videoId })}
               >
                 <ImagePlus class="size-3.5" />
-                Thumbnail
+                <span class="@max-[42rem]:sr-only">Thumbnail</span>
               </button>
             {/if}
             <button
@@ -606,7 +671,7 @@
               onclick={() => openLibrary(project ? "project" : "universal")}
             >
               <Library class="size-3.5" />
-              Library
+              <span class="@max-[42rem]:sr-only">Library</span>
             </button>
             {#each PANELS.filter((toggle) => panels.includes(toggle.name)) as toggle (toggle.name)}
               <button
@@ -614,11 +679,12 @@
                 class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors {panel === toggle.name
                   ? 'bg-accent text-foreground'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
+                title={toggle.label}
                 aria-pressed={panel === toggle.name}
                 onclick={() => togglePanel(toggle.name)}
               >
                 <toggle.Icon class="size-3.5" />
-                {toggle.label}
+                <span class="@max-[42rem]:sr-only">{toggle.label}</span>
                 {#if toggle.name === "preview" && rendering}
                   <span class="size-1.5 rounded-full bg-primary" title="Rendering"></span>
                 {/if}
@@ -898,9 +964,31 @@
       {/if}
     </main>
 
-    {#if !app || !panel || !panels.includes(panel)}
+    {#if panelLayout === "inline"}
+      {@render sidePanel(panel)}
+    {/if}
+  </div>
+
+  {#if sidebarLayout === "drawer"}
+    <Sheet side="left" label="Sidebar" open={drawerOpen} onClose={() => (drawerOpen = false)}>
+      {@render sidebar()}
+    </Sheet>
+  {/if}
+  {#if panelLayout === "sheet"}
+    <Sheet
+      side="right"
+      label={PANELS.find((candidate) => candidate.name === sheetPanel)?.label ?? "Panel"}
+      open={!!app && !!panel && panels.includes(panel)}
+      onClose={() => (panel = null)}
+    >
+      {@render sidePanel(sheetPanel)}
+    </Sheet>
+  {/if}
+
+  {#snippet sidePanel(shown: ProjectPanel | null)}
+    {#if !app || !shown || !panels.includes(shown)}
       <!-- Nothing to show beside the chat. -->
-    {:else if panel === "history" && app.projectId}
+    {:else if shown === "history" && app.projectId}
       <HistoryPanel
         entries={historyEntries}
         projectId={app.projectId}
@@ -912,7 +1000,7 @@
         onRestore={restore}
         onPreview={(id, commit) => openPreview({ id, commit })}
       />
-    {:else if panel === "file"}
+    {:else if shown === "file"}
       {#key app.projectId}
         <ProjectFilePanel
           file={projectFile}
@@ -920,7 +1008,7 @@
           onClose={() => (panel = null)}
         />
       {/key}
-    {:else if panel === "graphic"}
+    {:else if shown === "graphic"}
       <GraphicPreview
         {graphic}
         worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
@@ -931,7 +1019,7 @@
         onRestore={(backup) => app?.projectId && server.send({ type: "restore_template", projectId: app.projectId, backup })}
         onClose={() => (panel = null)}
       />
-    {:else if panel === "preview"}
+    {:else if shown === "preview"}
       <PreviewPanel
         projectId={app.projectId}
         preview={app.preview}
@@ -946,7 +1034,7 @@
         onClose={() => (panel = null)}
       />
     {/if}
-  </div>
+  {/snippet}
 
   {#if dialog?.kind === "add"}
     <AddProjectDialog
