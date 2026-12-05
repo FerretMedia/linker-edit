@@ -2,6 +2,7 @@
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import Trash from "@lucide/svelte/icons/trash";
   import type { ApprovalRequest } from "#shared/protocol.ts";
   import { approvalDetail, briefRequest, isGraphicTool, isResolveTool, lineDiff, switchRequest, toolLabel } from "#lib/labels.ts";
 
@@ -71,10 +72,15 @@
       "{leaving.open}" is saved first.
     </p>
   {:else}
+    {@const inProgram = isResolveTool(request.tool) || isGraphicTool(request.tool)}
     <div class="flex items-center gap-2 text-sm">
-      <ShieldAlert class="size-4 shrink-0 text-warning" />
-      <span class="min-w-0 flex-1 truncate">
-        <span class="font-medium">Allow {isResolveTool(request.tool) || isGraphicTool(request.tool) ? program : "tool"}:</span>
+      {#if request.deletes}
+        <Trash class="size-4 shrink-0 text-destructive" />
+      {:else}
+        <ShieldAlert class="size-4 shrink-0 text-warning" />
+      {/if}
+      <span class="min-w-0 flex-1 break-words">
+        <span class="font-medium">{request.deletes ? (inProgram ? `Allow deleting in ${program}` : "Allow deleting files") : `Allow ${inProgram ? program : "tool"}`}:</span>
         <span class="font-mono text-xs text-foreground/80">{toolLabel(request.tool, request.input)}</span>
       </span>
     </div>
