@@ -53,5 +53,8 @@ for item in added:
         "track": track[1],
         "start": call(item, "GetStart"),
         "end": call(item, "GetEnd"),
+        "media": call(call(item, "GetMediaPoolItem"), "GetUniqueId"),
     })
-result = {"timeline": call(t, "GetName"), "added": out}
+# For Node, which checks the files' sound.
+files = {media_id: call(clip, "GetClipProperty", "File Path") for media_id, clip in media.items()}
+result = {"timeline": call(t, "GetName"), "added": out, "files": files}

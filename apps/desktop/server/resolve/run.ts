@@ -5,7 +5,7 @@ import { shortenText } from "../providers/shorten.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
-import { findSilences, framesDir, mediaFrame, shrinkImage } from "./media.ts";
+import { channelPeaks, findSilences, framesDir, mediaFrame, shrinkImage, soundChannel } from "./media.ts";
 import { readSavedTimeline } from "../history/history.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
@@ -297,6 +297,31 @@ const HANDLERS: Record<string, Handler> = {
   // Reads the timeline as get_timeline does, with every clip's details, and works the numbers out here.
   async study_timeline(connection, input) {
     return analyzeTimeline(await connection.runScript("tool_get_timeline", { timeline: input.timeline, properties: true }, 60));
+  },
+  // A mic plugged into one side of a camera plays on one side only: says which clips' files have sound on one channel.
+  async add_clips(connection, input, context) {
+    type Added = { added: { id: string; type: string | null; media: string | null }[]; files: Record<string, string | null> };
+    const { files, ...result } = await connection.runScript<Added>("tool_add_clips", input, 60);
+    const heard = Map.groupBy(
+      result.added.filter((item) => item.type === "audio" && item.media),
+      (item) => item.media!,
+    );
+    let ffmpeg: string;
+    try {
+      ffmpeg = ffmpegOf(context);
+    } catch {
+      return result;
+    }
+    const found = await Promise.all(
+      [...heard].map(async ([media, items]) => {
+        const file = files[media];
+        const channel = file && fs.existsSync(file) ? soundChannel(await channelPeaks(ffmpeg, file)) : null;
+        return channel ? [{ media, channel, item_ids: items.map((item) => item.id) }] : [];
+      }),
+    );
+    const oneChannel = found.flat();
+    if (oneChannel.length === 0) return result;
+    return { ...result, one_channel: oneChannel, note: "These clips' sound is on one channel only, so it plays on one side. set_clip_properties with their item_ids and audio_channel plays it on both." };
   },
   // Both remember what the new AI timeline is a version of, so the user can make it the main one later.
   async duplicate_timeline(connection, input, context) {

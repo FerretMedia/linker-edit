@@ -68,6 +68,22 @@ export async function findSilences(
   return { file, ...parseSilences(stderr, padding) };
 }
 
+/** Each channel's peak level in dB over the first `seconds` of a file's first sound, -Infinity for digital silence. */
+export async function channelPeaks(ffmpeg: string, file: string, seconds = 120): Promise<number[]> {
+  const { stderr } = await run(
+    ffmpeg,
+    ["-hide_banner", "-nostats", "-t", String(seconds), "-i", file, "-map", "0:a:0", "-af", "astats=measure_overall=none:measure_perchannel=Peak_level", "-f", "null", "-"],
+    60_000,
+  );
+  return [...stderr.matchAll(/Peak level dB: (\S+)/g)].map((match) => (match[1] === "-inf" ? -Infinity : Number(match[1])));
+}
+
+/** The one channel with sound when the others are silent, as a mic plugged into one side records it; null otherwise. */
+export function soundChannel(peaks: number[]): number | null {
+  const heard = peaks.flatMap((peak, index) => (peak > -60 ? [index + 1] : []));
+  return peaks.length > 1 && heard.length === 1 ? heard[0]! : null;
+}
+
 /** A frame of a media file as a JPEG at most 640 pixels wide. */
 export async function mediaFrame(ffmpeg: string, file: string, seconds: number, out: string): Promise<boolean> {
   const { code } = await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(Math.max(0, seconds)), "-i", file, "-frames:v", "1", "-vf", "scale='min(640,iw)':-1", "-q:v", "4", out], 60_000);

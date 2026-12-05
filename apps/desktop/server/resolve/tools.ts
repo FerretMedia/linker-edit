@@ -238,7 +238,7 @@ const tools: ResolveTool[] = [
     name: "add_clips",
     kind: "write",
     description:
-      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one.',
+      'Puts media pool clips on an AI timeline and opens it. Each clip takes the fields get_timeline returns, so a saved timeline\'s rows from the edit history (cuts.json, audio.json) can be passed back as they are. Without start a clip goes after the last one. one_channel lists the clips whose sound is on one channel only, as a mic plugged into one side records it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -291,6 +291,11 @@ const tools: ResolveTool[] = [
         fade_in: { type: "integer", minimum: 0, description: "Frames to fade in over: sound on an audio clip, from black on a video clip. 0 takes it away." },
         fade_out: { type: "integer", minimum: 0, description: "Frames to fade out over." },
         enabled: { type: "boolean" },
+        audio_channel: {
+          type: "integer",
+          minimum: 1,
+          description: "Audio clips: plays this channel of the clip's file on both sides, for a mic recorded on one channel (add_clips' one_channel says which).",
+        },
       },
       required: ["item_ids"],
     },
