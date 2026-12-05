@@ -180,9 +180,13 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(await refusal(resolve().tool("create_timeline", { name: " / " }))).toBe("refused: Give the timeline a name.");
   });
 
-  it("copies any timeline to an AI one", async () => {
+  it("copies any timeline to an AI one, saying its clips have new ids", async () => {
     const { tool, calls } = resolve();
-    expect(await tool("duplicate_timeline", {})).toMatchObject({ name: "AI - Edit copy", copied_from: { id: "t1", name: "Edit" } });
+    expect(await tool("duplicate_timeline", {})).toMatchObject({
+      name: "AI - Edit copy",
+      copied_from: { id: "t1", name: "Edit" },
+      note: expect.stringMatching(/new id.*get_timeline/),
+    });
     expect(calls()[0]).toEqual(["DuplicateTimeline", "Edit", "AI - Edit copy"]);
   });
 

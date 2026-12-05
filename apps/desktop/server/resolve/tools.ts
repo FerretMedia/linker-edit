@@ -200,7 +200,7 @@ const tools: ResolveTool[] = [
     name: "duplicate_timeline",
     kind: "write",
     description:
-      'Copies a timeline to a new one named "AI - <name>" and opens the copy. To change a timeline that isn\'t an AI timeline, copy it with this and work on the copy. Once the user is happy with the copy, they can make it the main timeline.',
+      'Copies a timeline to a new one named "AI - <name>" and opens the copy. To change a timeline that isn\'t an AI timeline, copy it with this and work on the copy. Every clip on the copy has a new id: read them with get_timeline before changing clips. Once the user is happy with the copy, they can make it the main timeline.',
     inputSchema: {
       type: "object",
       properties: { timeline: timelineRef, name: { type: "string", description: 'Defaults to "<timeline> copy"; "AI - " is added.' } },

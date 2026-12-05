@@ -9,3 +9,4 @@ if not copy:
 p.SetCurrentTimeline(copy)
 result = timeline_summary(copy)
 result["copied_from"] = {"id": call(source, "GetUniqueId"), "name": source_name}
+result["note"] = "Every clip on the copy has a new id, not the one it has on the timeline it copies. Read them with get_timeline before changing clips."
