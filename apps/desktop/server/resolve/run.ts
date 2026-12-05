@@ -11,7 +11,7 @@ import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, t
 import { renderTimeline } from "./render.ts";
 import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES, type TextDesign } from "./designs.ts";
 import { captionLimits, compileCaption, compileTitle, librarySetting } from "./fusion.ts";
-import { checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
+import { build, checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
 import { findResolveTool } from "./tools.ts";
 import { recordOrigin, type TimelineRef } from "./versions.ts";
@@ -44,8 +44,9 @@ type Input = Record<string, unknown>;
 type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
-// Captions placed per script, so a long video's stay inside the time Resolve gives a script.
-const CAPTIONS_PER_SCRIPT = 20;
+// Captions placed per script, so a long video's stay inside the time Resolve gives a script: each is built from
+// hundreds of calls into Fusion.
+const CAPTIONS_PER_SCRIPT = 10;
 const EXTENSIONS: Record<string, string> = { otio: "otio", edl: "edl", fcpxml: "fcpxml", fcp7xml: "xml", aaf: "aaf", csv: "csv", drt: "drt" };
 const IMPORTABLE = new Set([".otio", ".edl", ".fcpxml", ".xml", ".aaf"]);
 
@@ -138,20 +139,20 @@ async function textOfRecord(
   return { ...read, track, kept, uncorrected: read.subtitles.filter((item) => fixed(item) !== item.text).length };
 }
 
-/** Where a macro goes: on top of the timeline from a frame for a length, or into a clip as its effect. */
+/** Where a graph goes: on top of the timeline from a frame for a length, or into a clip as its effect. */
 type Where = { start: number; frames: number } | { item: string };
 
 /**
- * A macro place_fusion.py placed: a new clip with it (on a track), or a clip it is the effect of. pasted: false when
- * Fusion didn't take it. missing, unknown and unread: the macro's tools Fusion didn't make, the inputs the ones it made
- * don't have, and those whose inputs Resolve didn't list.
+ * A graph place_fusion.py placed: a new clip with it (on a track), or a clip it is the effect of. built: false when
+ * Fusion didn't make its output. missing, unknown and unread: the graph's tools Fusion didn't make, the inputs the ones
+ * it made don't have, and those whose inputs Resolve didn't list.
  */
 interface Placed {
   id: string;
   track?: number;
   start: number;
   end: number;
-  pasted: boolean;
+  built: boolean;
   /** An effect that replaced the clip's earlier one of the same name. */
   replaced?: boolean;
   notes: string[];
@@ -161,29 +162,22 @@ interface Placed {
 }
 
 /**
- * Places graphs as macros on a timeline with place_fusion.py. Each macro goes to a .setting file of its own for Fusion
- * to read, deleted once Resolve has it. Overlays go on the track `track`, or on the top track named track_name.
+ * Builds graphs on a timeline with place_fusion.py, tool by tool, each under its name. Overlays go on the track `track`,
+ * or on the top track named track_name.
  */
 async function placeFusion(
   connection: ResolveConnection,
   target: { timeline: string; track_name?: string; track?: number },
   placements: ({ graph: FusionGraph; macro: string } & Where)[],
 ): Promise<{ track: number | null; placed: Placed[] }> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-fusion-"));
-  try {
-    const files = placements.map(({ graph, macro, ...where }, i) => {
-      const file = path.join(dir, `${i}.setting`);
-      const { setting, expect } = serialize(graph, macro);
-      fs.writeFileSync(file, setting);
-      return { ...where, setting: file, macro, expect, picture: readsPicture(graph) };
-    });
-    return await connection.runScript<{ track: number | null; placed: Placed[] }>("place_fusion", { ...target, placements: files }, 60);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const built = placements.map(({ graph, ...rest }) => ({ ...rest, build: build(graph) }));
+  return connection.runScript<{ track: number | null; placed: Placed[] }>("place_fusion", { ...target, placements: built }, 60);
 }
 
-/** add_fusion's macro: a clip has one, which the next add_fusion on it replaces. */
+/** Fusion didn't make these of a graph's tools, as a sentence; empty when it made them all. */
+const notMade = (placed: Placed) => (placed.missing?.length ? ` Fusion didn't make ${placed.missing.join(", ")}.` : "");
+
+/** add_fusion's graph: a clip has one, which the next add_fusion on it replaces. */
 const GRAPH_MACRO = "LinkerFusion";
 
 /** add_fusion's target: a clip by id, or a new clip from a frame for a length on a named track. */
@@ -425,8 +419,8 @@ const HANDLERS: Record<string, Handler> = {
     const compiled = compileTitle(design, { text: words, subtitle: text(input.subtitle) }, frame, duration);
 
     const title = (await placeFusion(connection, { timeline: read.id, track_name: "Titles" }, [{ graph: compiled.graph, macro: compiled.macro, start, frames: compiled.frames }])).placed[0]!;
-    if (!title.pasted) {
-      throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it. Take it off with remove_clips.`);
+    if (!title.built) {
+      throw new Error(`Resolve added a Text+ title at frame ${start} (id ${title.id}) but didn't take the design into it.${notMade(title)} Take it off with remove_clips.`);
     }
     const check = [compiled.still.from, Math.floor(compiled.frames / 2), compiled.still.to - 1].map((offset) => start + offset);
     return {
@@ -484,7 +478,6 @@ const HANDLERS: Record<string, Handler> = {
     const target = fusionTarget(input.target);
     const onClip = "clip" in target;
     if (!onClip && readsPicture(graph)) throw new Error(`The graph reads ${PICTURE}, a clip's picture, so it is a clip's effect: pass target {"clip": its id}.`);
-    serialize(graph, GRAPH_MACRO);
 
     type Read = { id: string; name: string; start_frame: number; video: { items: { id: string; start: number; end: number }[] }[] };
     const read = await connection.runScript<Read>("tool_get_timeline", { timeline: input.timeline, track_type: "video", ...(onClip ? {} : { from_frame: target.frame, to_frame: target.frame }) }, 30);
@@ -508,11 +501,11 @@ const HANDLERS: Record<string, Handler> = {
 
     const result = await placeFusion(connection, { timeline: read.id, track_name: onClip ? undefined : target.track }, [{ graph, macro: GRAPH_MACRO, ...where }]);
     const placed = result.placed[0]!;
-    if (!placed.pasted) {
+    if (!placed.built) {
       throw new Error(
         onClip
-          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.${placed.replaced ? " Its earlier add_fusion effect is gone; the clip shows its picture as it was before that." : ""}`
-          : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it. Take it off with remove_clips.`,
+          ? `Resolve didn't take the graph into clip ${placed.id}'s Fusion composition.${notMade(placed)}${placed.replaced ? " Its earlier add_fusion effect is gone; the clip shows its picture as it was before that." : ""}`
+          : `Resolve added a Text+ title at frame ${start} (id ${placed.id}) but didn't take the graph into it.${notMade(placed)} Take it off with remove_clips.`,
       );
     }
     const notes = [...placed.notes, ...(onClip && !readsPicture(graph) ? [`The graph doesn't read ${PICTURE}, so the clip's own picture doesn't show.`] : [])];
@@ -631,7 +624,7 @@ const HANDLERS: Record<string, Handler> = {
       placed.push(...result.placed);
     }
     if (!("missing" in record)) await connection.runScript("subtitles", { timeline: read.id, enabled: false }, 30);
-    const plain = placed.filter((title) => !title.pasted).map((title) => title.id);
+    const plain = placed.filter((title) => !title.built).map((title) => title.id);
     const notes = placed.flatMap((title) => title.notes);
     const frameOf = (at: number) => read.start_frame + Math.round(at * frame.fps);
     return {

@@ -1,6 +1,5 @@
-// The compiler: a text design and its words as a FusionGraph, which graph.ts makes a macro like any other graph, so
-// scripts/place_fusion.py pastes it whole into the Fusion comp of a Text+ title, and Resolve's Effects library lists a
-// saved design's macro with sample words.
+// The compiler: a text design and its words as a FusionGraph, like any other graph, so scripts/place_fusion.py builds it
+// in the Fusion comp of a Text+ title, and Resolve's Effects library lists a saved design's macro with sample words.
 //
 // Each part (a title's accent, text and subtitle; a caption) is its own chain: the part, a Transform that slides and
 // scales it, and a Merge that fades it in over the parts before it, behind a mask when it slides from behind an edge.

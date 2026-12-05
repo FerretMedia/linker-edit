@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkKeys, parseGraph, serialize, withValues, type FusionGraph } from "./graph.ts";
+import { build, checkKeys, parseGraph, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { hasLuajit, readMacro } from "./testing.ts";
 
 /** A shape on a background that slides in and pulses, its color in the Inspector. */
@@ -143,6 +143,69 @@ describe("a graph the agent passes", () => {
     const card = parsed(CARD);
     expect(() => checkKeys(card, 60)).not.toThrow();
     expect(() => checkKeys(card, 40)).toThrow("Keyframes past the clip's end, frame 40: Place.Center at 60. Frames count from the clip's first, 0.");
+  });
+});
+
+describe("a graph as the steps that build it in a comp", () => {
+  it("makes each tool where its node goes, then sets its inputs in order: values, wires, keyframes with their pace, paths and expressions", () => {
+    const built = build(parsed(CARD));
+    expect(built.output).toEqual({ tool: "Glow", output: "Output" });
+    expect(built.router).toBeNull();
+    expect(built.tools.Card).toEqual({
+      type: "sRectangle",
+      at: [1, 0],
+      steps: [
+        { input: "Width", value: 0.4 },
+        { input: "Height", value: 0.2 },
+        { input: "CornerRadius", value: 0.05 },
+        { input: "Red", value: 1 },
+        { input: "Green", value: 0.8 },
+        { input: "Blue", value: 0 },
+      ],
+    });
+    // A generator renders at the timeline's size, as long as the clip.
+    expect(built.tools.Shape!.steps).toEqual([
+      { input: "UseFrameFormatSettings", value: 1 },
+      { input: "GlobalOut", value: 20000 },
+      { input: "Input", from: "Card", output: "Output" },
+    ]);
+    const [center, size] = built.tools.Place!.steps.slice(1);
+    // Points move along a path whose X and Y have the keys: overshoot leaves the first key past its end, ease_out the second.
+    const [x, y] = (center as { path: [unknown[], [number, number, number[] | null, number[] | null][]] }).path;
+    expect(x.map((key) => (key as number[])[0])).toEqual([0, 12, 60]);
+    expect(y[0]![3]![1]).toBeCloseTo(-0.2 + 1.56 * 0.7, 4);
+    expect(y[1]).toEqual([12, 0.5, [7.68, 0.5], [28, 0.5]]);
+    expect(size).toEqual({ input: "Size", expression: "1 + 0.05*sin(time/4)", value: 1 });
+    expect(built.tools.Glow!.steps[1]).toEqual({ input: "Gain", keys: [[0, 0, null, [10, 0.66667]], [30, 2, [20, 1.33333], null]] });
+    // Each tool's inputs, and the inputs controls name, for the comp to have.
+    expect(built.expect.Card).toEqual(["Width", "Height", "CornerRadius", "Red", "Green", "Blue"]);
+    expect(built.expect.Glow).toEqual(["Input", "Gain"]);
+  });
+
+  it("hands the clip's picture through its router, makes modifiers from the inputs that read them, and gradients and polylines in Fusion's Lua", () => {
+    const built = build(
+      parsed(
+        graph({
+          Sky: { type: "Background", inputs: { Type: { fuid: "Gradient" }, Gradient: { gradient: [[0, [0, 0, 0, 1]], [1, [0.1, 0.2, 0.6, 1]]] } } },
+          Shape: { type: "PolylineMask", inputs: { Polyline: { polyline: [[0, 0], [0.1, 0.2]], closed: true } } },
+          Jitter: { type: "Shake", inputs: { Smoothness: 2 } },
+          Zoom: { type: "Transform", inputs: { Input: { from: "MediaIn1" }, Center: { from: "Jitter" }, EffectMask: { from: "Shape" } } },
+        }),
+      ),
+    );
+    expect(built.router).toBe("ClipIn");
+    expect(built.tools.Zoom!.steps).toEqual([
+      { input: "Input", from: "ClipIn", output: "Output" },
+      { input: "Center", from: "Jitter", output: "Position" },
+      { input: "EffectMask", from: "Shape", output: "Mask" },
+    ]);
+    // A modifier has no node: the first input that reads it makes it.
+    expect(built.tools.Jitter).toEqual({ type: "Shake", at: null, steps: [{ input: "Smoothness", value: 2 }] });
+    expect(built.tools.Sky!.steps.slice(2)).toEqual([
+      { input: "Type", value: "Gradient" },
+      { input: "Gradient", lua: "Gradient { Colors = { [0] = { 0, 0, 0, 1 }, [1] = { 0.1, 0.2, 0.6, 1 } } }" },
+    ]);
+    expect(built.tools.Shape!.steps).toEqual([{ input: "Polyline", lua: "Polyline { Closed = true, Points = { { X = 0, Y = 0 }, { X = 0.1, Y = 0.2 } } }" }]);
   });
 });
 
