@@ -96,7 +96,13 @@ test("a project with no file of its own can start a video from its brief, until 
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByText("What are we editing?")).toBeVisible();
 
-  await page.getByRole("button", { name: "Project file", exact: true }).click();
+  // The right panel opens on its first tab; the project file has a tab of its own.
+  const toggle = page.getByRole("button", { name: "Toggle right panel" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Project file" }).click();
+  await expect(page.getByRole("tab", { name: "Project file" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("textbox", { name: "Project file" }).fill("# Promo\n\n## Brief\nThirty seconds, for the launch.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeDisabled();
@@ -104,6 +110,13 @@ test("a project with no file of its own can start a video from its brief, until 
   const saved = "# Promo\n\n## Brief\nThirty seconds, for the launch.\n";
   await expect(page.getByRole("textbox", { name: "Project file" })).toHaveValue(saved);
   expect(fs.readFileSync(path.join(dir, "workspace", "PROJECT.md"), "utf8")).toBe(saved);
+
+  // Closed, it opens again on the tab it was on.
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(page.getByRole("tablist", { name: "Right panel" })).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(page.getByRole("tab", { name: "Project file" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("a brand is trained in a thread of its own, and can be set to work on its own", async ({ page }) => {
@@ -117,7 +130,7 @@ test("a brand is trained in a thread of its own, and can be set to work on its o
   await page.getByRole("button", { name: "Train", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Train Linker-Edit on Studio North" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Threads" }).getByTestId("sidebar-row-card").filter({ hasText: "Studio North training" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Preview" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Toggle right panel" })).toHaveCount(0);
 
   // No Resolve on this server. Not sent here: chat.spec.ts has this server's one turn.
   await expect(page.getByRole("button", { name: "Start training" })).toBeEnabled();
