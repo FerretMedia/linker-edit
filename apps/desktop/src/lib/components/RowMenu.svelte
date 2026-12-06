@@ -19,9 +19,16 @@
   function closeOnOutside(event: PointerEvent) {
     if (open && !root.contains(event.target as Node)) open = false;
   }
+
+  // Ahead of a sheet's or the page's Escape, so only this closes.
+  function closeOnEscape(event: KeyboardEvent) {
+    if (!open || event.key !== "Escape") return;
+    event.preventDefault();
+    open = false;
+  }
 </script>
 
-<svelte:window onpointerdown={closeOnOutside} onkeydown={(event) => event.key === "Escape" && (open = false)} />
+<svelte:window onpointerdown={closeOnOutside} onkeydowncapture={closeOnEscape} />
 
 <div class="relative" bind:this={root}>
   <button

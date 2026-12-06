@@ -25,6 +25,21 @@ test("on a phone the chat has the screen, and the sidebar opens over it until a 
   await toggle.click();
   await expect(sidebar).toBeVisible();
   await expect(page.getByRole("separator", { name: "Resize sidebar" })).toHaveCount(0);
+
+  // Escape closes only what is on top: a thread's menu, or the account menu, and the sidebar stays.
+  const menu = page.getByRole("menu");
+  await sidebar.getByTestId("sidebar-row-card").filter({ hasText: "Captions" }).click({ button: "right" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await sidebar.getByText("Jane Doe").hover();
+  await sidebar.getByRole("button", { name: "Linker account" }).click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
   await page.keyboard.press("Escape");
   await expect(sidebar).toBeHidden();
 
@@ -38,15 +53,24 @@ test("in a small window a side panel opens over the chat, which keeps its width"
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("sidebar")).toBeVisible();
-  const composer = page.getByRole("textbox");
+  const composer = page.getByRole("main").getByRole("textbox");
   const { width } = (await composer.boundingBox())!;
 
-  await page.getByRole("button", { name: "Toggle right panel" }).click();
+  const panelToggle = page.getByRole("button", { name: "Toggle right panel" });
+  await panelToggle.click();
   const sheet = page.getByRole("dialog", { name: "Right panel" });
   await expect(sheet).toBeVisible();
   await sheet.getByRole("tab", { name: "Project file" }).click();
   await expect(sheet.getByRole("tab", { name: "Project file" })).toHaveAttribute("aria-selected", "true");
   expect((await composer.boundingBox())!.width).toBe(width);
-  await page.keyboard.press("Escape");
+
+  // Escape closes it even from the project file, which keeps what was typed and not saved yet.
+  const notes = sheet.getByRole("textbox", { name: "Project file" });
+  await notes.fill("# Spring promo\n\nA teaser for the spring sale.");
+  await notes.press("Escape");
   await expect(sheet).toBeHidden();
+  await expect(page.locator("textarea[aria-label='Project file']")).toHaveCount(0);
+  await panelToggle.click();
+  await expect(notes).toHaveValue("# Spring promo\n\nA teaser for the spring sale.");
+  await expect(sheet.getByRole("button", { name: "Save" })).toBeEnabled();
 });

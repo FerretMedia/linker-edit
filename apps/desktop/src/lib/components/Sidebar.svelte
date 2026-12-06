@@ -540,7 +540,8 @@
       hintTimer = setTimeout(() => (jumpHints = true), 200);
       return;
     }
-    if (!mod || document.querySelector("dialog[open]")) return;
+    // AltGr is Ctrl+Alt on Windows: with it down the user types a character, such as ń, not a shortcut.
+    if (!mod || event.getModifierState("AltGraph") || document.querySelector("dialog[open]")) return;
     // T3 Code's chat.newWithoutProject.
     if (event.altKey) {
       if (!event.shiftKey && event.code === "KeyN") {

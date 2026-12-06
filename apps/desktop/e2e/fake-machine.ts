@@ -49,8 +49,8 @@ export function project(id: string, name: string, threads: ThreadSummary[]): Pro
 
 /**
  * Serves a machine's WebSocket from the page's side: a snapshot of `computer` with `projects`, and a new one for
- * each thread the page selects. `at` is the socket's path, or a test of its whole address. Returns what the page
- * sent it.
+ * each thread the page selects, and a PROJECT.md headed with the open project's name. `at` is the socket's path, or a
+ * test of its whole address. Returns what the page sent it.
  */
 export async function fakeMachine(page: Page, at: string | ((url: URL) => boolean), template: AppState, computer: string, projects: ProjectSummary[]) {
   const sent: ClientMessage[] = [];
@@ -61,11 +61,19 @@ export async function fakeMachine(page: Page, at: string | ((url: URL) => boolea
   await page.routeWebSocket(
     typeof at === "string" ? (url) => url.pathname === at : at,
     (socket: WebSocketRoute) => {
-      socket.send(JSON.stringify({ type: "snapshot", state: stateFor(projects[0]?.threads[0]?.id ?? null) }));
+      let state = stateFor(projects[0]?.threads[0]?.id ?? null);
+      socket.send(JSON.stringify({ type: "snapshot", state }));
       socket.onMessage((data) => {
         const message = JSON.parse(String(data)) as ClientMessage;
         sent.push(message);
-        if (message.type === "select_thread") socket.send(JSON.stringify({ type: "snapshot", state: stateFor(message.threadId) }));
+        if (message.type === "select_thread") {
+          state = stateFor(message.threadId);
+          socket.send(JSON.stringify({ type: "snapshot", state }));
+        }
+        const open = projects.find((entry) => entry.id === state.projectId);
+        if (message.type === "load_project_file" && open) {
+          socket.send(JSON.stringify({ type: "project_file", projectId: open.id, file: `${open.dir}/PROJECT.md`, text: `# ${open.name}\n` }));
+        }
       });
     },
   );
