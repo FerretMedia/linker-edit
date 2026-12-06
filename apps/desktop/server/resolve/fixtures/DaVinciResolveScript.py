@@ -30,11 +30,6 @@ PNG = png()
 MADE = os.environ["FAKE_RESOLVE"] + ".subtitles"
 
 
-def frame_of(timecode):
-    h, m, s, f = (int(part) for part in timecode.split(":"))
-    return ((h * 60 + m) * 60 + s) * 25 + f
-
-
 def log(*args):
     with open(os.environ["FAKE_RESOLVE"] + ".log", "a", encoding="utf8") as f:
         f.write(json.dumps(args) + "\n")
@@ -472,14 +467,28 @@ class Timeline:
         self.data.setdefault("settings", {})[key] = value
         return True
 
+    def fps(self):
+        """A drop-frame rate reads "29.97 DF", as Resolve's scripting README says."""
+        return float(str(self.GetSetting("timelineFrameRate")).split()[0])
+
+    def frame_of(self, timecode):
+        """The frame a timecode names, whatever its separators. On a drop-frame timeline (a rate of "29.97 DF", or
+        timelineDropFrameTimecode "1") it is SMPTE drop-frame timecode: each minute but every tenth skips its first 2
+        frame numbers at 29.97, 4 at 59.94."""
+        base = round(self.fps())
+        dropped = base // 15 if "DF" in str(self.GetSetting("timelineFrameRate")) or self.GetSetting("timelineDropFrameTimecode") == "1" else 0
+        h, m, s, f = (int(part) for part in timecode.replace(";", ":").split(":"))
+        minutes = h * 60 + m
+        return (minutes * 60 + s) * base + f - dropped * (minutes - minutes // 10)
+
     def GetStartFrame(self):
-        return 90000
+        return self.frame_of(self.GetStartTimecode())
 
     def GetEndFrame(self):
-        return 90000 + max([i["end"] - 90000 for kind in ("video", "audio") for t in self.data.get(kind, []) for i in t] or [0])
+        return max([i["end"] for kind in ("video", "audio") for t in self.data.get(kind, []) for i in t], default=self.GetStartFrame())
 
     def GetStartTimecode(self):
-        return "01:00:00:00"
+        return self.data.get("start_timecode", "01:00:00:00")
 
     def tracks(self, kind):
         return self.data.setdefault(kind, [])
@@ -513,6 +522,20 @@ class Timeline:
         self.tracks(kind).append([])
         return True
 
+    def DeleteTrack(self, kind, index):
+        """Takes the track and its clips off; the tracks above it move down, with their names."""
+        log("DeleteTrack", self.data["name"], kind, index)
+        tracks = self.tracks(kind)
+        if not 1 <= index <= len(tracks):
+            return False
+        del tracks[index - 1]
+        names = self.data.get("track_names", {})
+        for n in range(index, len(tracks) + 1):
+            names.pop(f"{kind} {n}", None)
+            if f"{kind} {n + 1}" in names:
+                names[f"{kind} {n}"] = names.pop(f"{kind} {n + 1}")
+        return True
+
     def DeleteClips(self, items, ripple=False):
         log("DeleteClips", self.data["name"], [i.GetUniqueId() for i in items], ripple)
         gone = [i.GetUniqueId() for i in items]
@@ -536,7 +559,7 @@ class Timeline:
         for i in items:
             index, start, end = i.track + rise, i.data["start"] + shift, i.data["end"] + shift
             tracks = self.tracks(i.track_type)
-            if not 1 <= index <= len(tracks) or f"{i.track_type} {index}" in self.data.get("locked", []):
+            if not 1 <= index <= len(tracks) or f"{i.track_type} {index}" in self.data.get("tracks_locked", []):
                 return False
             if any(other["start"] < end and start < other["end"] for other in tracks[index - 1] if other not in moving):
                 return False
@@ -556,12 +579,12 @@ class Timeline:
         return frame not in [m["frame"] for m in self.data.get("markers", [])]
 
     def GetCurrentTimecode(self):
-        return self.data.get("playhead", "01:00:00:00")
+        return self.data.get("playhead", self.GetStartTimecode())
 
     def SetCurrentTimecode(self, timecode):
         log("SetCurrentTimecode", self.data["name"], timecode)
         # The playhead stays on the timeline: on an empty one, at its start.
-        if frame_of(timecode) > self.GetEndFrame():
+        if self.frame_of(timecode) > self.GetEndFrame():
             return False
         self.data["playhead"] = timecode
         return True
@@ -570,7 +593,7 @@ class Timeline:
         if STATE.get("resolve_before_21_1_2"):
             raise AttributeError("ExportFrame")
         log("ExportFrame", self.data["name"], offset, {k: v for k, v in options.items() if k != "filePath"})
-        if offset < 0 or 90000 + offset >= self.GetEndFrame():
+        if offset < 0 or self.GetStartFrame() + offset >= self.GetEndFrame():
             return {"success": False, "error": "Frame offset is outside the timeline."}
         open(options["filePath"], "wb").write(PNG)
         return {"success": True, "error": "", "width": 4, "height": 4}
@@ -619,10 +642,10 @@ class Timeline:
         one it falls in."""
         log("InsertFusionTitleIntoTimeline", self.data["name"], name, self.GetCurrentTimecode())
         tracks = self.tracks("video")
-        locked = self.data.get("locked", [])
+        locked = self.data.get("tracks_locked", [])
         if name not in STATE.get("titles", ["Text+"]) or f"video {len(tracks)}" in locked:
             return None
-        start, length = frame_of(self.GetCurrentTimecode()), 125
+        start, length = self.frame_of(self.GetCurrentTimecode()), 125
         for kind in ("video", "audio"):
             for n, track in enumerate(self.tracks(kind), 1):
                 for item in [] if f"{kind} {n}" in locked else list(track):
@@ -743,9 +766,9 @@ class MediaPool:
             # whole frames, and source frame n falls at floor(n * rate) timeline frames into the media. A still image
             # gets Resolve's standard still length, whatever frames it is given, and can be any length.
             last = [i["end"] for k in ("video", "audio") for lane in timeline.tracks(k) for i in lane]
-            start = info.get("recordFrame", max(last, default=90000))
+            start = info.get("recordFrame", max(last, default=timeline.GetStartFrame()))
             still = clip.GetClipProperty("Type") == "Still"
-            fps = float(timeline.GetSetting("timelineFrameRate"))
+            fps = timeline.fps()
             rate = fps / float(clip.GetClipProperty("FPS") or fps)
             first, end = (math.floor(info.get(key, default) + 0.5) for key, default in (("startFrame", 0), ("endFrame", 10)))
             length = STATE.get("still_frames", 125) if still else math.floor(end * rate) - math.floor(first * rate)

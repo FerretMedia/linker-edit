@@ -184,7 +184,7 @@ interface Placed {
  */
 async function placeFusion(
   connection: ResolveConnection,
-  target: { timeline: string; track_name?: string; track?: number },
+  target: { timeline: string; track_name?: string; track?: number; spans?: [number, number][] },
   placements: ({ graph: FusionGraph; macro: string } & Where)[],
 ): Promise<{ track: number | null; placed: Placed[] }> {
   const built = placements.map(({ graph, ...rest }) => ({ ...rest, build: build(graph) }));
@@ -648,14 +648,16 @@ const HANDLERS: Record<string, Handler> = {
       throw new Error(`There is no speech on audio track ${track} of "${read.name}" there.${failed.length ? ` Not transcribed: ${failed.join("; ")}` : ""}`);
     }
 
-    // One Fusion title per caption, on a "Captions" track the first script picks and the others keep to.
+    // One Fusion title per caption, on a "Captions" track the first script picks, free where every caption goes, and the
+    // others keep to.
     const compiled = captions.map((caption) => compileCaption(design, caption, frame));
+    const spans = compiled.map((caption): [number, number] => [read.start_frame + caption.start, read.start_frame + caption.start + caption.frames]);
     const placed: Placed[] = [];
     let captionTrack: number | undefined;
     for (let i = 0; i < compiled.length; i += CAPTIONS_PER_SCRIPT) {
       if (context.signal?.aborted) throw new Error(`Stopped by the user after ${placed.length} of ${compiled.length} captions: ${placed.map((title) => title.id).join(", ")}.`);
       const batch = compiled.slice(i, i + CAPTIONS_PER_SCRIPT).map((caption) => ({ graph: caption.graph, macro: caption.macro, start: read.start_frame + caption.start, frames: caption.frames }));
-      const result = await placeFusion(connection, { timeline: read.id, track_name: "Captions", ...(captionTrack ? { track: captionTrack } : {}) }, batch);
+      const result = await placeFusion(connection, { timeline: read.id, track_name: "Captions", ...(captionTrack ? { track: captionTrack } : { spans }) }, batch);
       captionTrack = result.track ?? undefined;
       placed.push(...result.placed);
     }

@@ -4,20 +4,20 @@
 # - An overlay starts as Resolve's own Text+ title, which every Resolve has, so a design made a moment ago needs no
 #   restart: it is put at its frame for its length without moving anything else (insert_title, place_title), and its comp
 #   gets the graph in place of the Text+. Overlays go on the video track `track`, or the top track named track_name when it
-#   is free for all of them, or a new top track.
+#   is unlocked and free for all of them (or for every span in `spans`, when later scripts place more), or a new top track.
 # - A clip's effect goes into the clip's own comp, between MediaOut1 and what fed it, which reaches the graph's tools that
 #   read the clip's picture through its PipeRouter. Its earlier graph of the same name is replaced; anything else stays.
 # Every tool built carries the graph's name as its "LinkerEdit" data, so the next one knows it.
 # Each placement says which of the graph's tools Fusion didn't make, and which inputs the ones it made don't have.
-# ARGS: timeline, track_name, track, placements [{start, frames | item, macro (the graph's name), build}]
+# ARGS: timeline, track_name, track, spans, placements [{start, frames | item, macro (the graph's name), build}]
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
 placements = ARGS["placements"]
 overlays = [x for x in placements if "item" not in x]
 track = ARGS.get("track")
-if overlays and not track:
-    track = title_track(t, ARGS["track_name"], [(x["start"], x["start"] + x["frames"]) for x in overlays])
 p.SetCurrentTimeline(t)
+if overlays and not track:
+    track = title_track(t, ARGS["track_name"], ARGS.get("spans") or [(x["start"], x["start"] + x["frames"]) for x in overlays])
 playhead = call(t, "GetCurrentTimecode")
 
 

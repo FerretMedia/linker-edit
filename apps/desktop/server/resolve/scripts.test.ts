@@ -337,11 +337,11 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(calls()).toContainEqual(["DeleteClips", "AI - Cut", ["s1", "i4"], false]);
   });
 
-  it("lays clips without a start back to back from exact times: 50 pieces of a 25 fps file on a 59.94 timeline don't drift", async () => {
+  it("lays clips without a start back to back from exact times: 50 pieces of a 25 fps file on a 59.94 drop-frame timeline don't drift", async () => {
     const fps = 59.94;
     // Speech between silences, in seconds of the file, with lengths that fall between frames.
     const speech = Array.from({ length: 50 }, (_, i) => [i * 3.1 + 0.013 * i, i * 3.1 + 0.7 + ((i * 0.377) % 1.9)] as const);
-    const timeline = { id: "t2", name: "AI - Cut", settings: { timelineFrameRate: "59.94" }, video: [[clip(90000, 90060, "first")]], audio: [[]] };
+    const timeline = { id: "t2", name: "AI - Cut", settings: { timelineFrameRate: "59.94 DF" }, video: [[clip(90000, 90060, "first")]], audio: [[]] };
     const media = { ...STATE.media, clips: [{ ...STATE.media.clips[0]!, props: { ...STATE.media.clips[0]!.props, Frames: "6000" } }] };
     const { tool, calls } = resolve({ ...STATE, project: { ...STATE.project, timelines: [timeline] }, media });
     const { added } = await tool<{ added: { start: number; end: number }[] }>("add_clips", {

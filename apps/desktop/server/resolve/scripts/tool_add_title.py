@@ -1,5 +1,6 @@
 # add_title: a Fusion title (Text+ by default) with text on a timeline, which becomes current: from a frame for a
-# length, on the top video track named "Titles" when it is free then, or on a new top track. Nothing else moves.
+# length, on the top video track named "Titles" when it is unlocked and free then, or on a new top track. Nothing
+# else moves.
 # ARGS: timeline, text, frame, duration, title, size, font
 p = need_project()
 t = find_timeline(ARGS.get("timeline"))
@@ -13,9 +14,16 @@ duration = ARGS.get("duration")
 if duration is not None and int(duration) < 1:
     raise Refused("duration is a whole number of frames.")
 # Resolve's standard length for a title is 5 seconds.
-frames = int(duration) if duration is not None else round(5 * float(call(t, "GetSetting", "timelineFrameRate") or 24))
-item = insert_title(t, ARGS.get("title") or "Text+")
-track = title_track(t, "Titles", [(start, start + frames)], item)
+frames = int(duration) if duration is not None else round(5 * frame_rate(t))
+# The track first, so the title goes in on top of a track that isn't locked; a track added for it goes again if it doesn't.
+before = int(call(t, "GetTrackCount", "video") or 0)
+track = title_track(t, "Titles", [(start, start + frames)])
+try:
+    item = insert_title(t, ARGS.get("title") or "Text+")
+except Refused:
+    if track > before:
+        call(t, "DeleteTrack", "video", track)
+    raise
 made = place_title(t, item, track, start, frames)
 note = None
 comp = call(item, "GetFusionCompByIndex", 1)
