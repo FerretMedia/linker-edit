@@ -33,7 +33,8 @@
         <p class="truncate text-sm">{message.text}</p>
         <p class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <span class="rounded-full border px-1.5 text-[0.6875rem] leading-4">Queued</span>
-          {index === 0 ? "queued, next in line" : `queued, ${index} ahead`}
+          <!-- The queue moves on by itself only as a turn ends. -->
+          {index > 0 ? `queued, ${index} ahead` : busy ? "queued, next in line" : "paused, Send starts it"}
         </p>
       </div>
       <button
