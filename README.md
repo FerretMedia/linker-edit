@@ -75,7 +75,7 @@ The builds aren't signed yet, so the first launch needs one extra step:
 
 Start Resolve, check that the Resolve status in the sidebar is green, then ask away. A good first prompt is "Describe the open project and its timelines".
 
-The app looks for a new version a few seconds after it starts and then every hour; click the version next to the logo to look now. It downloads a new version by itself, and the sidebar shows what's new and offers *Restart to update*. If an agent is still working in Resolve, it restarts once the turn is done instead of stopping it halfway through an edit. Quitting the app installs a downloaded update too. On macOS the sidebar links to the new download instead, because an unsigned app can't replace itself. Your projects, history and settings stay in `~/LinkerEdit`.
+The app looks for a new version a few seconds after it starts and then every hour. The round button at the bottom right of the sidebar shows how that's going: click it to look now, and hover it for what's new. It downloads a new version by itself, with a ring around the button filling as it goes, and then a click on the button restarts into it (*Restart to update*). If an agent is still working in Resolve, it restarts once the turn is done instead of stopping it halfway through an edit; click the button again to cancel. Quitting the app installs a downloaded update too. On macOS the button opens the new download instead, because an unsigned app can't replace itself. Your projects, history and settings stay in `~/LinkerEdit`.
 
 ### Or run it with Node.js
 
@@ -85,7 +85,7 @@ With **Node.js 24+**:
 npx linker-edit@latest
 ```
 
-Linker-Edit opens in its own window. Closing the window stops it; `npx linker-edit@latest --browser` opens it in your browser at http://127.0.0.1:4317 instead. When a new version is out, the sidebar says so: stop Linker-Edit (Ctrl+C) and run `npx linker-edit@latest` again.
+Linker-Edit opens in its own window. Closing the window stops it; `npx linker-edit@latest --browser` opens it in your browser at http://127.0.0.1:4317 instead. When a new version is out, a round button appears at the bottom right of the sidebar; click it for what to do: stop Linker-Edit (Ctrl+C) and run `npx linker-edit@latest` again.
 
 ## Configuration
 

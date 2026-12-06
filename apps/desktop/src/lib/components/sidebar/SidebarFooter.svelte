@@ -12,27 +12,23 @@
   import { useHost } from "#lib/hostContext.ts";
   import { rolesOf } from "#lib/roles.ts";
   import { figmaStatusLine, gimpStatusLine, resolveStatusLine, type SettingsSection } from "#lib/settings.ts";
-  import AppUpdateCard from "../AppUpdateCard.svelte";
   import LinkerAccountRow from "../LinkerAccount.svelte";
+  import SidebarUpdateButton from "./SidebarUpdateButton.svelte";
 
   let {
     app,
     machine,
-    asked,
     send,
     onSettings,
     onBrands,
     onLibrary,
     onUsage,
     onSignOut,
-    onCheckAppUpdate,
   }: {
     /** The open machine's; null while none is connected. */
     app: AppMeta | null;
     /** The open machine's name, when there's more than one. */
     machine: string | null;
-    /** The user just asked to check for updates, so the card also says when there's nothing new. */
-    asked: boolean;
     /** To the open machine. */
     send: (message: ClientMessage) => void;
     /** Opens Settings, at a section when given. */
@@ -44,7 +40,6 @@
     onUsage: () => void;
     /** On a web address: signs this browser out of Linker. */
     onSignOut: (() => void) | null;
-    onCheckAppUpdate: () => void;
   } = $props();
   const host = useHost();
   const iconButton =
@@ -103,27 +98,6 @@
           {transcribing.action === "setup" ? "Set up" : "Cancel"}
         </button>
       {/if}
-    </div>
-  {/if}
-
-  {#if app?.appUpdate}
-    <div class="-mx-2">
-      <AppUpdateCard
-        update={app.appUpdate}
-        computer={app.computer}
-        {remotePage}
-        {asked}
-        onInstall={() => send({ type: "install_app_update" })}
-        onCancel={() => send({ type: "cancel_app_update" })}
-        onCheck={onCheckAppUpdate}
-      />
-    </div>
-  {:else if app?.update}
-    <div class="rounded-lg px-2.5 py-2 shadow-[0_0_0_1px_var(--border)]">
-      <span class="block text-xs font-medium">Linker-Edit {app.update} is out</span>
-      <span class="mt-0.5 block text-2xs text-muted-foreground">
-        Stop this one, then run <code class="font-mono">npx linker-edit@latest</code>.
-      </span>
     </div>
   {/if}
 
@@ -190,7 +164,7 @@
     </div>
   {/if}
 
-  <div class="flex items-start gap-1">
+  <div class="flex items-center gap-1">
     <button
       type="button"
       class={iconButton}
@@ -231,6 +205,9 @@
       >
         <LogOut />
       </button>
+    {/if}
+    {#if app}
+      <SidebarUpdateButton appUpdate={app.appUpdate} npmUpdate={app.update} computer={app.computer} {remotePage} {send} />
     {/if}
   </div>
 </div>
