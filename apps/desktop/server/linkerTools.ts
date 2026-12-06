@@ -6,14 +6,15 @@ import { LINKER_ACCOUNT_MCP_NAME } from "./rules.ts";
 
 type Id = string | number;
 
-/** A JSON-RPC request, or a notification when it has no id, from an agent's MCP client. */
+/** A JSON-RPC request, or a notification when it has no id, from an MCP client. */
 interface Incoming {
   id?: Id;
   method: string;
   params?: Record<string, unknown>;
 }
 
-type Reply = { jsonrpc: "2.0"; id: Id } & ({ result: unknown } | { error: { code: number; message: string } });
+/** A null id answers a message that couldn't be read as a request. */
+export type Reply = { jsonrpc: "2.0"; id: Id | null } & ({ result: unknown } | { error: { code: number; message: string } });
 
 /** Asks the user before a change; true when they allow it. */
 export type Ask = (tool: string, input: Record<string, unknown>) => Promise<boolean>;
@@ -26,7 +27,7 @@ const DECLINED = "The user declined this action.";
 /** An approval waits before a message goes out, so this is only Linker's own time. */
 const TIMEOUT_MS = 30_000;
 
-function parse(raw: unknown): Incoming | null {
+export function parse(raw: unknown): Incoming | null {
   const message = raw as { id?: unknown; method?: unknown; params?: unknown } | null;
   if (typeof message?.method !== "string") return null;
   const { id, params } = message;

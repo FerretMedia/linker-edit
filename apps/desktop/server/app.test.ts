@@ -31,6 +31,7 @@ import type {
   VideoBrief,
 } from "../shared/protocol.ts";
 import { createApp, type App, type AppOptions } from "./app.ts";
+import { answer } from "./control.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { createFigmaBridge } from "./figma/bridge.ts";
 import { connectFakePlugin } from "./figma/fakePlugin.ts";
@@ -580,6 +581,76 @@ describe("app turns", () => {
       open();
       await first.turnDone();
     });
+  });
+});
+
+describe("other programs, through /mcp", () => {
+  /** One tool call, as a program on this computer makes it. */
+  async function call(app: App, name: string, args: Record<string, unknown> = {}) {
+    const reply = await answer(app.control, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const { content, isError } = (reply as { result: { content: { text: string }[]; isError: boolean } }).result;
+    return { text: content[0]!.text, isError };
+  }
+
+  it("starts a thread with a prompt, waits for its turn, and reads it", async () => {
+    const { open, opened } = gate();
+    const { app, prompts } = setup(async (sink) => {
+      sink.upsert({ id: "t1", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
+      await opened;
+      sink.upsert({ id: "t1", status: "done" });
+      sink.upsert({ id: "a1", kind: "assistant", text: "Cut the intro." });
+    });
+    const started = await call(app, "start_thread", { prompt: " cut the intro " });
+    const { threadId, state } = JSON.parse(started.text) as { threadId: string; state: string };
+    expect(state).toBe("working");
+    const waited = call(app, "wait_for_thread", { threadId });
+    open();
+    expect(JSON.parse((await waited).text)).toEqual({ threadId, title: "cut the intro", state: "idle", lastAssistantMessage: "Cut the intro." });
+    expect(prompts).toEqual(["cut the intro"]);
+    expect((await call(app, "read_thread", { threadId })).text).toBe(
+      `Thread: cut the intro (${threadId})\nState: idle\n\nUser: cut the intro\n\nTool mcp__linker__create_timeline (done)\n\nAssistant: Cut the intro.`,
+    );
+    expect((await call(app, "read_thread", { threadId, limit: 1 })).text).toBe(
+      `Thread: cut the intro (${threadId})\nState: idle\n2 earlier items left out. Pass a larger limit to read them.\n\nAssistant: Cut the intro.`,
+    );
+    expect(JSON.parse((await call(app, "list_projects")).text)).toMatchObject([{ id: "workspace", threads: [{ id: threadId, state: "idle" }] }]);
+  });
+
+  it("starts in the only project, not in the chats without one", async () => {
+    const { app, send } = setup(async (sink) => sink.upsert({ id: "a1", kind: "assistant", text: "Done." }));
+    send({ type: "new_chat" });
+    const started = await call(app, "start_thread", { prompt: "cut it" });
+    expect(started.isError).toBe(false);
+    const { threadId } = JSON.parse(started.text) as { threadId: string };
+    expect(app.control.projects().find((project) => project.id === "workspace")!.threads.map((thread) => thread.id)).toContain(threadId);
+  });
+
+  it("says why a new thread's message was refused, and leaves no empty thread behind", async () => {
+    const probeAgent = async (): Promise<AgentProbe> => ({ state: "signed_out", version: "2.1.316", account: null, message: "Run `claude auth login`." });
+    const { app, client, disconnect, prompts } = setupWith({ probeAgent });
+    await client.until((state) => !!state.agents?.every((agent) => agent.state !== "checking"));
+    // No window looks at the empty thread it would start in.
+    disconnect();
+    const refused = await call(app, "start_thread", { prompt: "cut it" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("claude auth login");
+    expect(prompts).toEqual([]);
+    expect(app.control.projects()[0]!.threads).toEqual([]);
+  });
+
+  it("steers a working thread, and refuses a new one while Resolve is busy", async () => {
+    const { open, opened } = gate();
+    const { app, allDone } = setup(() => opened);
+    const { threadId } = JSON.parse((await call(app, "start_thread", { prompt: "cut the intro" })).text) as { threadId: string };
+    expect(await call(app, "start_thread", { prompt: "make a thumbnail" })).toEqual({
+      text: "Resolve is busy with another thread's turn or a render. Send again when it's done.",
+      isError: true,
+    });
+    expect(JSON.parse((await call(app, "send_message", { threadId, prompt: "keep the logo" })).text)).toMatchObject({ state: "working", sentAs: "steer" });
+    open();
+    await allDone();
+    expect((await call(app, "read_thread", { threadId })).text).toContain("User: cut the intro\n\nUser: keep the logo");
+    expect(app.control.projects()[0]!.threads.map((thread) => thread.id)).toEqual([threadId]);
   });
 });
 

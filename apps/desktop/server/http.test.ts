@@ -155,9 +155,9 @@ describe("server", () => {
     });
   }
 
-  function post(urlPath: string, body: unknown, token?: string): Promise<{ status: number; body: string }> {
+  function post(urlPath: string, body: unknown, token?: string, extra: http.OutgoingHttpHeaders = {}): Promise<{ status: number; body: string }> {
     return new Promise((resolve, reject) => {
-      const headers = token ? { authorization: `Bearer ${token}` } : {};
+      const headers = { ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra };
       http
         .request({ host: "127.0.0.1", port, path: urlPath, method: "POST", headers }, (res) => {
           let text = "";
@@ -187,6 +187,28 @@ describe("server", () => {
       id: 7,
       result: { content: [{ type: "text", text: "No Linker-Edit turn is running for this thread, so Linker's tools are refused." }], isError: true },
     });
+  });
+
+  it("answers MCP for programs on this computer only, never a web page or another device", async () => {
+    const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } };
+    const initialized = await post("/mcp", initialize);
+    expect(initialized.status).toBe(200);
+    expect(JSON.parse(initialized.body)).toMatchObject({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18", serverInfo: { name: "linker-edit" } } });
+    const { result } = JSON.parse((await post("/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list" })).body) as { result: { tools: { name: string }[] } };
+    expect(result.tools.map((tool) => tool.name)).toEqual(["list_projects", "start_thread", "send_message", "read_thread", "wait_for_thread"]);
+    expect(await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" })).toEqual({ status: 202, body: "" });
+    expect((await get("/mcp")).status).toBe(405);
+    // Browsers send an Origin with every POST, this app's own pages included.
+    expect((await post("/mcp", initialize, undefined, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post("/mcp", initialize, undefined, { origin: `http://127.0.0.1:${port}` })).status).toBe(403);
+    expect((await post("/mcp", initialize, undefined, { "x-forwarded-for": "203.0.113.9" })).status).toBe(403);
+    gate = { host: "studio.tail1234.ts.net:8443", owner: "jane@example.com" };
+    try {
+      const owner = { host: "studio.tail1234.ts.net:8443", "x-forwarded-for": "100.64.0.2", "tailscale-user-login": "jane@example.com" };
+      expect((await post("/mcp", initialize, undefined, owner)).status).toBe(403);
+    } finally {
+      gate = null;
+    }
   });
 
   it("serves a graphic project's renders, and nothing else in its folder or another project's", async () => {

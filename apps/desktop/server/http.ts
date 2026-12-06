@@ -8,6 +8,7 @@ import * as zlib from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type Computer, type Hello, type LinkedComputer } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
+import { answer } from "./control.ts";
 import type { FigmaBridge } from "./figma/bridge.ts";
 import type { LinkerService } from "./linker.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
@@ -343,6 +344,30 @@ export function createServer(
       res
         .writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" })
         .end(linkerPage(title, text));
+    // Linker-Edit's own MCP server (control.ts), for programs on this computer: the trust /ws gives a local client
+    // without an Origin, and no more. Browsers send an Origin with every POST, so no web page gets in.
+    if (urlPath === "/mcp") {
+      if (source !== "local" || req.headers.origin !== undefined) {
+        json(403, { error: "Not allowed." });
+        return;
+      }
+      // Stateless: no event stream to open, no session to end.
+      if (req.method !== "POST") {
+        res.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      let message: unknown;
+      try {
+        message = await readJson(req);
+      } catch {
+        json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+        return;
+      }
+      const reply = await answer(app.control, message);
+      if (reply === null) res.writeHead(202).end();
+      else json(reply.id === null ? 400 : 200, reply);
+      return;
+    }
     // A page on another site, over Tailscale or through the tunnel: only your own web addresses get in, with CORS
     // and a Bearer session. This computer's own pages are same-origin and come in as before.
     const origin = req.headers.origin;

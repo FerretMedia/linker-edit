@@ -469,6 +469,22 @@ Only your own computers show up, and only once remote access is on and Linker-Ed
 
 Put Linker-Edit on your own free Cloudflare address and use your edit machines from any browser: sign in with Linker, allow the address once, and you're in the app with the projects of all your computers. It reaches each one over Tailscale when it can and through Linker Connect otherwise. **Sign out** is in Settings and at the bottom of the sidebar; see [apps/web](apps/web/README.md).
 
+## Let other AIs drive Linker-Edit
+
+Another AI on the same computer, such as T3 Code's agents, Claude Code or Codex, can use Linker-Edit the way you do: list your projects, start a thread with a prompt, send it more, read the chat and wait for the agent to finish. Linker-Edit is an MCP server for them at `http://127.0.0.1:4317/mcp` (another port if you set `port` in the config). Its tools:
+
+- **list_projects**: your projects, which one is open in Resolve, and their newest threads, each *idle*, *working* or *waiting_for_user*.
+- **start_thread**: a new thread with a prompt, in the project it names, else the one open in Resolve, else your only project.
+- **send_message**: a message in a thread. While the agent works it steers the turn or waits in the queue, as your follow-up setting says.
+- **read_thread**: the chat as text; a tool call shows only its name and how it went.
+- **wait_for_thread**: waits up to 45 seconds for the agent to stop, then gives its state and last reply.
+
+A message Linker-Edit refuses, for example while another thread works in Resolve, comes back to the AI as an error with the reason. Approvals and questions still wait for you in Linker-Edit. Only programs on this computer get in: never a web page, another device over Tailscale, or Linker Connect.
+
+- **T3 Code:** add an MCP server named `linker-edit` with the URL `http://127.0.0.1:4317/mcp`.
+- **Claude Code:** `claude mcp add --transport http linker-edit http://127.0.0.1:4317/mcp`
+- **Codex:** `codex mcp add linker-edit --url http://127.0.0.1:4317/mcp`
+
 ## Sign in with Linker
 
 Optional. Press **Sign in with Linker** at the bottom of the sidebar and sign in with your [Linker](https://linker.cool) account in your browser. The sidebar then shows who you are and your plan. Nothing else changes yet: this is the start of working on your Linker projects from Linker-Edit (see [docs/linker-plan.md](docs/linker-plan.md)).
