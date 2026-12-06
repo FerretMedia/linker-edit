@@ -32,6 +32,7 @@
   const reducedMotion = new MediaQuery("prefers-reduced-motion: reduce");
   let showManualCheckResult = $state(false);
   let latched = $state(false);
+  let canHover = $state(true);
   const model = $derived(
     describeUpdateButton({
       appUpdate,
@@ -39,6 +40,7 @@
       computer,
       remotePage,
       showManualCheckResult,
+      canHover,
       isAnimationLatched: latched,
       prefersReducedMotion: reducedMotion.current,
     }),
@@ -148,6 +150,7 @@
         model.ring === "warning" && "ring-1 ring-warning/40 ring-inset",
         model.ring === "error" && "ring-1 ring-destructive/40 ring-inset",
       ]}
+      onpointerdown={(event) => (canHover = event.pointerType === "mouse")}
       {onclick}
     >
       {#if model.icon === "idle" || model.icon === "checking"}

@@ -35,6 +35,7 @@ function button(appUpdate: AppUpdate | null, fields: Partial<UpdateButtonInput> 
     computer: "Edit PC",
     remotePage: false,
     showManualCheckResult: false,
+    canHover: true,
     isAnimationLatched: false,
     prefersReducedMotion: false,
     ...fields,
@@ -97,7 +98,7 @@ describe("describeUpdateButton", () => {
     expect(button(state)).toMatchObject({ icon: "available", ring: "error", action: { kind: "check" }, popover: { detail: "Connection reset" } });
   });
 
-  it("restarts into a downloaded update, naming the other computer from its page", () => {
+  it("restarts into a downloaded update, naming the other computer from its page, and from a tap only through its popover", () => {
     const ready = update({ status: "downloaded", availableVersion: "2026.1205.1430", downloadedVersion: "2026.1205.1430", notes: NOTES });
     expect(button(ready)).toMatchObject({
       icon: "downloaded",
@@ -106,6 +107,7 @@ describe("describeUpdateButton", () => {
       popover: { notes: NOTES, action: { label: "Restart to update", kind: "install" } },
     });
     expect(button(ready, { remotePage: true })?.popover?.action?.label).toBe("Restart Edit PC to update");
+    expect(button(ready, { canHover: false })).toMatchObject({ action: { kind: "popover" }, popover: { action: { kind: "install" } } });
   });
 
   it("offers to try again, and the download by hand, after an install came back on the old version", () => {
@@ -117,9 +119,10 @@ describe("describeUpdateButton", () => {
     });
   });
 
-  it("cancels an update waiting for Resolve", () => {
-    const model = button(update({ status: "downloaded", downloadedVersion: "2026.1205.1430", waiting: true }));
-    expect(model).toMatchObject({ icon: "downloaded", ring: "warning", action: { kind: "cancel" }, popover: { action: { kind: "cancel" } } });
+  it("cancels an update waiting for Resolve, from a tap only through its popover", () => {
+    const waiting = update({ status: "downloaded", downloadedVersion: "2026.1205.1430", waiting: true });
+    expect(button(waiting)).toMatchObject({ icon: "downloaded", ring: "warning", action: { kind: "cancel" }, popover: { action: { kind: "cancel" } } });
+    expect(button(waiting, { canHover: false })).toMatchObject({ action: { kind: "popover" }, popover: { action: { kind: "cancel" } } });
   });
 });
 
