@@ -10,7 +10,7 @@ export interface ItemPatch {
   input?: unknown;
   status?: ToolStatus;
   output?: string;
-  steer?: "waiting" | "read";
+  steer?: Extract<ChatItem, { kind: "user" }>["steer"];
 }
 
 export interface TurnSink {

@@ -104,8 +104,8 @@ export interface QueuedMessage {
 export type ToolStatus = "running" | "done" | "error";
 
 export type ChatItem =
-  /** steer: sent while the agent worked, and whether it has read it yet. */
-  | { id: string; kind: "user"; text: string; steer?: "waiting" | "read" }
+  /** steer: sent while the agent worked, and whether it has read it yet; unread once it never will. */
+  | { id: string; kind: "user"; text: string; steer?: "waiting" | "read" | "unread" }
   | { id: string; kind: "assistant"; text: string }
   | {
       id: string;

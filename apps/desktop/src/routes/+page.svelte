@@ -3,6 +3,7 @@
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CornerDownRight from "@lucide/svelte/icons/corner-down-right";
+  import EyeOff from "@lucide/svelte/icons/eye-off";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import MessageSquareDashed from "@lucide/svelte/icons/message-square-dashed";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
@@ -881,6 +882,11 @@
                       <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
                         <CornerDownRight class="size-3 shrink-0" />
                         Steered the active turn
+                      </p>
+                    {:else if item.steer === "unread"}
+                      <p class="flex max-w-[80%] items-start gap-1.5 px-1 text-xs text-muted-foreground">
+                        <EyeOff class="mt-px size-3 shrink-0" />
+                        The agent didn't read this. Send it again if it still applies.
                       </p>
                     {/if}
                   </div>
