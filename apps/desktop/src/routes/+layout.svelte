@@ -3,9 +3,12 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import WebStart from "#lib/components/WebStart.svelte";
   import { machines } from "#lib/machines.svelte.ts";
+  import { loadColorTheme, saveColorTheme } from "#lib/theme.ts";
   import { web } from "#lib/web.svelte.ts";
 
   let { children } = $props();
+
+  saveColorTheme(loadColorTheme());
 
   // A computer serving this page answers /api/hello; on a web address, signing in comes first.
   void web.start();

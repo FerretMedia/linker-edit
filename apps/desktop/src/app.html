@@ -9,19 +9,29 @@
       // Before first paint, so the theme never flashes.
       // The theme picked in Settings (src/lib/theme.ts), or the system's.
       const dark = matchMedia("(prefers-color-scheme: dark)");
-      const picked = () => {
+      const picked = (key) => {
         try {
-          return localStorage.getItem("linker-edit.theme");
+          return localStorage.getItem(key);
         } catch {
           return null;
         }
       };
       const apply = () => {
-        const theme = picked();
+        const theme = picked("linker-edit.theme");
         document.documentElement.classList.toggle("dark", theme === "dark" || (theme !== "light" && dark.matches));
       };
       apply();
       dark.addEventListener("change", apply);
+      // The color theme's CSS as the app last made it; the app makes it again from the theme's id when it starts.
+      const colorTheme = picked("linker-edit.color-theme");
+      const colorThemeCss = picked("linker-edit.color-theme-css");
+      if (colorTheme && colorThemeCss) {
+        const style = document.createElement("style");
+        style.id = "color-theme";
+        style.textContent = colorThemeCss;
+        document.head.append(style);
+        document.documentElement.dataset.colorTheme = colorTheme;
+      }
       // In the desktop window the page's top headers are the title bar (desktop/main.ts).
       const titleBar = window.linkerEditDesktop?.titleBar;
       if (titleBar) document.documentElement.dataset.titleBar = titleBar;
