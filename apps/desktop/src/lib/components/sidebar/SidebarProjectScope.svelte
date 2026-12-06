@@ -263,22 +263,25 @@
           {/if}
           <span class="ml-auto flex shrink-0 items-center">
             {#if project && !project.offline}
-              <span class="invisible flex group-data-highlighted/scope-row:visible">
-                <button
-                  type="button"
-                  tabindex="-1"
-                  class={rowAction}
-                  title="Project settings for {project.name}"
-                  aria-label="Project settings for {project.name}"
-                  onclick={(event) => {
-                    event.stopPropagation();
-                    close();
-                    onProjectSettings(project);
-                  }}
-                >
-                  <Settings class="size-3.5" />
-                </button>
-              </span>
+              <!-- The chats have no settings. -->
+              {#if project.kind !== "chat"}
+                <span class="invisible flex group-data-highlighted/scope-row:visible">
+                  <button
+                    type="button"
+                    tabindex="-1"
+                    class={rowAction}
+                    title="Project settings for {project.name}"
+                    aria-label="Project settings for {project.name}"
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      close();
+                      onProjectSettings(project);
+                    }}
+                  >
+                    <Settings class="size-3.5" />
+                  </button>
+                </span>
+              {/if}
               <span class="group/pin flex {project.pinned ? '' : 'opacity-0 group-data-highlighted/scope-row:opacity-100'}">
                 <button
                   type="button"

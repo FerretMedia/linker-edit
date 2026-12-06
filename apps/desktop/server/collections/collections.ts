@@ -20,7 +20,7 @@ import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
-import { agentRules, AUTONOMOUS_RULES, designRules, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
+import { agentRules, AUTONOMOUS_RULES, chatRules, designRules, graphicRules, LEARNING_RULES, PROJECT_NOTES_FILE, PROJECT_RULES, readProjectNotes, setupRules, type RuleSource } from "../rules.ts";
 import { formatBytes, SKILL_IMPORT_LIMITS } from "../../shared/skillImport.ts";
 import { parseGitLink } from "../../shared/gitSource.ts";
 import { GitError, skillsFromGit, updatesFromGit } from "../skills/git.ts";
@@ -366,7 +366,7 @@ export function createCollections(host: CollectionsHost) {
     if (collection.kind === "brand") return `${label(collection)} is a Linker org, so it stays.`;
     const inside = [...collections.values()].filter((other) => other.parentId === id);
     const inIt = host.projects().filter((project) => project.collection?.id === id);
-    const projects = inIt.filter((project) => project.kind !== "setup").length;
+    const projects = inIt.filter((project) => project.kind !== "setup" && project.kind !== "chat").length;
     if (inside.length || projects) {
       const what = [
         ...KINDS.flatMap((kind) => {
@@ -462,6 +462,7 @@ export function createCollections(host: CollectionsHost) {
     const project = host.projects().find((candidate) => candidate.id === projectId);
     if (!project) return null;
     if (project.kind === "setup") return "Training threads stay with what they train.";
+    if (project.kind === "chat") return "Chats aren't in a brand.";
     if (collectionId === null) {
       if (project.collection) host.setCollection(projectId, null, `Take the project out of "${project.collection.name}"`);
       return null;
@@ -490,7 +491,7 @@ export function createCollections(host: CollectionsHost) {
           icon: collection.icon,
           rules: collection.rules,
           rulesFile: store.rulesFile(collection.id) ?? "",
-          projectIds: projects.filter((project) => project.collection?.id === collection.id && project.kind !== "setup").map((project) => project.id),
+          projectIds: projects.filter((project) => project.collection?.id === collection.id && project.kind !== "setup" && project.kind !== "chat").map((project) => project.id),
           autonomous: collection.autonomous,
           lessons: collection.lessons,
           examples: store.examples(collection.id),
@@ -627,7 +628,8 @@ export function createCollections(host: CollectionsHost) {
      * The agent's rules for this project: the editing rules, then those of its brand, sub-brand, series and its
      * own, each with the lessons learned there, and the skills for its kind. A setup thread gets the setup assistant's
      * rules instead, without skills: it writes a brief and changes nothing, and skills say how to do the work. A graphic
-     * or a graphic design gets the rules of the program it's made in, with only its collections' and its skills.
+     * or a graphic design gets the rules of the program it's made in, with only its collections' and its skills, and a
+     * chat the chat rules, with its skills.
      */
     rulesFor(project: SavedProject): string {
       const chain = collectionChain(collections, project);
@@ -641,6 +643,7 @@ export function createCollections(host: CollectionsHost) {
       const sources: RuleSource[] = chain.map((part) => ({ heading: `${label(part)} (${store.rulesFile(part.id) ?? RULES_FILE})`, text: briefText(part) }));
       const skills = skillsSection(listSkills(skillRoots(project), project.kind));
       const { worksIn } = PROJECT_KINDS[project.kind];
+      if (!worksIn) return chatRules(skills);
       if (worksIn === "figma") return designRules(sources, skills, project.figma ?? null);
       if (worksIn === "gimp") {
         const { template } = project;

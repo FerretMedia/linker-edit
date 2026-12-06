@@ -1,10 +1,17 @@
 <script lang="ts">
   // T3 Code's ProjectFavicon and ProjectMonogram (MIT, see NOTICE), without favicons read from the project folder.
+  import type { Component } from "svelte";
   import FolderCode from "@lucide/svelte/icons/folder-code";
+  import MessageSquareDashed from "@lucide/svelte/icons/message-square-dashed";
   import type { ProjectIcon, ProjectIconColor } from "#shared/protocol.ts";
   import { deriveProjectIdentity } from "#shared/project-icon.ts";
   import { iconByName, loadLucide } from "#lib/lucideIcons.ts";
   import { colorClass } from "#lib/projectIconColors.ts";
+
+  // Built-in project icons render at once without fetching the full Lucide bundle or flashing FolderCode.
+  const BUILTIN_ICONS: Record<string, Component<{ class?: string }>> = {
+    "message-square-dashed": MessageSquareDashed,
+  };
 
   let { icon, name, class: className = "size-4" }: { icon: ProjectIcon | null; name: string; class?: string } = $props();
 
@@ -44,13 +51,18 @@
 {:else if icon?.kind === "lucide"}
   {@const name = icon.name}
   {@const color = colorClass(icon.color)}
+  {@const Builtin = BUILTIN_ICONS[name]}
   <span aria-hidden="true" class="inline-flex shrink-0 items-center justify-center {className}">
-    {#await loadLucide()}
-      <FolderCode class="size-full {color}" />
-    {:then lucide}
-      {@const Icon = iconByName(lucide, name) ?? FolderCode}
-      <Icon class="size-full {color}" />
-    {/await}
+    {#if Builtin}
+      <Builtin class="size-full {color}" />
+    {:else}
+      {#await loadLucide()}
+        <FolderCode class="size-full {color}" />
+      {:then lucide}
+        {@const Icon = iconByName(lucide, name) ?? FolderCode}
+        <Icon class="size-full {color}" />
+      {/await}
+    {/if}
   </span>
 {:else}
   {@render monogram(identity.monogram, identity.color)}

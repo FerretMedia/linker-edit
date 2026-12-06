@@ -1,5 +1,5 @@
 // The "linker" MCP server agents get: Linker-Edit's own Resolve tools, transcription and the library, in a graphic
-// project its GIMP tools, or in a graphic design project its Figma tools; all get skills. It runs as the agent's child process and hands each call to the Linker-Edit server, which
+// project its GIMP tools, in a graphic design project its Figma tools, or in a chat what needs no program; all get skills. It runs as the agent's child process and hands each call to the Linker-Edit server, which
 // owns the one connection to Resolve and the one GIMP, asks the user before changes, and owns the GPU queue and the
 // transcript cache.
 import * as fs from "node:fs";
@@ -9,7 +9,7 @@ import { parseProjectKind, PROJECT_KINDS, type WorksIn } from "../../shared/proj
 import { BRIEF_TOOLS, isBriefTool } from "../collections/tools.ts";
 import { FIGMA_TOOLS } from "../figma/tools.ts";
 import { GRAPHIC_TOOLS, isGraphicTool } from "../gimp/tools.ts";
-import { isLibraryTool, LIBRARY_TOOLS } from "../library/tools.ts";
+import { isLibraryTool, LIBRARY_SEARCH, LIBRARY_TOOLS } from "../library/tools.ts";
 import { isStudyTool, STUDY_TOOLS } from "../study/study.ts";
 import { READ_SKILL, READ_SKILL_TOOL } from "../skills/skills.ts";
 import { CORE_TOOLS, RESOLVE_TOOLS } from "../resolve/tools.ts";
@@ -54,7 +54,11 @@ const TOOLS_IN: Record<WorksIn, { name: string }[]> = {
   figma: [...FIGMA_TOOLS.map(({ run, ...tool }) => tool), READ_SKILL_TOOL],
 };
 
-const TOOLS = TOOLS_IN[PROJECT_KINDS[parseProjectKind({ kind: process.env.LINKER_EDIT_PROJECT_KIND })].worksIn];
+/** A chat's, which works in no program: what needs none. */
+const NO_PROGRAM = [TRANSCRIBE, ...LIBRARY_TOOLS.filter((tool) => tool.name === LIBRARY_SEARCH), ...STUDY_TOOLS, READ_SKILL_TOOL];
+
+const WORKS_IN = PROJECT_KINDS[parseProjectKind({ kind: process.env.LINKER_EDIT_PROJECT_KIND })].worksIn;
+const TOOLS = WORKS_IN ? TOOLS_IN[WORKS_IN] : NO_PROGRAM;
 /** Named in every call, so the Linker-Edit server knows whose turn it is: a graphic turn runs beside one in Resolve. */
 const THREAD = process.env.LINKER_EDIT_THREAD || undefined;
 

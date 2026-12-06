@@ -49,7 +49,12 @@
   });
 
   /** What a project of a kind is, where it isn't its Resolve project. */
-  const KIND_LINE: Partial<Record<ProjectKind, string>> = { graphic: "Graphic, made in GIMP", design: "Graphic design, made in Figma" };
+  const KIND_LINE: Partial<Record<ProjectKind, string>> = {
+    graphic: "Graphic, made in GIMP",
+    design: "Graphic design, made in Figma",
+    chat: "Threads without a project",
+  };
+  const newLabel = $derived(project.kind === "chat" ? "New thread without a project" : `New thread in ${project.name}`);
   const tooltip = $derived(
     [
       KIND_LINE[project.kind] ?? (project.link ? `${project.link.name} · ${LIBRARY_LABEL[project.link.kind]}` : "Not linked to a Resolve project yet"),
@@ -116,8 +121,8 @@
   >
     <button
       type="button"
-      aria-label="New thread in {project.name}"
-      title="New thread in {project.name}"
+      aria-label={newLabel}
+      title={newLabel}
       onclick={onNewThread}
       class="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&>svg]:size-3.5"
     >

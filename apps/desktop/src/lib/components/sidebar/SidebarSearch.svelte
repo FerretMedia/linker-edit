@@ -9,7 +9,7 @@
   let {
     query = $bindable(""),
     input = $bindable(),
-    hasProjects,
+    canStart,
     resultCount,
     activeResult,
     onKeydown,
@@ -18,7 +18,8 @@
   }: {
     query?: string;
     input?: HTMLInputElement;
-    hasProjects: boolean;
+    /** A machine is connected to start a thread on. */
+    canStart: boolean;
     resultCount: number;
     activeResult: number;
     onKeydown: (event: KeyboardEvent) => void;
@@ -68,7 +69,7 @@
   </div>
   <div class="flex shrink-0 items-center">
     {@render projectScope()}
-    <button type="button" class={iconButton} aria-label="New thread" title="New thread (Ctrl+N)" onclick={onNewThread} disabled={!hasProjects}>
+    <button type="button" class={iconButton} aria-label="New thread" title="New thread (Ctrl+N)" onclick={onNewThread} disabled={!canStart}>
       <SquarePen />
     </button>
   </div>

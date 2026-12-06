@@ -26,5 +26,5 @@ export const ROLES: Record<ComputerRole, { label: string; description: string; I
 /** A computer's roles; an older Linker-Edit, which can't say, does everything. */
 export const rolesOf = (app: AppMeta): readonly ComputerRole[] => app.roles ?? COMPUTER_ROLES;
 
-/** False on a manager only: its projects are on the user's other computers. */
-export const takesProjects = (roles: readonly ComputerRole[]) => Object.values(PROJECT_KINDS).some((kind) => roles.includes(kind.role));
+/** False on a manager only: its projects are on the user's other computers. Chats, on every computer, don't count. */
+export const takesProjects = (roles: readonly ComputerRole[]) => Object.values(PROJECT_KINDS).some(({ role }) => role !== null && roles.includes(role));

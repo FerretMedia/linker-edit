@@ -41,7 +41,7 @@
     tabindex="-1"
     aria-selected={highlighted}
     aria-current={active ? "page" : undefined}
-    aria-label="{thread.title}, {thread.project.name}{machine ? `, on ${machine}` : ''}"
+    aria-label="{thread.title}, {thread.project.kind === 'chat' ? 'No project' : thread.project.name}{machine ? `, on ${machine}` : ''}"
     data-testid="sidebar-search-result"
     onmousemove={onHighlight}
     onpointerdown={(event) => event.preventDefault()}

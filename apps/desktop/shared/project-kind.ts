@@ -17,8 +17,9 @@ interface KindRules {
   /**
    * The program its agent works in, whose tools it gets. Resolve does one thing at a time, so a turn in it takes it
    * app-wide; GIMP's calls queue, and each Figma file has its own plugin, so a turn in either runs beside the others.
+   * A chat works in none.
    */
-  worksIn: WorksIn;
+  worksIn: WorksIn | null;
   /**
    * The panels beside its chat. Without "file" it has no PROJECT.md. With "history" it keeps an edit history of what it
    * works on: the Resolve project's timelines, or the graphics.
@@ -26,8 +27,8 @@ interface KindRules {
   panels: readonly ProjectPanel[];
   /** The kinds of skill it lists: a skill's front matter may say which kind of project it is for. */
   skills: readonly ProjectKind[];
-  /** What a computer has to be for to show projects of this kind and work on them. */
-  role: ComputerRole;
+  /** What a computer has to be for to show projects of this kind and work on them; null shows them on every computer. */
+  role: ComputerRole | null;
 }
 
 /** What differs per kind of project. A new kind is a row here. */
@@ -36,7 +37,14 @@ export const PROJECT_KINDS: Record<ProjectKind, KindRules> = {
   setup: { ownsResolveProject: false, worksIn: "resolve", panels: [], skills: ["setup"], role: "video" },
   graphic: { ownsResolveProject: false, worksIn: "gimp", panels: ["graphic", "history"], skills: ["graphic"], role: "graphics" },
   design: { ownsResolveProject: false, worksIn: "figma", panels: ["graphic"], skills: ["design", "graphic"], role: "graphics" },
+  chat: { ownsResolveProject: false, worksIn: null, panels: [], skills: [], role: null },
 };
+
+/** Whether a computer with these roles shows projects of the kind and works on them. */
+export function showsKind(kind: ProjectKind, roles: readonly ComputerRole[]): boolean {
+  const { role } = PROJECT_KINDS[kind];
+  return role === null || roles.includes(role);
+}
 
 /**
  * A project's kind as a linker-edit.json or a server gives it. Those from before kinds have only "setup": true, which

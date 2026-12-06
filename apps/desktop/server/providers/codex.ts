@@ -64,9 +64,15 @@ function handleItem(item: ThreadItem, sink: TurnSink, turn: string) {
 
 const WORK: Record<WorksIn, string> = { resolve: "a video edit in Linker-Edit", gimp: "a graphic in Linker-Edit, made in GIMP", figma: "a graphic design in Linker-Edit, made in Figma" };
 
+/** What a thread of the kind is, for Codex. */
+const work = (kind: ProjectKind) => {
+  const { worksIn } = PROJECT_KINDS[kind];
+  return worksIn ? WORK[worksIn] : "a chat in Linker-Edit";
+};
+
 // Codex always loads the user's global AGENTS.md as well, and has no setting to leave it out.
 const onlyThisFolder = (kind: ProjectKind) =>
-  `This is ${WORK[PROJECT_KINDS[kind].worksIn]}, not a code repository. The AGENTS.md in the working folder is the only one that applies. Ignore the user's global AGENTS.md: do not follow it, and do not read the modes or skills it names.`;
+  `This is ${work(kind)}, not a code repository. The AGENTS.md in the working folder is the only one that applies. Ignore the user's global AGENTS.md: do not follow it, and do not read the modes or skills it names.`;
 
 // Codex's --config parsing hangs on backslash paths; Windows accepts forward slashes.
 const slashes = (value: string) => value.replaceAll("\\", "/");

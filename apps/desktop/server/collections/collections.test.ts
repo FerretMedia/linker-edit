@@ -8,7 +8,7 @@ import { createApp } from "../app.ts";
 import { APP_ROOT } from "../config.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { memoryProjectStore } from "../projects/testing.ts";
-import { EDITING_RULES, GRAPHIC_RULES, PROJECT_RULES } from "../rules.ts";
+import { CHAT_RULES, EDITING_RULES, GRAPHIC_RULES, PROJECT_RULES } from "../rules.ts";
 import { createLinkerSkills } from "../skills/linkerSkills.ts";
 import type { SkillRoot } from "../skills/skills.ts";
 import { gitRepo, serveFakeLinkerSkills } from "../skills/testing.ts";
@@ -338,6 +338,23 @@ describe("brands, sub-brands and series", () => {
     expect(rules).toContain(`## Brand "Ferret Media" (/collections/${brand}/SKILL.md)\n\nYellow on black, Inter Black.`);
     expect(rules.endsWith("# This project's graphics\n\n- graphics/Ep 12 thumbnail.xcf")).toBe(true);
     for (const left of [EDITING_RULES, PROJECT_RULES, "A video's notes.", "# Skills"]) expect(rules).not.toContain(left);
+  });
+
+  it("gives a chat the chat rules and its skills, not the editing rules or a video's, and keeps it out of brands", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-chat-rules-"));
+    for (const [name, kind] of [["titles", ""], ["sound", "kind: video\n"]] as const) {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, "SKILL.md"), `---\n${kind}description: About ${name}.\n---\n\nHow.`);
+    }
+    fs.writeFileSync(path.join(dir, "PROJECT.md"), "A video's notes.\n");
+    const { send, byName, collections, saved } = setup([{ ...project("chats", dir), kind: "chat" }], [{ label: "Linker-Edit", dir }]);
+    const rules = collections.rulesFor(saved.get("chats")!);
+    expect(rules.startsWith(CHAT_RULES)).toBe(true);
+    expect([rules.includes("About titles."), rules.includes("About sound.")]).toEqual([true, false]);
+    for (const left of [EDITING_RULES, PROJECT_RULES, "A video's notes."]) expect(rules).not.toContain(left);
+
+    expect(send({ type: "move_project", projectId: "chats", collectionId: byName("Ferret Media").id })).not.toBeNull();
+    expect(saved.get("chats")!.collection).toBeUndefined();
   });
 
   it("tells the agent of a template project that it changes the template itself", () => {

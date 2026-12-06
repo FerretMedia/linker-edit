@@ -26,6 +26,7 @@ import type {
   LocalLink,
   ModelChoice,
   PreviewState,
+  ProjectIcon,
   ProjectKind,
   ProjectSidebarChanges,
   ProjectSource,
@@ -69,7 +70,7 @@ import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, ty
 import { NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { folderName } from "../shared/folder-name.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
-import { PROGRAM_NAME, PROJECT_KINDS, type WorksIn } from "../shared/project-kind.ts";
+import { PROGRAM_NAME, PROJECT_KINDS, showsKind, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import { AGENTS, createAgents, isProvider, modelChoice, type AgentProbe } from "./providers/agents.ts";
 import type { AgentInstaller } from "./providers/antigravity-install.ts";
@@ -265,7 +266,10 @@ const NO_CONNECT: LinkerConnect = {
 };
 const isLibraryMessage = (message: ClientMessage): message is LibraryClientMessage => message.type.startsWith("library_");
 /** The kind of project these messages make or open, besides any project they name. */
-const MAKES: Partial<Record<ClientMessage["type"], ProjectKind>> = { setup_collection: "setup", edit_template: "graphic", make_thumbnail: "graphic" };
+const MAKES: Partial<Record<ClientMessage["type"], ProjectKind>> = { setup_collection: "setup", edit_template: "graphic", make_thumbnail: "graphic", new_chat: "chat" };
+
+/** The icon of a computer's chats, which has no project settings to pick one in. */
+const CHATS_ICON: ProjectIcon = { kind: "lucide", name: "message-square-dashed", color: "gray" };
 
 /** All app state lives here; clients get a snapshot of the thread they look at, and patches after. */
 export function createApp(options: AppOptions) {
@@ -279,7 +283,7 @@ export function createApp(options: AppOptions) {
   // An edit computer, for video and graphics, until the user says otherwise.
   let roles: ComputerRole[] = options.settings?.load().roles ?? ["graphics", "video"];
   /** This computer's projects of a kind whose role is off are left out of the list and take no work. */
-  const shows = (kind: ProjectKind) => roles.includes(PROJECT_KINDS[kind].role);
+  const shows = (kind: ProjectKind) => showsKind(kind, roles);
   // T3 Code's auto-settle: on by default, after a week without activity.
   const savedAutoSettle = options.settings?.load().autoSettleAfterDays;
   let autoSettleAfterDays: number | null = savedAutoSettle === undefined ? AUTO_SETTLE_DAYS.default : savedAutoSettle;
@@ -409,8 +413,8 @@ export function createApp(options: AppOptions) {
   function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
-    const kind = PROJECT_KINDS[saved.kind];
-    state.history = !kind.panels.includes("history") ? undefined : options.histories?.[kind.worksIn]?.(saved.dir, (open) => {
+    const { panels, worksIn } = PROJECT_KINDS[saved.kind];
+    state.history = !panels.includes("history") || !worksIn ? undefined : options.histories?.[worksIn]?.(saved.dir, (open) => {
       const link = state.saved.link;
       if (!link) return null;
       const same = link.projectId && open.id ? link.projectId === open.id : link.name === open.name;
@@ -1158,11 +1162,17 @@ export function createApp(options: AppOptions) {
     for (const target of client ? [client] : clients.keys()) send(target, { type: "toast", text, tone });
   }
 
-  /** Where a client lands: the project open in Resolve first, then its latest thread, or a new one. */
+  /** Where a client lands: the project open in Resolve first, then its latest thread, or a new one. Never in the chats unless moving to another one. */
   function defaultThread(preferProject?: string): string | null {
     const open = openProject(resolve);
     const owner = open ? ownerOf(open) : undefined;
-    const project = [preferProject ? projects.get(preferProject) : undefined, owner, ...projects.values()].find((entry) => entry && shows(entry.saved.kind));
+    const preferred = preferProject ? projects.get(preferProject) : undefined;
+    if (preferred?.saved.kind === "chat") {
+      const other = projectThreads(preferred.saved.id).find((thread) => !thread.archived);
+      if (other) return other.id;
+    }
+    const others = [...projects.values()].filter(({ saved }) => saved.kind !== "chat");
+    const project = [preferred?.saved.kind === "chat" ? undefined : preferred, owner, ...others].find((entry) => entry && shows(entry.saved.kind));
     if (!project) return null;
     return projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id;
   }
@@ -1217,7 +1227,7 @@ export function createApp(options: AppOptions) {
 
   function graphicView(project: ProjectState): GraphicView | null {
     const { id, dir, template } = project.saved;
-    const latest = graphicPrograms[PROJECT_KINDS[project.saved.kind].worksIn]?.latest(project.saved);
+    const latest = graphicProgram(project.saved)?.latest(project.saved);
     if (!latest) return null;
     return {
       name: latest.name,
@@ -1283,6 +1293,10 @@ export function createApp(options: AppOptions) {
       },
       latest: ({ dir }) => latestRender(dir),
     },
+  };
+  const graphicProgram = (saved: SavedProject) => {
+    const { worksIn } = PROJECT_KINDS[saved.kind];
+    return worksIn ? graphicPrograms[worksIn] : undefined;
   };
 
   function openInGimp(client: Client, projectId: string, name: unknown) {
@@ -1680,6 +1694,7 @@ export function createApp(options: AppOptions) {
     const collection = placed && { id: placed.collection.id, name: placed.collection.name };
     if (source.kind === "folder") {
       const kind = projectKindIn(expandHome(source.dir));
+      if (kind === "chat") return toast(client, "Chats stay on their own computer.");
       if (!shows(kind)) return toast(client, offHere(kind));
       let state: ProjectState;
       try {
@@ -1729,6 +1744,7 @@ export function createApp(options: AppOptions) {
     const name = projectName(project.saved);
     if (project.saved.drive) return toast(client, `"${name}" is on Google Drive already.`);
     if (project.saved.kind === "setup") return toast(client, "Training threads stay on this computer.");
+    if (project.saved.kind === "chat") return toast(client, "Chats stay on this computer.");
     try {
       await driveBrands.moveToDrive({ dir: project.saved.dir, name, in: project.saved.collection?.id ?? null }, (drive) => {
         project.saved = { ...project.saved, drive, mirrored: true };
@@ -1995,7 +2011,7 @@ export function createApp(options: AppOptions) {
   function libraryChain(projectId: string | null): LibraryLink[] {
     const chain: LibraryLink[] = [{ scope: { kind: "universal" }, label: "Universal", folders: options.library?.folders() ?? [] }];
     const project = projectId ? projects.get(projectId) : undefined;
-    if (project) {
+    if (project && project.saved.kind !== "chat") {
       chain.push({ scope: { kind: "project", projectId: project.saved.id }, label: projectName(project.saved), folders: projectFolders(project.saved.local) });
     }
     return chain;
@@ -2007,7 +2023,10 @@ export function createApp(options: AppOptions) {
 
   function libraryLink(scope: LibraryScope | undefined): LibraryLink | null {
     if (scope?.kind === "universal") return libraryChain(null)[0]!;
-    if (scope?.kind === "project" && projects.has(scope.projectId)) return libraryChain(scope.projectId).at(-1)!;
+    if (scope?.kind === "project") {
+      const project = projects.get(scope.projectId);
+      if (project && project.saved.kind !== "chat") return libraryChain(scope.projectId).at(-1)!;
+    }
     return null;
   }
 
@@ -2179,9 +2198,11 @@ export function createApp(options: AppOptions) {
   /** The agents' study tools: they only read media files, so they need no turn and no Resolve. */
   async function studyTool(tool: string, input: Record<string, unknown>, caller?: unknown): Promise<{ text: string; isError: boolean; images?: string[] }> {
     if (!options.study || !isStudyTool(tool)) return { text: `There is no study tool called ${tool}.`, isError: true };
+    const entry = typeof caller === "string" ? threads.get(caller) : undefined;
     const turn = runningTurn(caller);
+    const signal = entry?.thread.busy ? (entry.thread.signal ?? undefined) : "refusal" in turn ? undefined : turn.signal;
     try {
-      return { ...(await options.study.run(tool, input, "refusal" in turn ? undefined : turn.signal)), isError: false };
+      return { ...(await options.study.run(tool, input, signal)), isError: false };
     } catch (error) {
       return { text: errorText(error), isError: true };
     }
@@ -2231,7 +2252,7 @@ export function createApp(options: AppOptions) {
   async function graphicTool(tool: string, input: Record<string, unknown>, caller: unknown): Promise<GraphicReply> {
     const entry = typeof caller === "string" ? threads.get(caller) : undefined;
     const project = entry && projects.get(entry.projectId);
-    const program = project && graphicPrograms[PROJECT_KINDS[project.saved.kind].worksIn];
+    const program = project && graphicProgram(project.saved);
     if (!entry?.thread.busy || !project || !program) {
       return { text: "No turn is running in a graphic project for this thread, so graphic tools are refused.", isError: true };
     }
@@ -2313,6 +2334,14 @@ export function createApp(options: AppOptions) {
     select(client, projectThreads(project.saved.id).find((thread) => !thread.archived)?.id ?? newThread(project.saved.id).id);
   }
 
+  /** A new chat, or the empty one there is, in this computer's chats: a project made on first use. */
+  function openChat(client: Client) {
+    const chats =
+      [...projects.values()].find((project) => project.saved.kind === "chat") ??
+      addProject(store.create({ name: "No project", kind: "chat", link: null, local: {}, icon: CHATS_ICON }));
+    select(client, newThread(chats.saved.id).id);
+  }
+
   /** Brands, sub-brands and series: create, update, delete, and moving a project into one. */
   function handleCollectionMessage(client: Client, message: ClientMessage) {
     const refusal = collections.handle(message);
@@ -2328,8 +2357,9 @@ export function createApp(options: AppOptions) {
     return [named, added ?? MAKES[message.type]].filter((kind) => kind !== undefined);
   }
 
+  // Only a kind that works in a program can be off.
   const offHere = (kind: ProjectKind) =>
-    `Projects in ${PROGRAM_NAME[PROJECT_KINDS[kind].worksIn]} are off on ${os.hostname()}. Turn them on under This computer in Settings, General.`;
+    `Projects in ${PROGRAM_NAME[PROJECT_KINDS[kind].worksIn!]} are off on ${os.hostname()}. Turn them on under This computer in Settings, General.`;
 
   function handleMessage(client: Client, message: ClientMessage) {
     if (isLibraryMessage(message)) return libraryMessage(client, message);
@@ -2485,6 +2515,9 @@ export function createApp(options: AppOptions) {
       case "new_thread":
         if (projects.has(message.projectId)) select(client, newThread(message.projectId).id);
         break;
+      case "new_chat":
+        openChat(client);
+        break;
       case "rename_thread":
         threads.get(message.threadId)?.thread.rename(message.title);
         break;
@@ -2514,14 +2547,20 @@ export function createApp(options: AppOptions) {
         void moveToDrive(client, message.projectId);
         break;
       case "update_project":
-        updateProject(message.projectId, message);
-        updateProjectSidebar(message.projectId, message);
+        // The chats keep their name and stay listed, so new chats show: only pinning is theirs.
+        if (projects.get(message.projectId)?.saved.kind === "chat") {
+          updateProjectSidebar(message.projectId, { pinned: message.pinned });
+        } else {
+          updateProject(message.projectId, message);
+          updateProjectSidebar(message.projectId, message);
+        }
         break;
       case "relink_project":
         relink(client, message.projectId);
         break;
       case "remove_project":
-        removeProject(message.projectId);
+        if (projects.get(message.projectId)?.saved.kind === "chat") toast(client, "The chats stay. Archive or delete the ones you don't need.");
+        else removeProject(message.projectId);
         break;
       case "open_in_resolve":
         void openInResolve(client, message.projectId);
@@ -2787,11 +2826,11 @@ export function createApp(options: AppOptions) {
     },
     usage: options.usage ?? null,
     storage: options.storage ?? null,
-    /** This computer's report. Brands' setup threads hold no footage, so their folders aren't measured. */
+    /** This computer's report. Brands' setup threads and chats hold no footage, so their folders aren't measured. */
     measureStorage: () => {
       if (!options.storage) return Promise.reject(new Error("Storage isn't measured in this build."));
       const measured = [...projects.values()]
-        .filter(({ saved }) => saved.kind !== "setup")
+        .filter(({ saved }) => saved.kind !== "setup" && saved.kind !== "chat")
         .map(({ saved }) => ({ projectId: saved.id, name: projectName(saved), dir: saved.dir }));
       return options.storage.measure((options.connect?.status() ?? NO_CONNECT).computerId, measured);
     },
