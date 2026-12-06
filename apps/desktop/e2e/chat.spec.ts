@@ -67,8 +67,10 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
 
   // A new thread starts empty, on the agent's default model; the first one is still there to go back to.
   const sidebar = page.getByRole("navigation");
-  await page.getByRole("button", { name: "New thread", exact: true }).click();
-  await expect(page.getByText("What are we editing?")).toBeVisible();
+  // Ctrl+N starts it in the open thread's project, once the app is connected.
+  await expect(page.getByRole("button", { name: "New thread", exact: true })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.getByRole("heading", { name: /^What should we build in/ })).toBeVisible();
   await expect(picker).toHaveAccessibleName("Opus 5.5");
   await sidebar.getByRole("button", { name: /Check whether Resolve is reachable/ }).click();
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();

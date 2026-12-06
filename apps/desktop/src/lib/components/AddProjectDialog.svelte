@@ -9,7 +9,7 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
   import { folderName } from "#shared/folder-name.ts";
-  import { PROJECT_KINDS } from "#shared/project-kind.ts";
+  import { showsKind } from "#shared/project-kind.ts";
   import { GRAPHIC_PRESETS, type AppState, type GraphicPreset, type ProjectSource } from "#shared/protocol.ts";
   import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
@@ -174,7 +174,7 @@
   const kindsOn = (state: AppState | null | undefined) =>
     KINDS.filter(
       (entry) =>
-        (!state || rolesOf(state).includes(PROJECT_KINDS[entry.value].role)) &&
+        (!state || showsKind(entry.value, rolesOf(state))) &&
         (entry.value === "video" || (entry.value === "graphic" ? state?.gimp !== undefined : state?.figma !== undefined)),
     );
   const kinds = $derived(kindsOn(server?.state));

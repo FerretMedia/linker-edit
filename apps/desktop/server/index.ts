@@ -178,7 +178,8 @@ const app = createApp({
   // Codex reads the project's rules from AGENTS.md, written before each turn (prepareFolder).
   createSession: (provider, approvalMode, dir, resumeId, rules, scope, choice) => {
     const projectConfig = { ...config, workspaceDir: dir };
-    const replayed = replays[PROJECT_KINDS[scope.kind].worksIn];
+    const { worksIn } = PROJECT_KINDS[scope.kind];
+    const replayed = worksIn ? replays[worksIn] : replay;
     if (replayed) {
       return createClaudeSession(projectConfig, approvalMode, { runQuery: replayQuery(replayed), resumeId, rules, scope, choice });
     }

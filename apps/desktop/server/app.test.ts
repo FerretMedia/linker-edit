@@ -19,6 +19,7 @@ import type {
   FollowUp,
   GraphicView,
   HistoryEntry,
+  LibraryView,
   ModelChoice,
   PlayableTimeline,
   Provider,
@@ -44,6 +45,8 @@ import { parseLock } from "./drive/lock.ts";
 import type { RemoteView } from "./drive/sync/plan.ts";
 import { syncProject } from "./drive/sync/sync.ts";
 import { fakeGoogle } from "../e2e/fake-google.ts";
+import { createLibrary } from "./library/library.ts";
+import { memoryLibraryStore } from "./library/folders.ts";
 import { createLinkerRelay } from "./linkerTools.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
@@ -67,12 +70,14 @@ function testClient() {
   const refused: string[] = [];
   const toasts: string[] = [];
   const graphics: (GraphicView | null)[] = [];
+  const libraryViews: LibraryView[] = [];
   const waiters: { check: () => boolean; resolve: () => void }[] = [];
   return {
     histories,
     refused,
     toasts,
     graphics,
+    libraryViews,
     // Like the web UI: every test here also checks that the patches add up to the same state.
     metaPatches: true,
     send(data: string) {
@@ -81,6 +86,7 @@ function testClient() {
       if (message.type === "refused") refused.push(message.text);
       if (message.type === "toast") toasts.push(message.text);
       if (message.type === "graphic") graphics.push(message.graphic);
+      if (message.type === "library_view") libraryViews.push(message.view);
       state = applyServerMessage(state, message);
       for (const waiter of [...waiters]) {
         if (waiter.check()) {
@@ -147,6 +153,8 @@ type HarnessOptions<S extends ProjectStore = ReturnType<typeof memoryProjectStor
     | "linker"
     | "linkerTools"
     | "agentInstallers"
+    | "library"
+    | "storage"
   >
 > & {
   store?: S;
@@ -238,6 +246,8 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
     templates: options.templates,
     linker: options.linker,
     linkerTools: options.linkerTools,
+    library: options.library,
+    storage: options.storage,
   });
   const client = testClient();
   const disconnect = app.connect(client);
@@ -2595,6 +2605,125 @@ describe("meta broadcasts", () => {
     // Both end with the same state.
     const fold = (messages: ServerMessage[]) => messages.reduce<AppState | null>((state, message) => applyServerMessage(state, message), null);
     expect(fold(patched.messages)).toEqual(fold(full.messages));
+  });
+});
+
+describe("chats", () => {
+  it("start in this computer's chats, made on first use, reuse an empty one, stay put, and are never where a window lands", async () => {
+    const store = memoryProjectStore([{ project: workspaceProject }]);
+    const measured: string[][] = [];
+    const storage: NonNullable<AppOptions["storage"]> = {
+      measure: async (computerId, entries) => {
+        measured.push(entries.map((entry) => entry.name));
+        return { computerId, disks: [], projects: [], measuredAt: new Date().toISOString() };
+      },
+      card: async () => ({ state: "none", problem: "" }),
+    };
+    const probe = async () => ({ duration: null, channels: null, loudness: null });
+    const library = createLibrary({ store: memoryLibraryStore(), cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-chat-lib-")), probe });
+    const driveBrands: NonNullable<AppOptions["driveBrands"]> = () => ({
+      status: () => undefined,
+      onChange: () => {},
+      refresh: async () => {},
+      changedHere: () => {},
+      moveToDrive: neverCreates,
+      place: async () => {},
+      mirror: async () => "",
+    });
+    const { app, client, send, turnDone } = setupWith({ store, driveBrands, storage, library }, async (sink) => sink.upsert({ id: "a", kind: "assistant", text: "A plan." }));
+    expect(client.state.projectId).toBe("workspace");
+    send({ type: "new_chat" });
+    const chats = client.state.projects.find((project) => project.kind === "chat")!;
+    expect(chats).toMatchObject({ name: "No project", icon: { kind: "lucide", name: "message-square-dashed", color: "gray" } });
+    expect(chats.threads[0]?.title).toBe("New thread");
+    expect(client.state.projectId).toBe(chats.id);
+    const first = client.state.threadId!;
+    send({ type: "new_chat" });
+    expect(client.state.threadId).toBe(first);
+
+    // Hidden from storage reports and project libraries.
+    await app.measureStorage();
+    expect(measured).toEqual([["work"]]);
+    send({ type: "library_open", scope: { kind: "project", projectId: chats.id }, query: {} });
+    expect(client.libraryViews.at(-1)?.scope).toEqual({ kind: "universal" });
+    expect(client.libraryViews.at(-1)?.scopes.map((scope) => scope.label)).toEqual(["Universal"]);
+
+    send({ type: "send", text: "Plan a video" });
+    await turnDone();
+    expect(client.state.projects.find((project) => project.id === chats.id)?.threads[0]?.title).toBe("Plan a video");
+    send({ type: "new_chat" });
+    const second = client.state.threadId!;
+    expect(second).not.toBe(first);
+    expect(client.state.projects.filter((project) => project.kind === "chat").map((project) => project.threads.length)).toEqual([2]);
+
+    // Deleting a chat moves to another chat; deleting the last chat falls back to a real project instead of making another empty chat.
+    send({ type: "delete_thread", threadId: second });
+    expect(client.state.threadId).toBe(first);
+    send({ type: "delete_thread", threadId: first });
+    expect(client.state.projectId).toBe("workspace");
+    expect(client.state.projects.find((project) => project.id === chats.id)?.threads).toEqual([]);
+
+    // Adopting a chat folder is refused, and the built-in chats stay on this computer.
+    const foreign = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-foreign-chat-"));
+    fs.writeFileSync(path.join(foreign, "linker-edit.json"), JSON.stringify({ version: 2, kind: "chat", name: "Chats", resolve: null }));
+    send({ type: "add_project", source: { kind: "folder", dir: foreign } });
+    send({ type: "remove_project", projectId: chats.id });
+    send({ type: "move_to_drive", projectId: chats.id });
+    send({ type: "update_project", projectId: chats.id, name: "Mine", archived: true, pinned: true });
+    expect(client.state.projects.filter((project) => project.kind === "chat")).toHaveLength(1);
+    expect(client.state.projects.find((project) => project.id === chats.id)).toMatchObject({ name: "No project", archived: false, pinned: true });
+    expect(client.state.projects.find((project) => project.id === chats.id)?.drive).toBeUndefined();
+    // Each refusal says why.
+    expect(client.toasts).toHaveLength(3);
+
+    // A window lands in a project, after a restart too; on a manager only, where no project shows but the chats do, in none.
+    const again = setupWith({ store });
+    expect(again.client.state.projectId).toBe("workspace");
+    again.send({ type: "set_roles", roles: ["manager"] });
+    expect([again.client.state.projects.map((project) => project.name), again.client.state.threadId]).toEqual([["No project"], null]);
+  });
+
+  it("run beside a video turn that has Resolve, stay out of list_projects, and never get Resolve", async () => {
+    const { open, opened } = gate();
+    const started = gate();
+    const replies: unknown[] = [];
+    const listed: string[] = [];
+    const library = createLibrary({
+      store: memoryLibraryStore(),
+      cacheDir: fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-chat-search-")),
+      probe: async () => ({ duration: null, channels: null, loudness: null }),
+    });
+    const harness = setupWith(
+      {
+        resolveTools: async () => ({ text: "[]" }),
+        library,
+        store: memoryProjectStore([{ project: { ...workspaceProject, link: { kind: "local", name: "Interview", projectId: "r1" } } }]),
+      },
+      async () => {
+        started.open();
+        await opened;
+        listed.push((await harness.app.resolveTool("list_projects", {})).text);
+      },
+      async () => {
+        const caller = harness.client.state.threadId;
+        replies.push(await harness.app.resolveTool("list_timelines", {}, caller));
+        replies.push(await harness.app.libraryTool("library_search", {}, caller));
+      },
+    );
+    const { client, send, allDone, scopes } = harness;
+    send({ type: "send", text: "cut it" });
+    await started.opened;
+
+    send({ type: "new_chat" });
+    expect(client.state.blocked).toBeNull();
+    send({ type: "send", text: "What's a J-cut?" });
+    await client.until((state) => state.items.length > 0 && !state.busy);
+    expect(replies[0]).toEqual({ text: "This thread's turn doesn't work in Resolve, so Resolve calls are refused.", isError: true });
+    expect(replies[1]).toMatchObject({ isError: false });
+    expect(scopes.map((scope) => scope.kind)).toEqual(["video", "chat"]);
+    open();
+    await allDone();
+    expect(JSON.parse(listed[0]!).projects.map((project: { name: string }) => project.name)).toEqual(["Interview"]);
   });
 });
 

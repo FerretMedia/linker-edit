@@ -29,6 +29,7 @@
     onSetApprovalMode,
     onCompact,
     onToggleCompactChip,
+    chat = false,
   }: {
     draft: string;
     provider: Provider;
@@ -48,6 +49,8 @@
     onSelectProvider: (selection: ModelSelection) => void;
     onFavoriteModel: (provider: Provider, model: string, favorite: boolean) => void;
     onSetApprovalMode: (mode: ApprovalMode) => void;
+    /** A thread without a project, where the agent edits nothing. */
+    chat?: boolean;
     onCompact: () => void;
     onToggleCompactChip: () => void;
   } = $props();
@@ -74,7 +77,7 @@
     bind:value={draft}
     onkeydown={onKeydown}
     rows="2"
-    placeholder={busy ? `Tell ${PROVIDER_LABEL[provider]} what to change…` : `Ask ${PROVIDER_LABEL[provider]} to edit…`}
+    placeholder={busy ? `Tell ${PROVIDER_LABEL[provider]} what to change…` : chat ? `Ask ${PROVIDER_LABEL[provider]} anything…` : `Ask ${PROVIDER_LABEL[provider]} to edit…`}
     class="field-sizing-content block max-h-64 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
   ></textarea>
   <div class="flex items-center gap-1 px-2 pb-2">

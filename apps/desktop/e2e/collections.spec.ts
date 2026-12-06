@@ -83,7 +83,9 @@ test("a project goes in a series inside a sub-brand of a brand, and gets the bra
 test("a project with no file of its own can start a video from its brief, until its file is saved in the panel", async ({ page }) => {
   await page.goto("/");
   // Not sent here: chat.spec.ts has the one turn that may run.
-  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  // Ctrl+N starts it in the open thread's project, once the app is connected.
+  await expect(page.getByRole("button", { name: "New thread", exact: true })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+n");
   await page.getByRole("button", { name: "New video" }).click();
   const start = page.getByRole("button", { name: "Make the first cut" });
   await page.getByRole("textbox", { name: "Title" }).fill("Promo");
@@ -94,7 +96,7 @@ test("a project with no file of its own can start a video from its brief, until 
   await picker.getByRole("button", { name: /^Choose/ }).last().click();
   await expect(start).toBeEnabled();
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.getByText("What are we editing?")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^What should we build in/ })).toBeVisible();
 
   // The right panel opens on its first tab; the project file has a tab of its own.
   const toggle = page.getByRole("button", { name: "Toggle right panel" });

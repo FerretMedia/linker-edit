@@ -68,7 +68,7 @@ describe("linker MCP server", () => {
     }
   });
 
-  it("lists a graphic project's GIMP tools, a design project's Figma tools, and a video project's Resolve tools, each with skills", async () => {
+  it("lists a graphic project's GIMP tools, a design project's Figma tools, a video project's Resolve tools, and a chat's tools that need no program, each with skills", async () => {
     const names = async (kind: string) => {
       const { request, close } = await linker(() => ({}), { LINKER_EDIT_PROJECT_KIND: kind });
       try {
@@ -82,7 +82,9 @@ describe("linker MCP server", () => {
     const graphic = await names("graphic");
     const design = await names("design");
     const video = await names("video");
+    const chat = await names("chat");
     expect(graphic).toEqual([...gimpTools, "read_skill"]);
+    expect(chat).toEqual(["transcribe", "library_search", "study_media", "compare_cut", "find_retakes", "read_skill"]);
     expect(design).toEqual([...FIGMA_TOOLS.map((tool) => tool.name), "read_skill"]);
     for (const other of [graphic, design]) expect(resolveTools.filter((name) => other.includes(name))).toEqual([]);
     expect([graphic.includes("figma_run"), design.includes("list_templates")]).toEqual([false, false]);

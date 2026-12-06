@@ -93,7 +93,7 @@ const EDIT = { order: EDIT_STAGES, tools: EDIT_TOOL_STAGE };
 const TRAINING = { order: TRAINING_STAGES, tools: TRAINING_TOOL_STAGE };
 
 /** The stages a turn goes through, by the kind of project its thread is in: a setup project's threads train. */
-const STAGE_TABLES: Record<ProjectKind, { order: readonly Stage[]; tools: ToolStages }> = { video: EDIT, setup: TRAINING, graphic: EDIT, design: EDIT };
+const STAGE_TABLES: Record<ProjectKind, { order: readonly Stage[]; tools: ToolStages }> = { video: EDIT, setup: TRAINING, graphic: EDIT, design: EDIT, chat: EDIT };
 
 /** The stage a tool call belongs to; null for tools in no stage, Resolve's own run_script among them. */
 function stageOf(tool: Pick<ToolItem, "name" | "input">, stages: ToolStages): Stage | null {

@@ -95,7 +95,7 @@ export interface ProjectStore {
   /** Every project with its threads, in the order they were added. */
   load(): { project: SavedProject; threads: SavedThread[] }[];
   /** A new folder for a new project, in parent, or else in the store's root. */
-  create(project: Omit<SavedProject, "id" | "dir" | "icon" | "pinned" | "archived">, parent?: string): SavedProject;
+  create(project: Omit<SavedProject, "id" | "dir" | "icon" | "pinned" | "archived"> & Partial<Pick<SavedProject, "icon">>, parent?: string): SavedProject;
   /**
    * Registers a folder that already has a linker-edit.json, with the threads it has. mirrored says this computer keeps
    * it in sync with its folder on Google Drive; linker-edit.json stays as it is.
@@ -131,7 +131,7 @@ const VERSION = 1;
  * linker-edit.json's version per kind. A graphic project's is 2, which a Linker-Edit from before graphics ignores, so it
  * never takes the folder for a Resolve project's.
  */
-const PROJECT_FILE_VERSION: Record<ProjectKind, number> = { video: VERSION, setup: VERSION, graphic: 2, design: 2 };
+const PROJECT_FILE_VERSION: Record<ProjectKind, number> = { video: VERSION, setup: VERSION, graphic: 2, design: 2, chat: 2 };
 
 interface ProjectFile {
   version: number;

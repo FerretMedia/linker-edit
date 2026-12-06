@@ -86,4 +86,10 @@ test("a role turned off takes its projects out of the sidebar, and one role stay
   await expect(page.getByRole("heading", { name: "Link your edit computer" })).toBeVisible();
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(role("Manager")).toBeDisabled();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
+
+  // A thread without a project still starts on a manager-only computer, from the empty state.
+  await page.getByRole("button", { name: "Start without a project" }).click();
+  await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
+  await expect(folder("No project")).toBeVisible();
 });

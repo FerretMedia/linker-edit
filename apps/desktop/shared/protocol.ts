@@ -176,10 +176,10 @@ export interface ThreadSummary extends ThreadSidebarState {
 /**
  * What a project is: a video, edited in its Resolve project; a brand's, sub-brand's or series' setup threads, where
  * the agent studies example videos and finished projects and writes the brief; a graphic, such as a thumbnail, made in
- * GIMP; or a graphic design, made in a Figma file. Only a video has a Resolve project. What differs per kind is in
- * shared/project-kind.ts.
+ * GIMP; a graphic design, made in a Figma file; or the chats, threads without a project, in one project each computer
+ * makes on first use. Only a video has a Resolve project. What differs per kind is in shared/project-kind.ts.
  */
-export type ProjectKind = "video" | "setup" | "graphic" | "design";
+export type ProjectKind = "video" | "setup" | "graphic" | "design" | "chat";
 
 export interface ProjectSummary extends ProjectSidebarState {
   id: string;
@@ -903,6 +903,8 @@ export type ClientMessage =
   | { type: "stop_preview" }
   | { type: "select_thread"; threadId: string }
   | { type: "new_thread"; projectId: string }
+  /** A thread without a project, in this computer's chats. */
+  | { type: "new_chat" }
   | { type: "rename_thread"; threadId: string; title: string }
   | { type: "archive_thread"; threadId: string; archived: boolean }
   | { type: "delete_thread"; threadId: string }

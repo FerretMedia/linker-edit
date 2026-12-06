@@ -3,8 +3,8 @@
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CornerDownRight from "@lucide/svelte/icons/corner-down-right";
-  import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import Hourglass from "@lucide/svelte/icons/hourglass";
+  import MessageSquareDashed from "@lucide/svelte/icons/message-square-dashed";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
@@ -14,6 +14,7 @@
   import PanelRight from "@lucide/svelte/icons/panel-right";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
+  import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import { PROGRAM_NAME, PROJECT_KINDS, type ProjectPanel } from "#shared/project-kind.ts";
   import type { ChatItem, ClientMessage, FollowUp, HistoryEntry, ModelSelection, ProjectKind, QueuedMessage } from "#shared/protocol.ts";
@@ -35,6 +36,7 @@
   import Sheet from "#lib/components/Sheet.svelte";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import NewVideoStarter from "#lib/components/NewVideoStarter.svelte";
+  import DraftHero from "#lib/components/DraftHero.svelte";
   import TrainingStarter from "#lib/components/TrainingStarter.svelte";
   import ToolRow from "#lib/components/ToolRow.svelte";
   import TurnSteps from "#lib/components/TurnSteps.svelte";
@@ -52,7 +54,7 @@
   import { rolesOf, takesProjects as holdsProjects } from "#lib/roles.ts";
   import type { PreviewTarget } from "#lib/player.ts";
   import { sectionFromHash, settingsHash, type SettingsSection } from "#lib/settings.ts";
-  import { cloudOnlyProjects, machineProjects } from "#lib/sidebar.ts";
+  import { cloudOnlyProjects, machineProjects, sortProjects } from "#lib/sidebar.ts";
   import { web } from "#lib/web.svelte.ts";
 
   const VIDEO_SUGGESTIONS = [
@@ -65,6 +67,7 @@
     setup: VIDEO_SUGGESTIONS,
     graphic: ["Make a YouTube thumbnail with a big three-word title", "List this graphic's layers and fonts", "Render it at thumbnail size and check it still reads"],
     design: ["Make a YouTube thumbnail with a big three-word title", "List the graphics in this Figma file", "Render it at thumbnail size and check it still reads"],
+    chat: ["Plan a 60-second video about a product launch", "Write five YouTube titles for a travel vlog", "How do I make my cuts feel faster?"],
   };
 
   // The open thread's machine: the main pane, its panels and the library talk to its server, as they did to the one
@@ -291,6 +294,8 @@
 
   /** The open project's panels; a video project's while none is open, and none on a manager only. */
   const panels = $derived(project ? PROJECT_KINDS[project.kind].panels : takesProjects ? PROJECT_KINDS.video.panels : []);
+  /** The program the open project works in; null in a chat. */
+  const worksIn = $derived(PROJECT_KINDS[project?.kind ?? "video"].worksIn);
   /** The tab the right panel shows; null while it's closed or the project has no such panel. */
   const shownPanel = $derived(panel && panels.includes(panel) ? panel : null);
 
@@ -486,6 +491,34 @@
     stickToBottom = true;
   }
 
+  /** A thread without a project, on the machine given or the open one. */
+  function startChat(machineId = active?.id) {
+    if (machineId) sendAndOpen(machineId, { type: "new_chat" });
+    composer?.focus();
+  }
+
+  // An unsent draft goes with a new thread to the project picked for it, as T3 Code's moveDraftToProject does.
+  let carriedDraft: string | null = null;
+  function moveToProject(projectId: string | null) {
+    if (!active) return;
+    carriedDraft = draft.trim() ? draft : null;
+    setDraft("");
+    if (projectId === null) startChat();
+    else {
+      sendAndOpen(active.id, { type: "new_thread", projectId });
+      composer?.focus();
+    }
+  }
+  $effect(() => {
+    if (!draftKey || carriedDraft === null) return;
+    untrack(() => {
+      if (!draft.trim()) setDraft(carriedDraft!);
+      carriedDraft = null;
+    });
+  });
+  /** The projects a new thread can move to: this machine's, not the one without a project. */
+  const draftProjects = $derived(sortProjects(app?.projects ?? []).filter((entry) => entry.kind !== "chat" && !entry.archived));
+
   /** A new thread, or a project added, opens on its machine, with the thread its server picks. */
   function sendAndOpen(machineId: string, message: ClientMessage) {
     sendTo(machineId, message);
@@ -497,7 +530,7 @@
     const open = dialog;
     if (open?.kind !== "settings") return null;
     const state = machines.get(open.machineId)?.server.state;
-    const project = state?.projects.find((candidate) => candidate.id === open.projectId);
+    const project = state?.projects.find((candidate) => candidate.id === open.projectId && candidate.kind !== "chat");
     return state && project ? { machineId: open.machineId, state, project } : null;
   });
 
@@ -555,13 +588,14 @@
         sendAndOpen(machineId, { type: "new_thread", projectId });
         composer?.focus();
       })}
+      onNewChat={fromDrawer(startChat)}
       onAddProject={fromDrawer(() => (dialog = { kind: "add" }))}
       onAddOpen={fromDrawer((machineId) => (dialog = { kind: "add", open: machineId }))}
       onMirror={fromDrawer((machineId, folderId) => (dialog = { kind: "add", mirror: { machineId, folderId } }))}
       onProjectSettings={fromDrawer((machineId, projectId) => (dialog = { kind: "settings", machineId, projectId }))}
       onSettings={fromDrawer(openSettings)}
       onBrands={fromDrawer(openBrands)}
-      onLibrary={fromDrawer(() => openLibrary(project ? "project" : "universal"))}
+      onLibrary={fromDrawer(() => openLibrary(project && project.kind !== "chat" ? "project" : "universal"))}
       onUsage={fromDrawer(() => (location.hash = "#usage"))}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
       drawer={sidebarLayout === "drawer"}
@@ -643,8 +677,11 @@
           {/if}
           <h1 class="min-w-0 truncate text-sm font-medium">{chatTitle}</h1>
           {#if project}
-            <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground @max-[42rem]:hidden" title={project.dir}>
-              {project.name}
+            <span
+              class="shrink-0 rounded-md border px-1.5 py-0.5 text-2xs text-muted-foreground @max-[42rem]:hidden"
+              title={project.kind === "chat" ? undefined : project.dir}
+            >
+              {project.kind === "chat" ? "No project" : project.name}
             </span>
           {/if}
           {#if active && machines.list.length > 1}
@@ -723,27 +760,35 @@
                   Linker account
                 </button>
               {/if}
+              <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={() => startChat()}>
+                <MessageSquareDashed class="size-4" />
+                Start without a project
+              </button>
               <button type="button" class="text-xs text-primary hover:underline" onclick={() => openSettings("general")}>
                 Change what {app.computer} is for
               </button>
             </div>
           </div>
         {:else if !app.threadId}
-          <div class="grid flex-1 place-items-center px-5">
-            <div class="flex max-w-sm flex-col items-center gap-3 text-center">
-              <FolderPlus class="size-7 text-muted-foreground/70" />
-              <h2 class="text-xl font-semibold tracking-tight">Add a project</h2>
-              <p class="text-sm text-muted-foreground">
-                A project is a video, one Resolve project with its own threads and edit history: on this computer, on a network database
-                or in Blackmagic Cloud. Or it is a graphic, such as a thumbnail, made in GIMP or in Figma.
-              </p>
-              <button
-                type="button"
-                class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
-                onclick={() => (dialog = { kind: "add" })}
-              >
-                Add project
-              </button>
+          <!-- T3 Code's NoProjectsHero (apps/web/src/components/NoProjectsHero.tsx; MIT, see NOTICE). -->
+          <div class="grid flex-1 place-items-center px-8 py-12">
+            <div class="flex w-full max-w-lg flex-col items-center text-center">
+              <h2 class="text-lg font-semibold tracking-tight">What should we work on?</h2>
+              <p class="mt-1 text-sm text-muted-foreground">Add a project, or start without one.</p>
+              <div class="mt-6 flex justify-center gap-2">
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90"
+                  onclick={() => (dialog = { kind: "add" })}
+                >
+                  <Plus class="size-4" />
+                  Add project
+                </button>
+                <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={() => startChat()}>
+                  <MessageSquareDashed class="size-4" />
+                  Start without a project
+                </button>
+              </div>
             </div>
           </div>
         {:else}
@@ -778,7 +823,13 @@
                 />
               {:else if app.items.length === 0}
                 <div class="my-auto flex flex-col items-center gap-5 py-10 text-center">
-                  <h2 class="text-2xl font-semibold tracking-tight">What are we editing?</h2>
+                  <DraftHero
+                    projects={draftProjects}
+                    current={project && project.kind !== "chat" ? project : null}
+                    onPick={moveToProject}
+                    onAddProject={() => (dialog = { kind: "add" })}
+                    onStartWithoutProject={() => moveToProject(null)}
+                  />
                   {#if canStartVideo}
                     <button
                       type="button"
@@ -799,7 +850,9 @@
                       </button>
                     {/each}
                   </div>
-                  <p class="text-xs text-muted-foreground/70">Working folder: {app.workspaceDir}</p>
+                  {#if worksIn}
+                    <p class="text-xs text-muted-foreground/70">Working folder: {app.workspaceDir}</p>
+                  {/if}
                 </div>
               {/if}
 
@@ -873,7 +926,7 @@
 
           <div class="mx-auto flex w-full max-w-[46rem] shrink-0 flex-col gap-2 px-5 pb-4">
             {#each app.approvals as request (request.id)}
-              <ApprovalCard {request} program={PROGRAM_NAME[PROJECT_KINDS[project?.kind ?? "video"].worksIn]} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
+              <ApprovalCard {request} program={worksIn ? PROGRAM_NAME[worksIn] : "Linker-Edit"} onAnswer={(allow) => server.send({ type: "approve", id: request.id, allow })} />
             {/each}
             <!-- One at a time, as in T3 Code, so the number keys answer one card. -->
             {#each app.questions?.slice(0, 1) ?? [] as request (request.id)}
@@ -942,6 +995,7 @@
               {canSend}
               context={app.context}
               {compactChip}
+              chat={!worksIn}
               onSend={send}
               onCompact={() => server.send({ type: "compact" })}
               onToggleCompactChip={() => (fullFor = compactChip === "compact" ? (app.context?.cacheExpiresAt ?? null) : null)}
@@ -974,11 +1028,11 @@
   {#snippet sidePanel(shown: ProjectPanel | null)}
     {#if app && shown}
       <RightPanel {panels} active={shown} {rendering} onSelect={(name) => (panel = name)} onClose={closeRightPanel}>
-        {#if shown === "history" && app.projectId}
+        {#if shown === "history" && app.projectId && worksIn}
           <HistoryPanel
             entries={historyEntries}
             projectId={app.projectId}
-            worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
+            {worksIn}
             threadId={app.threadId}
             outdatedInGimp={graphic?.outdatedInGimp ?? false}
             restoreBlocked={project?.threads.some((entry) => entry.busy) ? "Wait for the agent to finish, then restore." : null}
@@ -992,10 +1046,10 @@
               onSave={(text) => app?.projectId && server.send({ type: "save_project_file", projectId: app.projectId, text })}
             />
           {/key}
-        {:else if shown === "graphic"}
+        {:else if shown === "graphic" && worksIn}
           <GraphicPreview
             {graphic}
-            worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
+            {worksIn}
             figmaFile={project?.figma ?? null}
             gimp={app.gimp}
             computer={app.computer}

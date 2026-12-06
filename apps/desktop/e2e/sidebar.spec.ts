@@ -105,3 +105,51 @@ test("the sidebar is resized by dragging its edge, and keeps its width after a r
   await rail.dblclick();
   await expect(sidebar).toHaveCSS("width", "256px");
 });
+
+test("a new thread starts without a project, like T3 Code, takes its draft along, shows as No project, and moves back to a project", async ({ page }) => {
+  await page.goto("/");
+  const sidebar = page.getByRole("navigation", { name: "Threads" });
+
+  // A new thread asks what to build in its project; "or start without a project" takes the unsent draft along.
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.getByRole("heading", { name: /^What should we build in/ })).toBeVisible();
+  await page.getByRole("textbox").fill("Plan a teaser");
+  await page.getByRole("button", { name: "or start without a project" }).click();
+  await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveValue("Plan a teaser");
+  await expect(page.getByText(/^Working folder:/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Toggle right panel" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Thumbnail", exact: true })).toHaveCount(0);
+
+  // In the inbox shelves it reads No project and has no project settings.
+  const open = sidebar.getByTestId("sidebar-row-card").and(page.locator("[aria-current=page]"));
+  await expect(open).toContainText("No project");
+  await open.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Project settings" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Rename thread" }).click();
+  await page.getByRole("textbox", { name: "Thread title" }).fill("Launch script ideas");
+  await page.keyboard.press("Enter");
+  await expect(sidebar.getByTestId("sidebar-row-card").filter({ hasText: "Launch script ideas" })).toBeVisible();
+
+  // In folders view it sits under No project, whose menu starts another and has no project settings.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("switch", { name: "Group threads into project folders" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
+  const folder = sidebar.getByTestId("sidebar-project-folder").filter({ hasText: "No project" });
+  await expect(folder).toBeVisible();
+  await expect(sidebar.getByTestId("sidebar-row-folder").filter({ hasText: "Launch script ideas" })).toBeVisible();
+  await folder.getByRole("button", { name: /^No project/ }).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "New thread" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Project settings" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Archive project" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Ctrl+Alt+N starts one too, and its No project picker moves the draft to a project.
+  await page.keyboard.press("ControlOrMeta+Alt+n");
+  await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
+  await page.getByRole("textbox").fill("Cut the intro");
+  await page.getByRole("button", { name: "Project: No project" }).click();
+  await page.getByRole("listbox", { name: "Projects" }).getByRole("option").first().click();
+  await expect(page.getByRole("heading", { name: /^What should we build in/ })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveValue("Cut the intro");
+});

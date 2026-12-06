@@ -76,6 +76,7 @@
     send,
     onSelect,
     onNewThread,
+    onNewChat,
     onAddProject,
     onAddOpen,
     onMirror,
@@ -105,6 +106,8 @@
     send: (machineId: string, message: ClientMessage) => void;
     onSelect: (machineId: string, threadId: string) => void;
     onNewThread: (machineId: string, projectId: string) => void;
+    /** A thread without a project, on the machine. */
+    onNewChat: (machineId: string) => void;
     onAddProject: () => void;
     /** Asks where the folder goes for the project open in the machine's Resolve. */
     onAddOpen: (machineId: string) => void;
@@ -373,6 +376,7 @@
       thread.key,
     );
     if (next) onSelect(next.project.machineId, next.id);
+    else if (thread.project.kind === "chat") onNewChat(thread.project.machineId);
     else onNewThread(thread.project.machineId, thread.project.id);
   }
 
@@ -393,19 +397,33 @@
   const archive = (thread: SidebarThread, archived: boolean) => sendFor(thread, { type: "archive_thread", threadId: thread.id, archived });
 
   function deleteThread(thread: SidebarThread) {
-    if (confirm(`Delete "${thread.title}"? The chat is gone for good; Resolve and the edit history keep what it changed.`)) {
+    const notice =
+      thread.project.kind === "chat"
+        ? `Delete "${thread.title}"? This chat is gone for good.`
+        : `Delete "${thread.title}"? The chat is gone for good; Resolve and the edit history keep what it changed.`;
+    if (confirm(notice)) {
       sendFor(thread, { type: "delete_thread", threadId: thread.id });
     }
   }
 
-  /** In the one project the scope lists, else the open thread's, else the first one listed on a machine that's connected. */
+  /**
+   * In the one project the scope lists, else the open thread's, else the first one listed on a machine that's connected.
+   * Without a project, a chat.
+   */
   function newThread() {
     const scoped = scope.length === 1 ? projects.find((project) => project.key === scope[0]) : undefined;
     const project = [scoped, current?.project, ...lists.order.map((thread) => thread.project), ...sortProjects(projects)].find(
       (entry) => entry && !entry.offline,
     );
-    if (project) onNewThread(project.machineId, project.id);
-    else onAddProject();
+    if (project && project.kind !== "chat") onNewThread(project.machineId, project.id);
+    else if (project) onNewChat(project.machineId);
+    else newChat();
+  }
+
+  /** On the open thread's machine, else the first one connected. */
+  function newChat() {
+    const machineId = meta?.machineId ?? machines.find((machine) => machine.status === "connected")?.id;
+    if (machineId) onNewChat(machineId);
   }
 
   // --- Context menus ---
@@ -454,12 +472,16 @@
             { id: "copy-thread-id", label: "Thread ID", Icon: Hash, onSelect: () => void navigator.clipboard.writeText(thread.id) },
           ],
         },
-        {
-          id: "project-settings",
-          label: "Project settings",
-          Icon: Settings,
-          onSelect: () => onProjectSettings(thread.project.machineId, thread.project.id),
-        },
+        ...(thread.project.kind === "chat"
+          ? []
+          : [
+              {
+                id: "project-settings",
+                label: "Project settings",
+                Icon: Settings,
+                onSelect: () => onProjectSettings(thread.project.machineId, thread.project.id),
+              },
+            ]),
         thread.archived
           ? { id: "unarchive", label: "Unarchive thread", Icon: ArchiveRestore, separatorBefore: true, onSelect: () => archive(thread, false) }
           : {
@@ -479,15 +501,23 @@
     if (project.offline) return;
     const update = (changes: { pinned?: boolean; archived?: boolean }) =>
       send(project.machineId, { type: "update_project", projectId: project.id, ...changes });
+    const copyPath = { id: "copy-path", label: "Copy path", Icon: Copy, onSelect: () => void navigator.clipboard.writeText(project.dir) };
+    const pinTarget = project.kind === "chat" ? project.name : "project";
+    const pin = project.pinned
+      ? { id: "unpin", label: `Unpin ${pinTarget}`, Icon: PinOff, onSelect: () => update({ pinned: false }) }
+      : { id: "pin", label: `Pin ${pinTarget}`, Icon: Pin, onSelect: () => update({ pinned: true }) };
+    // The chats stay on their computer and in the list, with no settings of their own.
+    if (project.kind === "chat") {
+      menu = { x, y, items: [{ id: "new-thread", label: "New thread", Icon: SquarePen, onSelect: () => onNewChat(project.machineId) }, copyPath, pin] };
+      return;
+    }
     menu = {
       x,
       y,
       items: [
         { id: "new-thread", label: "New thread", Icon: SquarePen, onSelect: () => onNewThread(project.machineId, project.id) },
-        { id: "copy-path", label: "Copy path", Icon: Copy, onSelect: () => void navigator.clipboard.writeText(project.dir) },
-        project.pinned
-          ? { id: "unpin", label: "Unpin project", Icon: PinOff, onSelect: () => update({ pinned: false }) }
-          : { id: "pin", label: "Pin project", Icon: Pin, onSelect: () => update({ pinned: true }) },
+        copyPath,
+        pin,
         ...(project.link && !project.open
           ? [{ id: "open-in-resolve", label: "Open in Resolve", Icon: MonitorUp, onSelect: () => send(project.machineId, { type: "open_in_resolve", projectId: project.id }) }]
           : []),
@@ -524,7 +554,15 @@
       hintTimer = setTimeout(() => (jumpHints = true), 200);
       return;
     }
-    if (!mod || event.altKey || document.querySelector("dialog[open]")) return;
+    if (!mod || document.querySelector("dialog[open]")) return;
+    // T3 Code's chat.newWithoutProject.
+    if (event.altKey) {
+      if (!event.shiftKey && event.code === "KeyN") {
+        event.preventDefault();
+        newChat();
+      }
+      return;
+    }
     if (!event.shiftKey && event.key.toLowerCase() === "n") {
       event.preventDefault();
       newThread();
@@ -634,7 +672,7 @@
     <SidebarSearch
       bind:query
       bind:input={searchInput}
-      hasProjects={projects.some((project) => !project.offline)}
+      canStart={machines.some((machine) => machine.status === "connected")}
       resultCount={results.length}
       {activeResult}
       onKeydown={onSearchKeydown}
@@ -755,7 +793,7 @@
             collapsed={isCollapsed}
             hiddenThreads={isCollapsed ? folder.threads.filter((thread) => thread.key !== selectedKey) : []}
             onToggle={() => toggleFolder(folder.project.key)}
-            onNewThread={() => onNewThread(folder.project.machineId, folder.project.id)}
+            onNewThread={() => (folder.project.kind === "chat" ? onNewChat(folder.project.machineId) : onNewThread(folder.project.machineId, folder.project.id))}
             onContextMenu={(x, y) => projectMenu(folder.project, x, y)}
           />
           {#if !isCollapsed}

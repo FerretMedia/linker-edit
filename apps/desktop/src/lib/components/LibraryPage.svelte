@@ -54,8 +54,8 @@
   } = $props();
   const host = useHost();
 
-  const project = $derived(app.projects.find((candidate) => candidate.id === app.projectId) ?? null);
-  const scope = $derived(scopeOf(tab, app.projectId));
+  const project = $derived(app.projects.find((candidate) => candidate.id === app.projectId && candidate.kind !== "chat") ?? null);
+  const scope = $derived(scopeOf(tab, project?.id ?? null));
   const current = $derived(view && scope && JSON.stringify(view.scope) === JSON.stringify(scope) ? view : null);
   const where = $derived(tab === "universal" ? "the universal library, for every project" : `the library of "${project?.name ?? "this project"}"`);
 

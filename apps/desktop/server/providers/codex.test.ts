@@ -162,5 +162,9 @@ describe("Codex session", () => {
     expect(Object.keys(config.mcp_servers)).toEqual(["linker", "linker_cool"]);
     expect(config.mcp_servers.linker!.env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
     expect(config.mcp_servers.linker_cool!.env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7" });
+
+    const chat = codexOptions(testConfig, { thread: "thread-8", kind: "chat" }).config as typeof config;
+    expect(chat.developer_instructions).toMatch(/^This is a chat in Linker-Edit, not a code repository/);
+    expect(Object.keys(chat.mcp_servers)).toEqual(["linker", "linker_cool"]);
   });
 });

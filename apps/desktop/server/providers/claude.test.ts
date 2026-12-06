@@ -316,6 +316,11 @@ describe("Claude session", () => {
     });
     expect(linkerMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_PROJECT_KIND: "graphic" });
     expect(linkerAccountMcpCommand(testConfig, scope).env).toMatchObject({ LINKER_EDIT_THREAD: "thread-7", LINKER_EDIT_TOKEN: "test-token" });
+
+    // A chat works in no program: no Resolve either.
+    const chat = scripted([]);
+    await createClaudeSession(testConfig, () => "ask", { runQuery: chat.runQuery, scope: { thread: "thread-8", kind: "chat" } }).send("go", collectingSink().sink, signal());
+    expect(Object.keys(chat.calls[0]!.options.mcpServers!)).toEqual(["linker", "linker_cool"]);
   });
 
   describe("taking the user's messages while it works", () => {

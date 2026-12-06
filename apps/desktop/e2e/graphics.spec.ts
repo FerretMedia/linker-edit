@@ -163,7 +163,7 @@ test.describe("a video's Thumbnail button", () => {
     await page.goto(`http://127.0.0.1:${port}/`);
     // The video is open in the stand-in Resolve, and the page lands on it.
     await expect(page.getByRole("button", { name: /Launch · Edit/ })).toBeVisible();
-    await expect(page.getByRole("main").getByText("Launch", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Project: Launch" })).toBeVisible();
     await page.getByRole("button", { name: "Thumbnail", exact: true }).click();
 
     const sidebar = page.getByRole("navigation", { name: "Threads" });

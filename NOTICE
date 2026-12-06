@@ -20,7 +20,11 @@ codexUsageLimits.ts. The composer's model picker (src/lib/components/ModelPicker
 picker's rows and search in src/lib/models.ts) is ported from T3 Code's
 apps/web/src/components/chat/ProviderModelPicker.tsx, ModelPickerContent.tsx,
 ModelPickerSidebar.tsx, ModelListRow.tsx and ComposerModelEffort.tsx, and
-packages/client-runtime/src/modelSearch.ts and packages/shared/src/searchRanking.ts:
+packages/client-runtime/src/modelSearch.ts and packages/shared/src/searchRanking.ts. Starting a
+thread without a project (src/lib/components/DraftHero.svelte, the empty screens in
+src/routes/+page.svelte and the shortcut in src/lib/components/Sidebar.svelte) is ported from
+T3 Code's apps/web/src/components/chat/DraftHeroHeadline.tsx, DraftHeroProjectHeading.tsx,
+NoProjectsHero.tsx, lib/moveDraftToProject.ts and the chat.newWithoutProject keybinding:
 
   MIT License
 

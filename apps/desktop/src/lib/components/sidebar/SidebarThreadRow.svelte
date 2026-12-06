@@ -161,8 +161,9 @@
     ].join(" "),
   );
 
-  const label = $derived([thread.title, top?.label, thread.project.name, machine && `on ${machine}`, thread.project.offline && "offline"].filter(Boolean).join(", "));
-  const tooltip = $derived([thread.title, machine ? `${thread.project.name} · ${machine}` : thread.project.name].join("\n"));
+  const projectLabel = $derived(thread.project.kind === "chat" ? "No project" : thread.project.name);
+  const label = $derived([thread.title, top?.label, projectLabel, machine && `on ${machine}`, thread.project.offline && "offline"].filter(Boolean).join(", "));
+  const tooltip = $derived([thread.title, machine ? `${projectLabel} · ${machine}` : projectLabel].join("\n"));
 </script>
 
 {#snippet title()}
@@ -347,7 +348,7 @@
         <div class="flex h-5 min-w-0 items-center gap-1.5">
           <ProjectIcon icon={thread.project.icon} name={thread.project.name} class="size-4 shrink-0" />
           {@render pinIndicator()}
-          <span class="min-w-0 flex-1 truncate text-xs font-normal text-secondary-label">{thread.project.name}</span>
+          <span class="min-w-0 flex-1 truncate text-xs font-normal text-secondary-label">{projectLabel}</span>
           <span
             class="group/sidebar-status-slot relative ml-auto flex h-5 min-w-8 shrink-0 items-stretch justify-end text-xs {jumpLabel
               ? '[&>:not([data-jump-hint])]:invisible [&>:not([data-jump-hint])]:absolute'
