@@ -473,7 +473,7 @@ describe("app turns", () => {
       ]);
     });
 
-    it("is dropped when the user stops", async () => {
+    it("is dropped when the user stops, and says the agent never read it", async () => {
       const started = gate();
       const { client, send, turnDone, prompts } = setup((_sink, signal) => {
         started.open();
@@ -485,10 +485,62 @@ describe("app turns", () => {
       send({ type: "send", text: "keep the logo" });
       send({ type: "stop" });
       await turnDone();
+      // Stopped while the turn starts: in the chat after the turn's own message.
+      send({ type: "send", text: "cut the outro" });
+      send({ type: "send", text: "shorter" });
+      send({ type: "stop" });
+      await turnDone();
       expect(prompts).toEqual(["cut the intro"]);
-      expect(said(client.state)).toEqual(["cut the intro", "Cut off by a steer", "keep the logo", "Stopped."]);
-      // Never read, and no longer waiting.
-      expect(steered(client.state).at(-1)).toEqual(["keep the logo", undefined]);
+      expect(said(client.state)).toEqual(["cut the intro", "Cut off by a steer", "keep the logo", "Stopped.", "cut the outro", "shorter", "Stopped."]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "unread"],
+        ["cut the outro", undefined],
+        ["shorter", "unread"],
+      ]);
+    });
+
+    it("sent after Stop starts a turn of its own, instead of going to the Claude that is stopping", async () => {
+      const started = gate();
+      const { client, send, turnDone, prompts, steers } = setup(
+        (_sink, signal) => {
+          started.open();
+          return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+        },
+        async () => {},
+      );
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      send({ type: "stop" });
+      send({ type: "send", text: "keep the logo" });
+      await turnDone();
+      expect(steers).toEqual([]);
+      expect(prompts).toEqual(["cut the intro", "keep the logo"]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "read"],
+      ]);
+    });
+
+    it("stays in the chat, unread and out of the composer, when the turn it starts again is refused", async () => {
+      const started = gate();
+      const { client, send, turnDone, prompts } = setup((_sink, signal) => {
+        started.open();
+        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+      });
+      send({ type: "set_provider", provider: "codex" });
+      send({ type: "send", text: "cut the intro" });
+      await started.opened;
+      send({ type: "set_agent_enabled", provider: "codex", enabled: false });
+      send({ type: "send", text: "keep the logo" });
+      await turnDone();
+      expect(prompts).toEqual(["cut the intro"]);
+      expect(client.toasts.at(-1)).toContain("Settings → Agents");
+      expect(client.refused).toEqual([]);
+      expect(steered(client.state)).toEqual([
+        ["cut the intro", undefined],
+        ["keep the logo", "unread"],
+      ]);
     });
   });
 
@@ -520,15 +572,21 @@ describe("app turns", () => {
       expect(asked(client.state)).toEqual(["cut the intro", "keep the logo", "and the outro"]);
     });
 
-    it("stays when the user interrupts, and its next message starts", async () => {
+    it("stays when the user interrupts, and its next message starts; after an error it waits for the user", async () => {
       const started = gate();
-      const { client, send, prompts } = setup((_sink, signal) => {
-        started.open();
-        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
-      }, async () => {});
+      const { client, send, prompts } = setup(
+        (_sink, signal) => {
+          started.open();
+          return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+        },
+        async () => {
+          throw new Error("Claude is overloaded.");
+        },
+      );
       send({ type: "send", text: "cut the intro" });
       await started.opened;
       send({ type: "send", text: "keep the logo", mode: "queue" });
+      send({ type: "send", text: "and the outro", mode: "queue" });
       send({ type: "stop" });
       await client.until((state) => !state.busy && asked(state).includes("keep the logo"));
       expect(prompts).toEqual(["cut the intro", "keep the logo"]);
@@ -536,7 +594,9 @@ describe("app turns", () => {
         "cut the intro",
         "Stopped.",
         "keep the logo",
+        "Claude is overloaded.",
       ]);
+      expect(queued(client.state)).toEqual(["and the outro"]);
     });
 
     it("can be taken off, steered into the running turn now, or put first", async () => {
@@ -1458,7 +1518,7 @@ describe("app restarts", () => {
     expect([...store.threads.get("workspace")!.values()]).toMatchObject([{ title: "cut it", resumeId: "claude-1" }]);
   });
 
-  it("saves the user's message when the turn starts, so a crash mid-turn doesn't lose it", async () => {
+  it("saves the user's messages as they're sent, so a crash mid-turn loses none, and says which the agent never read", async () => {
     const { open, opened } = gate();
     const { client, send, turnDone, store } = setup(() => opened);
     send({ type: "send", text: "cut the silences" });
@@ -1466,6 +1526,10 @@ describe("app restarts", () => {
     await vi.waitFor(() =>
       expect([...store.threads.get("workspace")!.values()]).toMatchObject([{ items: [{ kind: "user", text: "cut the silences" }] }]),
     );
+    send({ type: "send", text: "keep the logo" });
+    // Started again while the turn ran: nothing reads the steer now.
+    const second = setupWith({ store });
+    expect(second.client.state.items).toMatchObject([{ text: "cut the silences" }, { text: "keep the logo", steer: "unread" }]);
     open();
     await turnDone();
   });
@@ -2015,6 +2079,13 @@ describe("app projects", () => {
       await client.until(() => client.refused.length > 0);
       expect(client.refused).toEqual(["cut it"]);
       expect([opens, prompts]).toEqual([[], []]);
+      // Stopped while it asks: what was sent meanwhile comes back with the message.
+      send({ type: "send", text: "cut it" });
+      await client.until((state) => state.approvals.length > 0);
+      send({ type: "send", text: "shorter" });
+      send({ type: "stop" });
+      await client.until(() => client.refused.length > 1);
+      expect(client.refused).toEqual(["cut it", "cut it\n\nshorter"]);
 
       send({ type: "send", text: "cut it" });
       await client.until((state) => state.approvals.length > 0);
