@@ -62,6 +62,8 @@ export interface UpdateButtonInput extends Omit<SpinState, "isChecking"> {
   computer: string;
   remotePage: boolean;
   showManualCheckResult: boolean;
+  // False for a finger or pen: nobody saw the hover popover, so a tap opens it and only its button restarts or cancels.
+  canHover: boolean;
 }
 
 const base = { ring: "none", disabled: false, percent: null, autoOpen: false, popover: null } as const;
@@ -128,7 +130,7 @@ export function describeUpdateButton(input: UpdateButtonInput): UpdateButtonMode
     case "downloading":
       return downloading(update, version);
     case "downloaded":
-      return update.waiting ? waiting(version) : downloaded(update, version, input);
+      return update.waiting ? waiting(version, input) : downloaded(update, version, input);
     case "checking":
       return { ...base, icon: "checking", surface: "ghost", disabled: true, action: { kind: "none" }, label: "Checking for updates…" };
   }
@@ -167,13 +169,13 @@ function downloading(update: AppUpdate, version: string): UpdateButtonModel {
   };
 }
 
-function waiting(version: string): UpdateButtonModel {
+function waiting(version: string, { canHover }: UpdateButtonInput): UpdateButtonModel {
   return {
     ...base,
     icon: "downloaded",
     surface: "elevated",
     ring: "warning",
-    action: { kind: "cancel" },
+    action: canHover ? { kind: "cancel" } : { kind: "popover" },
     label: "Updating when Resolve is free. Click to cancel.",
     popover: {
       title: "Updating when Resolve is free",
@@ -185,7 +187,7 @@ function waiting(version: string): UpdateButtonModel {
   };
 }
 
-function downloaded(update: AppUpdate, version: string, { computer, remotePage }: UpdateButtonInput): UpdateButtonModel {
+function downloaded(update: AppUpdate, version: string, { computer, remotePage, canHover }: UpdateButtonInput): UpdateButtonModel {
   const failedBefore = update.notApplied !== null && update.notApplied === update.downloadedVersion;
   const restartLabel = remotePage ? `Restart ${computer} to update` : "Restart to update";
   const retry = failedBefore || update.error !== null;
@@ -204,7 +206,7 @@ function downloaded(update: AppUpdate, version: string, { computer, remotePage }
     icon: "downloaded",
     surface: "elevated",
     ring: retry ? "error" : "none",
-    action: { kind: "install" },
+    action: canHover ? { kind: "install" } : { kind: "popover" },
     label,
     popover: {
       title: failedBefore ? `Linker-Edit ${version} didn't install` : "Update ready to install",
