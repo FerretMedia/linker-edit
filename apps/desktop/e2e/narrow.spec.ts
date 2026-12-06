@@ -41,9 +41,11 @@ test("in a small window a side panel opens over the chat, which keeps its width"
   const composer = page.getByRole("textbox");
   const { width } = (await composer.boundingBox())!;
 
-  await page.getByRole("button", { name: "Project file" }).click();
-  const sheet = page.getByRole("dialog", { name: "Project file" });
+  await page.getByRole("button", { name: "Toggle right panel" }).click();
+  const sheet = page.getByRole("dialog", { name: "Right panel" });
   await expect(sheet).toBeVisible();
+  await sheet.getByRole("tab", { name: "Project file" }).click();
+  await expect(sheet.getByRole("tab", { name: "Project file" })).toHaveAttribute("aria-selected", "true");
   expect((await composer.boundingBox())!.width).toBe(width);
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();

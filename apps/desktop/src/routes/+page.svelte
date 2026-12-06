@@ -3,19 +3,15 @@
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CornerDownRight from "@lucide/svelte/icons/corner-down-right";
-  import FileText from "@lucide/svelte/icons/file-text";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
-  import History from "@lucide/svelte/icons/rotate-ccw-clock";
   import Hourglass from "@lucide/svelte/icons/hourglass";
-  import Image from "@lucide/svelte/icons/image";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
-  import Library from "@lucide/svelte/icons/library";
   import Monitor from "@lucide/svelte/icons/monitor";
-  import MonitorPlay from "@lucide/svelte/icons/monitor-play";
   import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
   import Network from "@lucide/svelte/icons/network";
   import PanelLeft from "@lucide/svelte/icons/panel-left";
+  import PanelRight from "@lucide/svelte/icons/panel-right";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import X from "@lucide/svelte/icons/x";
@@ -32,6 +28,7 @@
   import ProjectFilePanel from "#lib/components/ProjectFilePanel.svelte";
   import LibraryPage from "#lib/components/LibraryPage.svelte";
   import PreviewPanel from "#lib/components/PreviewPanel.svelte";
+  import RightPanel from "#lib/components/RightPanel.svelte";
   import QueuedMessages from "#lib/components/QueuedMessages.svelte";
   import ProjectSettingsDialog from "#lib/components/ProjectSettingsDialog.svelte";
   import SettingsPage from "#lib/components/SettingsPage.svelte";
@@ -185,8 +182,10 @@
   let composer: ReturnType<typeof Composer> | undefined = $state();
   let scroller: HTMLElement | undefined = $state();
   let stickToBottom = true;
-  // One side panel at a time, opened from the header like T3 Code's diff panel.
+  // The right panel's tab, like T3 Code's right panel; null while it's closed.
   let panel = $state<ProjectPanel | null>(null);
+  // The tab it closed on, which its toggle opens again.
+  let lastPanel: ProjectPanel | null = null;
   const historyOpen = $derived(panel === "history");
 
   // T3 Code's breakpoints: narrower than 768px the chat has the window to itself and the sidebar opens over it (its
@@ -204,7 +203,7 @@
   // The panel a sheet shows, kept while it slides out so it doesn't empty first.
   let sheetPanel = $state<ProjectPanel | null>(null);
   $effect(() => {
-    if (panel) sheetPanel = panel;
+    if (shownPanel) sheetPanel = shownPanel;
     else {
       const timer = setTimeout(() => (sheetPanel = null), 200);
       return () => clearTimeout(timer);
@@ -286,18 +285,14 @@
 
   /** From a panel: one over the chat gets out of the way. */
   function toComposer() {
-    if (panelLayout === "sheet") panel = null;
+    if (panelLayout === "sheet") closeRightPanel();
     composer?.focus();
   }
 
-  const PANELS = [
-    { name: "preview", label: "Preview", Icon: MonitorPlay },
-    { name: "history", label: "History", Icon: History },
-    { name: "file", label: "Project file", Icon: FileText },
-    { name: "graphic", label: "Graphic", Icon: Image },
-  ] as const;
   /** The open project's panels; a video project's while none is open, and none on a manager only. */
   const panels = $derived(project ? PROJECT_KINDS[project.kind].panels : takesProjects ? PROJECT_KINDS.video.panels : []);
+  /** The tab the right panel shows; null while it's closed or the project has no such panel. */
+  const shownPanel = $derived(panel && panels.includes(panel) ? panel : null);
 
   // ToolSearch is the agent loading tool schemas: plumbing, not work the user cares about.
   const HIDDEN_TOOLS = new Set(["ToolSearch"]);
@@ -411,7 +406,7 @@
     const id = project?.id ?? null;
     if (id === panelsOf) return;
     panelsOf = id;
-    if (panels.includes("graphic") && untrack(() => !panel) && panelLayout === "inline") panel = "graphic";
+    if (panels.includes("graphic") && untrack(() => !shownPanel) && panelLayout === "inline") panel = "graphic";
   });
 
   const historyEntries = $derived(server.history && server.history.projectId === app?.projectId ? server.history.entries : null);
@@ -428,8 +423,14 @@
     toComposer();
   }
 
-  function togglePanel(name: ProjectPanel) {
-    panel = panel === name ? null : name;
+  function closeRightPanel() {
+    lastPanel = panel;
+    panel = null;
+  }
+
+  function toggleRightPanel() {
+    if (shownPanel) closeRightPanel();
+    else panel = lastPanel && panels.includes(lastPanel) ? lastPanel : (panels[0] ?? null);
   }
 
   // The current timeline until a version is picked from the history; versions belong to one project.
@@ -560,6 +561,7 @@
       onProjectSettings={fromDrawer((machineId, projectId) => (dialog = { kind: "settings", machineId, projectId }))}
       onSettings={fromDrawer(openSettings)}
       onBrands={fromDrawer(openBrands)}
+      onLibrary={fromDrawer(() => openLibrary(project ? "project" : "universal"))}
       onUsage={fromDrawer(() => (location.hash = "#usage"))}
       onSignOut={web.phase.kind === "app" ? () => web.signOut() : null}
       drawer={sidebarLayout === "drawer"}
@@ -664,32 +666,21 @@
                 <span class="@max-[42rem]:sr-only">Thumbnail</span>
               </button>
             {/if}
-            <button
-              type="button"
-              class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              title="Music, sound effects and graphics you reuse"
-              onclick={() => openLibrary(project ? "project" : "universal")}
-            >
-              <Library class="size-3.5" />
-              <span class="@max-[42rem]:sr-only">Library</span>
-            </button>
-            {#each PANELS.filter((toggle) => panels.includes(toggle.name)) as toggle (toggle.name)}
+            {#if panels.length}
               <button
                 type="button"
-                class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors {panel === toggle.name
-                  ? 'bg-accent text-foreground'
-                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
-                title={toggle.label}
-                aria-pressed={panel === toggle.name}
-                onclick={() => togglePanel(toggle.name)}
+                class="relative flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+                aria-label="Toggle right panel"
+                title="Toggle right panel"
+                aria-pressed={shownPanel !== null}
+                onclick={toggleRightPanel}
               >
-                <toggle.Icon class="size-3.5" />
-                <span class="@max-[42rem]:sr-only">{toggle.label}</span>
-                {#if toggle.name === "preview" && rendering}
-                  <span class="size-1.5 rounded-full bg-primary" title="Rendering"></span>
+                <PanelRight class="size-4" />
+                {#if rendering && !shownPanel}
+                  <span class="absolute top-1 right-1 size-1.5 rounded-full bg-primary" title="Rendering"></span>
                 {/if}
               </button>
-            {/each}
+            {/if}
           </div>
         </header>
 
@@ -965,7 +956,7 @@
     </main>
 
     {#if panelLayout === "inline"}
-      {@render sidePanel(panel)}
+      {@render sidePanel(shownPanel)}
     {/if}
   </div>
 
@@ -975,64 +966,59 @@
     </Sheet>
   {/if}
   {#if panelLayout === "sheet"}
-    <Sheet
-      side="right"
-      label={PANELS.find((candidate) => candidate.name === sheetPanel)?.label ?? "Panel"}
-      open={!!app && !!panel && panels.includes(panel)}
-      onClose={() => (panel = null)}
-    >
+    <Sheet side="right" label="Right panel" open={!!app && !!shownPanel} onClose={closeRightPanel}>
       {@render sidePanel(sheetPanel)}
     </Sheet>
   {/if}
 
   {#snippet sidePanel(shown: ProjectPanel | null)}
-    {#if !app || !shown || !panels.includes(shown)}
-      <!-- Nothing to show beside the chat. -->
-    {:else if shown === "history" && app.projectId}
-      <HistoryPanel
-        entries={historyEntries}
-        projectId={app.projectId}
-        worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
-        threadId={app.threadId}
-        outdatedInGimp={graphic?.outdatedInGimp ?? false}
-        restoreBlocked={project?.threads.some((entry) => entry.busy) ? "Wait for the agent to finish, then restore." : null}
-        onClose={() => (panel = null)}
-        onRestore={restore}
-        onPreview={(id, commit) => openPreview({ id, commit })}
-      />
-    {:else if shown === "file"}
-      {#key app.projectId}
-        <ProjectFilePanel
-          file={projectFile}
-          onSave={(text) => app?.projectId && server.send({ type: "save_project_file", projectId: app.projectId, text })}
-          onClose={() => (panel = null)}
-        />
-      {/key}
-    {:else if shown === "graphic"}
-      <GraphicPreview
-        {graphic}
-        worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
-        figmaFile={project?.figma ?? null}
-        gimp={app.gimp}
-        computer={app.computer}
-        onOpen={(name) => app?.projectId && server.send({ type: "open_in_gimp", projectId: app.projectId, name })}
-        onRestore={(backup) => app?.projectId && server.send({ type: "restore_template", projectId: app.projectId, backup })}
-        onClose={() => (panel = null)}
-      />
-    {:else if shown === "preview"}
-      <PreviewPanel
-        projectId={app.projectId}
-        preview={app.preview}
-        resolve={app.resolve}
-        busy={resolveBusy}
-        target={currentTarget}
-        onTarget={(target) => openPreview(target)}
-        onRender={(timelineId) => server.send({ type: "render_preview", timelineId })}
-        onApply={(timelineId) => app?.projectId && server.send({ type: "apply_timeline", projectId: app.projectId, timelineId })}
-        onComment={commentAt}
-        onStop={() => server.send({ type: "stop_preview" })}
-        onClose={() => (panel = null)}
-      />
+    {#if app && shown}
+      <RightPanel {panels} active={shown} {rendering} onSelect={(name) => (panel = name)} onClose={closeRightPanel}>
+        {#if shown === "history" && app.projectId}
+          <HistoryPanel
+            entries={historyEntries}
+            projectId={app.projectId}
+            worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
+            threadId={app.threadId}
+            outdatedInGimp={graphic?.outdatedInGimp ?? false}
+            restoreBlocked={project?.threads.some((entry) => entry.busy) ? "Wait for the agent to finish, then restore." : null}
+            onRestore={restore}
+            onPreview={(id, commit) => openPreview({ id, commit })}
+          />
+        {:else if shown === "file"}
+          {#key app.projectId}
+            <ProjectFilePanel
+              file={projectFile}
+              onSave={(text) => app?.projectId && server.send({ type: "save_project_file", projectId: app.projectId, text })}
+            />
+          {/key}
+        {:else if shown === "graphic"}
+          <GraphicPreview
+            {graphic}
+            worksIn={PROJECT_KINDS[project?.kind ?? "video"].worksIn}
+            figmaFile={project?.figma ?? null}
+            gimp={app.gimp}
+            computer={app.computer}
+            onOpen={(name) => app?.projectId && server.send({ type: "open_in_gimp", projectId: app.projectId, name })}
+            onRestore={(backup) => app?.projectId && server.send({ type: "restore_template", projectId: app.projectId, backup })}
+          />
+        {:else if shown === "preview"}
+          {#key app.projectId}
+            <PreviewPanel
+              projectId={app.projectId}
+              preview={app.preview}
+              resolve={app.resolve}
+              busy={resolveBusy}
+              target={currentTarget}
+              onTarget={(target) => openPreview(target)}
+              onRender={(timelineId) => server.send({ type: "render_preview", timelineId })}
+              onApply={(timelineId) => app?.projectId && server.send({ type: "apply_timeline", projectId: app.projectId, timelineId })}
+              onComment={commentAt}
+              onStop={() => server.send({ type: "stop_preview" })}
+            />
+          {/key}
+        {/if}
+      </RightPanel>
     {/if}
   {/snippet}
 
