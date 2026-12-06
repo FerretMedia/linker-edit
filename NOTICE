@@ -24,7 +24,10 @@ packages/client-runtime/src/modelSearch.ts and packages/shared/src/searchRanking
 thread without a project (src/lib/components/DraftHero.svelte, the empty screens in
 src/routes/+page.svelte and the shortcut in src/lib/components/Sidebar.svelte) is ported from
 T3 Code's apps/web/src/components/chat/DraftHeroHeadline.tsx, DraftHeroProjectHeading.tsx,
-NoProjectsHero.tsx, lib/moveDraftToProject.ts and the chat.newWithoutProject keybinding:
+NoProjectsHero.tsx, lib/moveDraftToProject.ts and the chat.newWithoutProject keybinding. The color
+themes (src/lib/themePalettes.ts) and the theme picker
+(src/lib/components/ThemePicker.svelte) are ported from T3 Code's packages/shared/src/themePalettes.ts
+and themePreview.ts, and apps/web/src/components/settings/ThemeSettings.tsx and ThemePreviewCircles.tsx:
 
   MIT License
 
