@@ -560,9 +560,9 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         check: "Look with view_frames at 90028, 90097, 90173: in place after the way in, the middle, and the last frame before the way out.",
       });
       expect(calls().filter((call) => !BUILDING.has(call[0] as string))).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
         ["AddTrack", "AI - Cut", "video"],
         ["SetTrackName", "video", 2, "Titles"],
-        ["SetCurrentTimeline", "AI - Cut"],
         // In at the timeline's end, where it pushes nothing later, then made its length and moved into place.
         ["SetCurrentTimecode", "AI - Cut", "01:00:02:00"],
         ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:02:00"],
@@ -708,9 +708,9 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
         check: "Look with view_frames at 90010, 90022, 90069: the first frame, the keyframes and the last.",
       });
       expect(calls().filter((call) => !BUILDING.has(call[0] as string))).toEqual([
+        ["SetCurrentTimeline", "AI - Cut"],
         ["AddTrack", "AI - Cut", "video"],
         ["SetTrackName", "video", 2, "Graphics"],
-        ["SetCurrentTimeline", "AI - Cut"],
         ["SetCurrentTimecode", "AI - Cut", "01:00:02:00"],
         ["InsertFusionTitleIntoTimeline", "AI - Cut", "Text+", "01:00:02:00"],
         ["SetRightOffset", "title-1", 10065],

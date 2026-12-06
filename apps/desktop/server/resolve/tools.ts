@@ -445,7 +445,7 @@ const tools: ResolveTool[] = [
     name: "add_title",
     kind: "write",
     description:
-      'Adds a Fusion title (Text+ by default) with your text to a timeline from a frame for a length, with no animation. It goes on the top video track named "Titles", or a new top track when that one is taken then; no other clip moves. For an animated lower third or title card, use add_animated_title.',
+      'Adds a Fusion title (Text+ by default) with your text to a timeline from a frame for a length, with no animation. It goes on the top video track named "Titles", or a new top track when that one is locked or taken then; no other clip moves. For an animated lower third or title card, use add_animated_title.',
     inputSchema: {
       type: "object",
       properties: {
@@ -463,7 +463,7 @@ const tools: ResolveTool[] = [
   {
     name: "add_animated_title",
     kind: "write",
-    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change on Resolve's Fusion page: its text, font, size, colors and keyframes. It goes on the top video track named "Titles", or a new top track when that one is taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
+    description: `Adds an animated lower third (a name, and a role under it) or title card (up to about six words) to a timeline, from any frame for any length, in a design: a stock one (${stock("title")}) or one saved with save_design. It is a Fusion title the user can change on Resolve's Fusion page: its text, font, size, colors and keyframes. It goes on the top video track named "Titles", or a new top track when that one is locked or taken then, and keeps to the part of the frame a phone's buttons don't cover. lower_third: left, low in the frame, a yellow bar beside it. title: big capitals in the middle. Both slide in: each part rises into place from behind its own edge and drops away at the end. The way out stays at the end when the title is trimmed. The result gives frames to check with view_frames.`,
     inputSchema: {
       type: "object",
       properties: {

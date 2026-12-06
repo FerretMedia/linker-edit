@@ -172,28 +172,47 @@ def find_media(ids):
     return [found[i] for i in wanted]
 
 
+def frame_rate(t):
+    """The timeline's frames per second. Resolve's scripting README gives a drop-frame rate as "29.97 DF"."""
+    return float(str(call(t, "GetSetting", "timelineFrameRate") or 24).split()[0])
+
+
+def timecode_counting(t):
+    """(frames a timecode second counts, frame numbers its timecode skips each minute but every tenth). SMPTE drop-frame
+    timecode skips 2 at 29.97 and 4 at 59.94. Resolve says a timeline drops frames with a rate of "29.97 DF" or with
+    timelineDropFrameTimecode "1"."""
+    base = int(round(frame_rate(t)))
+    drop = "DF" in str(call(t, "GetSetting", "timelineFrameRate")) or call(t, "GetSetting", "timelineDropFrameTimecode") in ("1", 1)
+    return base, base // 15 if drop and base in (30, 60) else 0
+
+
 def frame_timecode(t, frame):
-    """A timeline frame (as get_timeline counts them) as the timecode Resolve's playhead takes. Non-drop-frame."""
-    base = int(round(float(call(t, "GetSetting", "timelineFrameRate") or 24)))
+    """A timeline frame (as get_timeline counts them) as the timecode Resolve's playhead takes: drop-frame, written with
+    ";" before the frames, on a drop-frame timeline."""
+    base, dropped = timecode_counting(t)
     f = int(frame)
-    return f"{f // (base * 3600):02d}:{f // (base * 60) % 60:02d}:{f // base % 60:02d}:{f % base:02d}"
+    if dropped:
+        tens, rest = divmod(f, base * 600 - 9 * dropped)
+        f += 9 * dropped * tens + dropped * max(0, (rest - dropped) // (base * 60 - dropped))
+    last = ";" if dropped else ":"
+    return f"{f // (base * 3600):02d}:{f // (base * 60) % 60:02d}:{f // base % 60:02d}{last}{f % base:02d}"
 
 
 def timecode_frame(t, timecode):
     """A playhead timecode as a timeline frame: frame_timecode the other way."""
-    base = int(round(float(call(t, "GetSetting", "timelineFrameRate") or 24)))
+    base, dropped = timecode_counting(t)
     h, m, s, f = (int(part) for part in str(timecode).replace(";", ":").split(":"))
-    return ((h * 60 + m) * 60 + s) * base + f
+    minutes = h * 60 + m
+    return (minutes * 60 + s) * base + f - dropped * (minutes - minutes // 10)
 
 
-def title_track(t, name, spans, moving=None):
-    """The top video track when it is named `name` and free over every (start, end) span but for the item `moving`, or
-    a new top track so named."""
+def title_track(t, name, spans):
+    """The top video track when it is named `name`, unlocked, and free over every (start, end) span, or a new top track
+    so named. Open t first: Resolve reads a track as locked only on the timeline it has open."""
     track = int(call(t, "GetTrackCount", "video") or 0)
-    own = call(moving, "GetUniqueId") if moving else None
-    items = [i for i in call(t, "GetItemListInTrack", "video", track) or [] if call(i, "GetUniqueId") != own] if track else []
-    taken = [(call(i, "GetStart"), call(i, "GetEnd")) for i in items]
-    if track and call(t, "GetTrackName", "video", track) == name and all(end <= a or start >= b for a, b in spans for start, end in taken):
+    taken = [(call(i, "GetStart"), call(i, "GetEnd")) for i in (call(t, "GetItemListInTrack", "video", track) or [] if track else [])]
+    free = all(end <= a or start >= b for a, b in spans for start, end in taken)
+    if track and call(t, "GetTrackName", "video", track) == name and not call(t, "GetIsTrackLocked", "video", track) and free:
         return track
     if not t.AddTrack("video"):
         raise Refused("Resolve couldn't add a video track.")

@@ -9,7 +9,7 @@ t = find_timeline(ARGS.get("timeline"))
 main = (ARGS.get("main") or {}).get(call(t, "GetUniqueId"))
 t = next((other for other in all_timelines() if main and call(other, "GetUniqueId") == main), t)
 start = call(t, "GetStartFrame") or 0
-rate = float(call(t, "GetSetting", "timelineFrameRate") or 24)
+rate = frame_rate(t)
 # A time shows the frame it falls in, as the preview's player shows it.
 frames = [int(f) for f in list(ARGS.get("frames") or []) + [start + int((float(s) * rate + 1e-6) // 1) for s in ARGS.get("seconds") or []]]
 if ARGS.get("count"):

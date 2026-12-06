@@ -19,7 +19,7 @@ if early:
 # rounds each one to whole frames of its media and of the timeline, and the rounding adds up: 25 fps pieces on a 59.94
 # timeline drifted by frames. Here each starts at the exact time laid before it, rounded once, and is trimmed to end
 # where the next starts.
-fps = float(call(t, "GetSetting", "timelineFrameRate") or 24)
+fps = frame_rate(t)
 after = max((call(item, "GetEnd") for kind in ("video", "audio") for _, item in track_items(t, kind)), default=first)
 laid, exact = {}, {}
 for clip in clips:
