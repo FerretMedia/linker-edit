@@ -42,6 +42,7 @@
   import TurnSteps from "#lib/components/TurnSteps.svelte";
   import UsagePage from "#lib/components/usage/UsagePage.svelte";
   import WorkingIndicator from "#lib/components/WorkingIndicator.svelte";
+  import { takesMessageNow } from "#lib/appState.ts";
   import { ServerConnection } from "#lib/connection.svelte.ts";
   import { compactSuggested } from "#lib/context.ts";
   import { Host } from "#lib/host.ts";
@@ -227,7 +228,7 @@
   const thread = $derived(project?.threads.find((candidate) => candidate.id === app?.threadId) ?? null);
   const rendering = $derived(app?.preview.state === "rendering");
   const canSend = $derived(
-    server.connected && !!app?.threadId && (!app.blocked || app.blocked.canSend === true) && !rendering && draft.trim().length > 0,
+    server.connected && !!app?.threadId && (!app.blocked || app.blocked.canSend === true) && !rendering && takesMessageNow(app) && draft.trim().length > 0,
   );
   let now = $state(Date.now());
   // The cache expiry the user switched to sending the full chat for.
