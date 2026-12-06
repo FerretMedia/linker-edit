@@ -772,6 +772,19 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       const comp = compOf(dir, "i2");
       expect(comp.tools).toEqual({ MediaIn1: "MediaIn", Grade: "ColorCorrector", MediaOut1: "MediaOut", ClipIn: "PipeRouter", Zoom: "Transform", BezierSpline1: "BezierSpline" });
       expect(comp.links).toMatchObject({ "Grade.Input": "MediaIn1", "ClipIn.Input": "Grade", "Zoom.Input": "ClipIn", "MediaOut1.Input": "Zoom" });
+      // v2026.12.04 pasted its effect as one untagged group under the graph's name.
+      const older = structuredClone(STATE);
+      Object.assign(older.project.timelines[1]!.video[0]![0]!, {
+        fusion: true,
+        comp: [["MediaIn1", "MediaIn"], ["Grade", "ColorCorrector"], ["LinkerFusion", "GroupOperator"], ["MediaOut1", "MediaOut"]],
+        links: { "Grade.Input": "MediaIn1", "LinkerFusion.Input": "Grade", "MediaOut1.Input": "LinkerFusion" },
+      });
+      const { tool: upgraded, dir: upgradedDir } = setup({ ...older, persist: true });
+      const replaced = await upgraded<Record<string, unknown>>("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } });
+      expect(replaced.json).toMatchObject({ effect: "replaced the clip's earlier add_fusion effect" });
+      const upgradedComp = compOf(upgradedDir, "i2");
+      expect(upgradedComp.tools).toEqual({ MediaIn1: "MediaIn", Grade: "ColorCorrector", MediaOut1: "MediaOut", ClipIn: "PipeRouter", Zoom: "Transform", BezierSpline1: "BezierSpline" });
+      expect(upgradedComp.links).toMatchObject({ "ClipIn.Input": "Grade", "MediaOut1.Input": "Zoom" });
       // When Fusion doesn't take the new one, the picture goes back to MediaOut1 rather than leaving the clip black.
       const { tool: failing, dir: failedDir } = setup({ ...state, persist: true, unknown_types: ["Transform"] });
       expect(await refusal(failing("add_fusion", { timeline: "AI - Cut", graph: punchIn, target: { clip: "i2" } }))).toBe(

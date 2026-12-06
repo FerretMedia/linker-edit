@@ -201,6 +201,10 @@ def effect(x):
         raise Refused(f"Clip {x['item']}'s Fusion composition has no MediaOut1, so nothing in it would show.")
     # What fed this graph's earlier version from outside it, or MediaOut1; the clip's own picture when Resolve doesn't say.
     old = [tool for tool in (call(comp, "GetToolList", False) or {}).values() if call(tool, "GetData", TAG) == x["macro"]]
+    # v2026.12.04 pasted it untagged, as one group under the graph's name.
+    pasted = call(comp, "FindTool", x["macro"])
+    if regid(pasted) == "GroupOperator":
+        old.append(pasted)
     outside = lambda fed: fed and call(call(fed, "GetTool"), "GetData", TAG) != x["macro"]
     source = next((fed for fed in map(feeding, old) if outside(fed)), None) if old else feeding(output)
     source = source or next((tool for tool in (call(comp, "GetToolList", False, "MediaIn") or {}).values()), None)
