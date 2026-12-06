@@ -85,6 +85,7 @@
     onLibrary,
     onUsage,
     onSignOut = null,
+    drawer,
   }: {
     /** The open machine's, for the foot: its Resolve, updates and Linker account. Null while none is connected. */
     meta: { machineId: string; app: AppMeta } | null;
@@ -117,6 +118,8 @@
     onUsage: () => void;
     /** On a web address: signs this browser out of Linker. */
     onSignOut?: (() => void) | null;
+    /** Over the chat in a narrow window, at a set width, rather than beside it. */
+    drawer: boolean;
   } = $props();
 
   const multi = $derived(machines.length > 1);
@@ -600,7 +603,11 @@
   />
 {/snippet}
 
-<aside class="relative flex shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground" style:width="{shownWidth}px" data-testid="sidebar">
+<aside
+  class="relative flex shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground {drawer ? 'w-72' : ''}"
+  style:width={drawer ? null : `${shownWidth}px`}
+  data-testid="sidebar"
+>
   <div class="title-bar title-bar-start @container flex h-13 shrink-0 items-center gap-2 px-4">
     <LinkerLogo class="size-5 shrink-0 text-foreground" />
     <span class="truncate text-sm font-medium tracking-tight">Linker-Edit</span>
@@ -849,21 +856,23 @@
     onCheckAppUpdate={checkForUpdates}
   />
 
-  <div
-    role="separator"
-    aria-orientation="vertical"
-    aria-label="Resize sidebar"
-    class="group/rail absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none [-webkit-app-region:no-drag]"
-    onpointerdown={startDrag}
-    onpointermove={moveDrag}
-    onpointerup={endDrag}
-    onpointercancel={endDrag}
-    ondblclick={() => saveWidth(DEFAULT_WIDTH)}
-  >
-    <span
-      class="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors {drag ? 'bg-primary/60' : 'group-hover/rail:bg-border'}"
-    ></span>
-  </div>
+  {#if !drawer}
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      class="group/rail absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none [-webkit-app-region:no-drag]"
+      onpointerdown={startDrag}
+      onpointermove={moveDrag}
+      onpointerup={endDrag}
+      onpointercancel={endDrag}
+      ondblclick={() => saveWidth(DEFAULT_WIDTH)}
+    >
+      <span
+        class="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors {drag ? 'bg-primary/60' : 'group-hover/rail:bg-border'}"
+      ></span>
+    </div>
+  {/if}
 </aside>
 
 {#if menu}
