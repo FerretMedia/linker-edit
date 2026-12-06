@@ -110,6 +110,8 @@ test("the sidebar is resized by dragging its edge, and keeps its width after a r
 test("a new thread starts without a project, like T3 Code, takes its draft along, shows as No project, and moves back to a project", async ({ page }) => {
   await page.goto("/");
   const sidebar = page.getByRole("navigation", { name: "Threads" });
+  // Ctrl+N picks the project from the sidebar's threads, so they must be in first.
+  await expect(sidebar.getByRole("button", { name: /, workspace$/ }).first()).toBeVisible();
 
   // A new thread asks what to build in its project; "or start without a project" takes the unsent draft along.
   await page.keyboard.press("ControlOrMeta+n");
