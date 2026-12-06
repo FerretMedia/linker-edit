@@ -49,8 +49,8 @@ const LOGO = "5f0c6a52-0d43-4c4e-9a0e-7a4f0e1c2b3d";
 /** The canUseTool the first query got, called the way the SDK calls it. */
 function canUseToolOf(calls: { options: Options }[]) {
   const canUseTool = calls[0]!.options.canUseTool!;
-  return (tool: string, input: Record<string, unknown>) =>
-    canUseTool(tool, input, { signal: signal(), suggestions: [], toolUseID: "t" } as unknown as Parameters<typeof canUseTool>[2]);
+  return (tool: string, input: Record<string, unknown>, toolUseID = "t") =>
+    canUseTool(tool, input, { signal: signal(), suggestions: [], toolUseID } as unknown as Parameters<typeof canUseTool>[2]);
 }
 
 describe("Claude session", () => {
@@ -148,7 +148,7 @@ describe("Claude session", () => {
           "t",
           { signal: signal() },
         );
-      return Object.assign(run, { approvals: collected.approvals });
+      return Object.assign(run, { approvals: collected.approvals, canUseTool: canUseToolOf(calls) });
     }
     const denied = (reason: unknown) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 
@@ -195,10 +195,16 @@ describe("Claude session", () => {
       expect(run.approvals.map(({ tool }) => tool)).toEqual(["Bash", "PowerShell"]);
     });
 
-    it("leaves the asking to canUseTool in ask mode, so a deletion asks once", async () => {
+    // Claude Code skips canUseTool for a call the user's own settings allow, such as Bash(rm:*).
+    it("asks before a deletion in ask mode too, and canUseTool doesn't ask about it again", async () => {
       const run = await hook(undefined, { mode: () => "ask" });
       expect(await run("Bash", { command: "rm -rf renders/old" })).toEqual({});
-      expect(run.approvals).toEqual([]);
+      expect(run.approvals.map(({ tool }) => tool)).toEqual(["Bash"]);
+      expect(await run.canUseTool("Bash", { command: "rm -rf renders/old" })).toMatchObject({ behavior: "allow" });
+      expect(run.approvals).toHaveLength(1);
+      // A deletion the hook didn't ask about still asks.
+      expect(await run.canUseTool("Bash", { command: "rm -rf renders/older" }, "u")).toMatchObject({ behavior: "allow" });
+      expect(run.approvals).toHaveLength(2);
     });
 
     it("keeps asking for the rest of a full-access turn after a switch to ask mode", async () => {
