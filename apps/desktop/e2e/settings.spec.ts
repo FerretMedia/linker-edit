@@ -87,3 +87,28 @@ for (const { width, height } of [
     }
   });
 }
+
+test("a theme paints both modes, stays after a reload, and T3 Code's own look comes back", async ({ page }) => {
+  await page.goto("/#settings/general");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const mode = (name: string) => settings.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name }).click();
+  const theme = (name: string) => settings.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name, exact: true });
+  const background = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--background").trim());
+
+  await mode("Light");
+  const t3CodeLight = await background();
+  await theme("Grove").click();
+  await expect(theme("Grove")).toBeChecked();
+  await expect.poll(background).toBe("oklch(0.972369 0.005497 157.15)");
+  await mode("Dark");
+  await expect.poll(background).toBe("oklch(0.260865 0.02152 162.75)");
+
+  await page.reload();
+  await expect(theme("Grove")).toBeChecked();
+  await expect.poll(background).toBe("oklch(0.260865 0.02152 162.75)");
+
+  await mode("Light");
+  await theme("T3 Code").click();
+  await expect(theme("T3 Code")).toBeChecked();
+  await expect.poll(background).toBe(t3CodeLight);
+});

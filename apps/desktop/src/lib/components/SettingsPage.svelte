@@ -29,7 +29,7 @@
   import { ROLES, rolesOf } from "#lib/roles.ts";
   import { resolveStatusLine, SETTINGS_SECTIONS, type SettingsSection } from "#lib/settings.ts";
   import { sidebarPrefs } from "#lib/sidebarPrefs.svelte.ts";
-  import { loadTheme, saveTheme, type Theme } from "#lib/theme.ts";
+  import { loadColorTheme, loadTheme, saveColorTheme, saveTheme, type Theme } from "#lib/theme.ts";
   import AgentsSettings from "./AgentsSettings.svelte";
   import ComputersStorageSettings from "./ComputersStorageSettings.svelte";
   import LinkerConnectSettings from "./LinkerConnectSettings.svelte";
@@ -39,6 +39,7 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SkillsList from "./SkillsList.svelte";
   import Switch from "./Switch.svelte";
+  import ThemePicker from "./ThemePicker.svelte";
 
   let {
     app,
@@ -111,6 +112,11 @@
   function pickTheme(next: Theme) {
     theme = next;
     saveTheme(next);
+  }
+  let colorTheme = $state(loadColorTheme());
+  function pickColorTheme(id: string) {
+    colorTheme = id;
+    saveColorTheme(id);
   }
 
   const status = $derived(resolveStatusLine(app.resolve));
@@ -367,9 +373,9 @@
             </SettingsGroup>
 
             <SettingsGroup title="Appearance">
-              <SettingsRow label="Theme" description="Kept per window, so each of your computers can have its own.">
+              <SettingsRow label="Mode" description="Kept per window, so each of your computers can have its own.">
                 <Segmented
-                  label="Theme"
+                  label="Mode"
                   options={[
                     { value: "system", label: "System" },
                     { value: "light", label: "Light" },
@@ -378,6 +384,11 @@
                   value={theme}
                   onChange={pickTheme}
                 />
+              </SettingsRow>
+              <SettingsRow label="Theme" description="T3 Code's color themes. Each has a light and a dark side, and the mode picks one. Kept per window too.">
+                {#snippet detail()}
+                  <div class="mt-3"><ThemePicker value={colorTheme} onChange={pickColorTheme} /></div>
+                {/snippet}
               </SettingsRow>
             </SettingsGroup>
 
