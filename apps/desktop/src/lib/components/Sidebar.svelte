@@ -137,20 +137,6 @@
     if (meta) send(meta.machineId, message);
   }
 
-  // The desktop app updates itself (appUpdate); `update` is the npm release, for `npx linker-edit`.
-  // After "Check for updates", the card also says when there's nothing new, for a few seconds.
-  let asked = $state(false);
-  $effect(() => {
-    if (!asked || app?.appUpdate?.status === "checking") return;
-    const timer = setTimeout(() => (asked = false), 6000);
-    return () => clearTimeout(timer);
-  });
-
-  function checkForUpdates() {
-    asked = true;
-    sendHere({ type: "check_app_update" });
-  }
-
   // A minute clock, like T3 Code's, and an exact tick when a snoozed thread wakes.
   let nowMs = $state(Date.now());
   $effect(() => {
@@ -653,16 +639,7 @@
       Beta
     </span>
     <!-- Beside macOS's traffic lights the version has no room; Settings shows it too. -->
-    {#if app?.appUpdate}
-      <button
-        type="button"
-        class="ml-auto rounded px-1 text-2xs text-muted-foreground transition-colors @max-[13.5rem]:hidden hover:bg-accent hover:text-foreground"
-        title="Check for updates"
-        onclick={checkForUpdates}
-      >
-        {app.version === "0.0.0" ? "dev" : releaseName(app.version)}
-      </button>
-    {:else if app}
+    {#if app}
       <span class="ml-auto text-2xs text-muted-foreground @max-[13.5rem]:hidden">{app.version === "0.0.0" ? "dev" : releaseName(app.version)}</span>
     {/if}
   </div>
@@ -884,14 +861,12 @@
   <SidebarFooter
     {app}
     machine={meta && multi ? (machineNames.get(meta.machineId) ?? null) : null}
-    {asked}
     {onSettings}
     {onBrands}
     {onLibrary}
     {onUsage}
     {onSignOut}
     send={sendHere}
-    onCheckAppUpdate={checkForUpdates}
   />
 
   {#if !drawer}

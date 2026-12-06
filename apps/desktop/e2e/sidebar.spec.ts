@@ -1,7 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { AppUpdate, ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // A project of this test's own, so the other specs running alongside don't touch its threads.
@@ -152,4 +153,71 @@ test("a new thread starts without a project, like T3 Code, takes its draft along
   await page.getByRole("listbox", { name: "Projects" }).getByRole("option").first().click();
   await expect(page.getByRole("heading", { name: /^What should we build in/ })).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveValue("Cut the intro");
+});
+
+test("the update button at the foot of the sidebar checks, shows the download, and restarts or waits for Resolve", async ({ page }) => {
+  const idle: AppUpdate = {
+    status: "idle",
+    currentVersion: "2026.1101.900",
+    availableVersion: null,
+    downloadedVersion: null,
+    percent: null,
+    notes: [],
+    checkedAt: null,
+    error: null,
+    downloadUrl: null,
+    notApplied: null,
+    waiting: false,
+  };
+  let appUpdate = idle;
+  const asked: ClientMessage["type"][] = [];
+  let toPage: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/ws/, (socket) => {
+    toPage = socket;
+    const server = socket.connectToServer();
+    socket.onMessage((data) => {
+      const message = JSON.parse(String(data)) as ClientMessage;
+      if (message.type.endsWith("_app_update")) asked.push(message.type);
+      else server.send(data);
+    });
+    server.onMessage((data) => {
+      const message = JSON.parse(String(data)) as ServerMessage;
+      if (message.type === "snapshot") message.state.appUpdate = appUpdate;
+      if (message.type === "meta" || (message.type === "meta_patch" && "appUpdate" in message.meta)) message.meta.appUpdate = appUpdate;
+      socket.send(JSON.stringify(message));
+    });
+  });
+  const play = (next: Partial<AppUpdate>) => {
+    appUpdate = { ...idle, ...next };
+    toPage!.send(JSON.stringify({ type: "meta_patch", meta: { appUpdate } } satisfies ServerMessage));
+  };
+
+  await page.goto("/");
+  const button = page.getByTestId("sidebar-update-button");
+  await expect(page.getByTestId("sidebar").getByText("dev", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("sidebar").getByRole("button", { name: "dev" })).toHaveCount(0);
+
+  await expect(button).toHaveAccessibleName("Check for updates");
+  await button.click();
+  await expect(button).toHaveAccessibleName("Checking for updates…");
+  await page.mouse.move(600, 300);
+  play({ status: "up-to-date" });
+  await expect(page.getByRole("dialog", { name: "Linker-Edit is up to date" })).toContainText("2026.11.01 is the newest.");
+
+  play({ status: "downloading", availableVersion: "2026.1205.1430", percent: 42 });
+  await expect(button).toBeDisabled();
+  await button.click({ force: true });
+
+  const notes = ["Faster renders", "Undo for deletes"];
+  play({ status: "downloaded", availableVersion: "2026.1205.1430", downloadedVersion: "2026.1205.1430", percent: 100, notes });
+  await button.hover();
+  const popover = page.getByRole("dialog", { name: "Update ready to install" });
+  await expect(popover.getByRole("listitem")).toHaveText(notes);
+  await button.click();
+
+  play({ status: "downloaded", availableVersion: "2026.1205.1430", downloadedVersion: "2026.1205.1430", percent: 100, notes, waiting: true });
+  await expect(page.getByRole("dialog", { name: "Updating when Resolve is free" })).toBeVisible();
+  await button.click();
+
+  await expect.poll(() => asked).toEqual(["check_app_update", "install_app_update", "cancel_app_update"]);
 });
