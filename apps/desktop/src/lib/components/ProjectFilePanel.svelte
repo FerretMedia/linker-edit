@@ -1,30 +1,32 @@
+<script lang="ts" module>
+  // What the user typed by project, and the text on disk it started from; none follows the disk, so the agent's turns
+  // show. Kept out here: closing the panel, another tab or resizing the window unmounts it, and the text must stay.
+  const edits = $state<Record<string, { draft: string; basis: string }>>({});
+</script>
+
 <script lang="ts">
   let {
     file,
     onSave,
   }: {
     /** PROJECT.md as it is on disk; null while it loads. */
-    file: { file: string; text: string } | null;
+    file: { projectId: string; file: string; text: string } | null;
     onSave: (text: string) => void;
   } = $props();
 
-  // What the user typed since the text on disk last changed; null follows the disk, so the agent's turns show.
-  let draft = $state<string | null>(null);
-  let basis = $state<string | null>(null);
+  const edit = $derived(file && edits[file.projectId]);
   const saved = $derived(file?.text ?? "");
-  const text = $derived(draft ?? saved);
-  const changed = $derived(draft !== null && draft !== saved);
+  const text = $derived(edit?.draft ?? saved);
+  const changed = $derived(!!edit && edit.draft !== saved);
   // The file changed on disk under an edit: the agent wrote it in a turn.
-  const overtaken = $derived(changed && basis !== null && basis !== saved);
+  const overtaken = $derived(changed && edit?.basis !== saved);
 
-  function edit(value: string) {
-    if (draft === null) basis = saved;
-    draft = value;
+  function change(value: string) {
+    if (file) edits[file.projectId] = { draft: value, basis: edit?.basis ?? saved };
   }
 
   function reset() {
-    draft = null;
-    basis = null;
+    if (file) delete edits[file.projectId];
   }
 
   function save() {
@@ -49,7 +51,7 @@
       aria-label="Project file"
       placeholder={"Nothing yet. The agent writes it when it learns what the video is, or start it yourself:\n\n# Working title\n\n## Brief\nWhat the video is about, who it's for, what must be in it."}
       value={text}
-      oninput={(event) => edit(event.currentTarget.value)}
+      oninput={(event) => change(event.currentTarget.value)}
       onkeydown={(event) => {
         if (event.key === "s" && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();

@@ -178,7 +178,7 @@
       event.preventDefault();
       if (usage) closeSettings();
       else location.hash = "#usage";
-    } else if (event.key === "Escape" && (library || brands) && !document.querySelector("dialog[open]")) {
+    } else if (event.key === "Escape" && (library || brands) && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
       closeSettings();
     }
   }

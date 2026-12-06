@@ -122,8 +122,8 @@
 
 <svelte:window
   onpointerdown={(event) => menu && !root.contains(event.target as Node) && (menu = false)}
-  onkeydown={(event) => {
-    // preventDefault() suppresses an ancestor <dialog>'s native Escape cancel.
+  onkeydowncapture={(event) => {
+    // Before the page's own Escape; preventDefault() also suppresses an ancestor <dialog>'s native Escape cancel.
     if (event.key === "Escape" && menu) {
       event.preventDefault();
       menu = false;

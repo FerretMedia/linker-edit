@@ -367,7 +367,11 @@
                     maxlength="80"
                     {@attach (input) => input.focus()}
                     bind:value={creating.name}
-                    onkeydown={(event) => event.key === "Escape" && (creating = null)}
+                    onkeydown={(event) => {
+                      if (event.key !== "Escape") return;
+                      event.preventDefault();
+                      creating = null;
+                    }}
                   />
                   <select class="{field} flex-none sm:w-48" aria-label="New {COLLECTION_LABEL[kind].lower} in" bind:value={creating.parentId}>
                     {#each places(kind) as option (option.id)}

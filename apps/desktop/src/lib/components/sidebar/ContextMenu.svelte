@@ -102,7 +102,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} onpointerdown={onPointerDown} onblur={() => !submenu && onClose()} onresize={() => !submenu && onClose()} />
+<svelte:window onkeydowncapture={onKeydown} onpointerdown={onPointerDown} onblur={() => !submenu && onClose()} onresize={() => !submenu && onClose()} />
 
 <div
   bind:this={menu}
