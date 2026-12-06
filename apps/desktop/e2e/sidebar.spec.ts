@@ -115,6 +115,11 @@ test("a new thread starts without a project, like T3 Code, takes its draft along
   await page.keyboard.press("ControlOrMeta+n");
   await expect(page.getByRole("heading", { name: /^What should we build in/ })).toBeVisible();
   await page.getByRole("textbox").fill("Plan a teaser");
+  // AltGr is Ctrl+Alt on Windows: AltGr+N types ń on a Polish keyboard, and is no Ctrl+Alt+N.
+  const typed = await page.getByRole("textbox").evaluate((box) =>
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "ń", code: "KeyN", ctrlKey: true, altKey: true, modifierAltGraph: true, bubbles: true, cancelable: true })),
+  );
+  expect(typed).toBe(true);
   await page.getByRole("button", { name: "or start without a project" }).click();
   await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveValue("Plan a teaser");
