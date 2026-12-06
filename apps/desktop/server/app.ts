@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -330,6 +331,8 @@ export function createApp(options: AppOptions) {
   const projects = new Map<string, ProjectState>();
   const threads = new Map<string, { thread: Thread; projectId: string }>();
   const clients = new Map<Client, { threadId: string | null }>();
+  // Each thread's changes, by its id, for programs that wait on it through /mcp.
+  const threadChanges = new EventEmitter().setMaxListeners(0);
   const previews = createTemplatePreviews({
     render: (args) => (options.gimp ? options.gimp.preview(args) : Promise.reject(new Error("This Linker-Edit has no GIMP."))),
     canRender: () => options.gimp?.status().state === "found",
@@ -485,7 +488,10 @@ export function createApp(options: AppOptions) {
         if (preview.state === "ready" && previewProject === projectId) preview = { ...preview, outdated: true };
         await publishHistory(projectId);
       },
-      changed: sendMeta,
+      changed() {
+        sendMeta();
+        threadChanges.emit(saved.id);
+      },
       item: (item) => sendItem(saved.id, item),
       refused(text, reason) {
         for (const [client, view] of clients) {
@@ -1203,6 +1209,44 @@ export function createApp(options: AppOptions) {
     threads.delete(threadId);
     store.deleteThread(projects.get(entry.projectId)!.saved, threadId);
     moveViewers(threadId, entry.projectId);
+  }
+
+  /** Resolves once done() holds, checked whenever the thread changes, or after timeoutMs. */
+  function whenThread(threadId: string, done: () => boolean, timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        threadChanges.off(threadId, check);
+        resolve();
+      };
+      const check = () => {
+        if (done()) finish();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      threadChanges.on(threadId, check);
+      check();
+    });
+  }
+
+  /**
+   * Sends another program's message as the composer would, and says whether it started a turn, steered one or was
+   * queued. Returns once the message is in the chat or the queue, or the turn waits for the user before it starts;
+   * throws why it was refused. A thread made for the message (fresh) that it leaves empty is removed, unless someone
+   * is looking at it.
+   */
+  async function deliver(thread: Thread, text: string, fresh: boolean): Promise<"turn" | FollowUp> {
+    const how = thread.busy ? followUp : "turn";
+    let refusal: string | null | undefined;
+    void thread.send(text, { mode: followUp }).then((reason) => {
+      refusal = reason;
+      const viewed = [...clients.values()].some((view) => view.threadId === thread.id);
+      if (reason !== null && fresh && thread.empty && !viewed) removeThread(thread.id);
+      threadChanges.emit(thread.id);
+    });
+    // Starting a turn checks Resolve first, which can take a while.
+    await whenThread(thread.id, () => refusal !== undefined || thread.summary().waiting, 45_000);
+    if (refusal != null) throw new Error(refusal || "The message wasn't sent.");
+    return how;
   }
 
   async function publishHistory(projectId: string, client?: Client) {
@@ -2766,6 +2810,24 @@ export function createApp(options: AppOptions) {
 
   return {
     version: options.version,
+    /** What other programs on this computer drive Linker-Edit with, through /mcp; see control.ts. */
+    control: {
+      version: options.version,
+      projects: summaries,
+      /** A thread in a project shown here. */
+      thread(threadId: string): Thread | undefined {
+        const entry = threads.get(threadId);
+        return entry && shows(projects.get(entry.projectId)!.saved.kind) ? entry.thread : undefined;
+      },
+      /** A new thread in the project, or its untouched one, with the message sent. */
+      async start(projectId: string, text: string): Promise<Thread> {
+        const thread = newThread(projectId);
+        await deliver(thread, text, true);
+        return thread;
+      },
+      send: (thread: Thread, text: string) => deliver(thread, text, false),
+      whenThread,
+    },
     connect(client: Client): () => void {
       clients.set(client, { threadId: defaultThread() });
       sendSnapshot(client);
