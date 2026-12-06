@@ -69,7 +69,7 @@ export function claudeExecutable(): string | null {
   return null;
 }
 
-/** The Codex CLI that @openai/codex-sdk runs, started through its Node launcher so every platform finds its binary. */
+/** The npm launcher of the Codex CLI that @openai/codex-sdk runs. Its package holds the binary for each computer. */
 function codexLauncher(): string {
   return createRequire(fileURLToPath(import.meta.resolve("@openai/codex-sdk"))).resolve("@openai/codex/bin/codex.js");
 }
@@ -103,7 +103,10 @@ export type CodexRequest = (method: string, params: unknown) => Promise<unknown>
 
 /** Starts `codex app-server`, initializes it over its line-delimited JSON-RPC, hands its requests to use, and stops it. */
 export async function withCodexAppServer<T>(version: string, use: (request: CodexRequest) => Promise<T>, timeoutMs = CLI_TIMEOUT_MS): Promise<T> {
-  const child = spawn(process.execPath, [codexLauncher(), "app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  // Not through the launcher: it starts codex.exe without hiding it, so Windows opens a terminal window.
+  const codex = codexExecutable();
+  if (!codex) throw new Error("Codex doesn't come with Linker-Edit on this computer.");
+  const child = spawn(codex, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   let nextId = 0;
   const failAll = (error: Error) => {

@@ -51,7 +51,10 @@ import { createStudy } from "./study/study.ts";
 import { findFfmpeg, prepareTools, toolsReady } from "./transcribe/tools.ts";
 import { createTranscriber } from "./transcribe/transcriber.ts";
 import { isNewer, latestVersion, VERSION } from "./updates.ts";
+import { hideChildWindows } from "./windowsHide.ts";
 import { createUsage } from "./usage/summary.ts";
+
+if (process.platform === "win32") hideChildWindows();
 
 const config = loadConfigOrExit();
 
