@@ -770,7 +770,7 @@ export interface AppMeta {
   approvalMode: ApprovalMode;
   /** This computer's threads settle by themselves after this many days without activity; null never. */
   autoSettleAfterDays: number | null;
-  /** What a message sent while the agent works does. Missing from older servers, which steer. */
+  /** What a message sent while the agent works does. Missing from older servers, which drop it. */
   followUp?: FollowUp;
   /** This thread's turn is running. */
   busy: boolean;

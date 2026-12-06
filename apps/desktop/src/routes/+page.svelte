@@ -43,6 +43,7 @@
   import TurnSteps from "#lib/components/TurnSteps.svelte";
   import UsagePage from "#lib/components/usage/UsagePage.svelte";
   import WorkingIndicator from "#lib/components/WorkingIndicator.svelte";
+  import { olderServer, takesMessageNow } from "#lib/appState.ts";
   import { ServerConnection } from "#lib/connection.svelte.ts";
   import { compactSuggested } from "#lib/context.ts";
   import { Host } from "#lib/host.ts";
@@ -228,7 +229,7 @@
   const thread = $derived(project?.threads.find((candidate) => candidate.id === app?.threadId) ?? null);
   const rendering = $derived(app?.preview.state === "rendering");
   const canSend = $derived(
-    server.connected && !!app?.threadId && (!app.blocked || app.blocked.canSend === true) && !rendering && draft.trim().length > 0,
+    server.connected && !!app?.threadId && (!app.blocked || app.blocked.canSend === true) && !rendering && takesMessageNow(app) && draft.trim().length > 0,
   );
   let now = $state(Date.now());
   // The cache expiry the user switched to sending the full chat for.
@@ -492,6 +493,8 @@
     stickToBottom = true;
   }
 
+  /** Whether the open machine can start a thread without a project. */
+  const startsChats = $derived(!!app && !olderServer(app));
   /** A thread without a project, on the machine given or the open one. */
   function startChat(machineId = active?.id) {
     if (machineId) sendAndOpen(machineId, { type: "new_chat" });
@@ -761,10 +764,12 @@
                   Linker account
                 </button>
               {/if}
-              <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={() => startChat()}>
-                <MessageSquareDashed class="size-4" />
-                Start without a project
-              </button>
+              {#if startsChats}
+                <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={() => startChat()}>
+                  <MessageSquareDashed class="size-4" />
+                  Start without a project
+                </button>
+              {/if}
               <button type="button" class="text-xs text-primary hover:underline" onclick={() => openSettings("general")}>
                 Change what {app.computer} is for
               </button>
@@ -775,7 +780,7 @@
           <div class="grid flex-1 place-items-center px-8 py-12">
             <div class="flex w-full max-w-lg flex-col items-center text-center">
               <h2 class="text-lg font-semibold tracking-tight">What should we work on?</h2>
-              <p class="mt-1 text-sm text-muted-foreground">Add a project, or start without one.</p>
+              <p class="mt-1 text-sm text-muted-foreground">{startsChats ? "Add a project, or start without one." : "Add a project."}</p>
               <div class="mt-6 flex justify-center gap-2">
                 <button
                   type="button"
@@ -785,10 +790,12 @@
                   <Plus class="size-4" />
                   Add project
                 </button>
-                <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={() => startChat()}>
-                  <MessageSquareDashed class="size-4" />
-                  Start without a project
-                </button>
+                {#if startsChats}
+                  <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={() => startChat()}>
+                    <MessageSquareDashed class="size-4" />
+                    Start without a project
+                  </button>
+                {/if}
               </div>
             </div>
           </div>
@@ -829,7 +836,7 @@
                     current={project && project.kind !== "chat" ? project : null}
                     onPick={moveToProject}
                     onAddProject={() => (dialog = { kind: "add" })}
-                    onStartWithoutProject={() => moveToProject(null)}
+                    onStartWithoutProject={startsChats ? () => moveToProject(null) : undefined}
                   />
                   {#if canStartVideo}
                     <button

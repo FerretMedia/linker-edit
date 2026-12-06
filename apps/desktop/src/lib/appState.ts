@@ -4,6 +4,15 @@ import type { AppState, ProjectSummary, ServerMessage } from "#shared/protocol.t
 /** A server of another version may send no kind, or one this page doesn't know; see parseProjectKind. */
 const withKinds = (projects: ProjectSummary[]) => projects.map((project) => ({ ...project, kind: parseProjectKind(project) }));
 
+/**
+ * A server from v2026.12.04 or before, which sends no followUp: it drops a message sent while its agent works, and has
+ * no threads without a project.
+ */
+export const olderServer = (app: Pick<AppState, "followUp">) => app.followUp === undefined;
+
+/** Whether a message sent now reaches the agent, queued or steered while it works. */
+export const takesMessageNow = (app: Pick<AppState, "busy" | "followUp">) => !app.busy || !olderServer(app);
+
 /** Folds one server message into the client's copy of the app state, in place where it can. */
 export function applyServerMessage(state: AppState | null, message: ServerMessage): AppState | null {
   if (message.type === "snapshot") return { ...message.state, projects: withKinds(message.state.projects) };

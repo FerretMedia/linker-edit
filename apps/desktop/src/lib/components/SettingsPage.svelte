@@ -431,7 +431,7 @@
               {/if}
             </SettingsGroup>
 
-            <!-- Older Linker-Edits always steer. -->
+            <!-- Older Linker-Edits neither queue nor steer: they drop a message sent while the agent works. -->
             {#if app.followUp}
               <SettingsGroup title="Chat">
                 <SettingsRow

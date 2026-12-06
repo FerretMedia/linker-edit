@@ -30,7 +30,8 @@
     current: DraftHeroProject | null;
     onPick: (projectId: string) => void;
     onAddProject: () => void;
-    onStartWithoutProject: () => void;
+    /** Missing when the server can't start a thread without a project. */
+    onStartWithoutProject?: () => void;
   } = $props();
 
   const ADD = "add-project";
@@ -135,9 +136,11 @@
   {/if}
   <p class="mt-2 flex h-6 w-full items-center justify-center text-sm">
     {#if current}
-      <button type="button" class="{inlineButton} text-muted-foreground hover:text-foreground" title={shortcut} onclick={onStartWithoutProject}>
-        or start without a project
-      </button>
+      {#if onStartWithoutProject}
+        <button type="button" class="{inlineButton} text-muted-foreground hover:text-foreground" title={shortcut} onclick={onStartWithoutProject}>
+          or start without a project
+        </button>
+      {/if}
     {:else if projects.length > 0}
       {@render picker()}
     {/if}
