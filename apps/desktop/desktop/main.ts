@@ -19,6 +19,7 @@ import {
 } from "electron";
 import type { Computers, DesktopToServer, ServerToDesktop } from "../shared/protocol.ts";
 import { RELEASES_URL } from "../shared/release-name.ts";
+import { canReplaceApp, createMacUpdater } from "./macUpdater.ts";
 import { legacyUpdate } from "./update-state.ts";
 import { createUpdates, type Updates } from "./updater.ts";
 
@@ -290,20 +291,22 @@ function tail(log: string): string {
  * once nothing is busy with Resolve. LINKER_EDIT_UPDATE_FEED points it at another feed, for scripts/update-smoke.ts.
  */
 async function keepUpToDate(window: BrowserWindow, serverLog: string) {
-  const { autoUpdater } = (await import("electron-updater")).default;
+  const log = path.join(app.getPath("logs"), "updates.log");
+  // The .app the binary is in, on macOS.
+  const macApp = process.platform === "darwin" ? path.resolve(process.execPath, "..", "..", "..") : null;
+  const updater = macApp ? await createMacUpdater(macApp, log) : (await import("electron-updater")).default.autoUpdater;
   const feed = process.env.LINKER_EDIT_UPDATE_FEED;
   if (feed) {
-    autoUpdater.setFeedURL({ provider: "generic", url: feed });
+    updater.setFeedURL({ provider: "generic", url: feed });
     // A test feed has no blockmaps to download only what changed.
-    autoUpdater.disableDifferentialDownload = true;
+    updater.disableDifferentialDownload = true;
   }
   const record = path.join(app.getPath("userData"), "update-install.json");
-  const log = path.join(app.getPath("logs"), "updates.log");
   updates = createUpdates({
-    updater: autoUpdater,
+    updater,
     currentVersion: app.getVersion(),
-    // An unsigned Mac app can't replace itself, so macOS only says where to get the new version.
-    canInstall: process.platform !== "darwin",
+    // A Mac app that can't replace itself only says where to get the new version.
+    canInstall: !macApp || canReplaceApp(macApp),
     releasesUrl: RELEASES_URL,
     readRecord() {
       try {

@@ -8,7 +8,8 @@
 // 3. The "installer" is made-up bytes that can't run, so the app starts again on the old version: it must say the
 //    update didn't install.
 //
-// On macOS the app can't install by itself (unsigned), so only step 1 runs and it must offer a download link.
+// On macOS the update is a real one instead: a copy of the app with the next version, signed ad hoc and zipped as
+// releases do. The app must open again on that version, and the app in release/ stays on it.
 // On Linux run it under xvfb-run. It leaves nothing behind but what Electron keeps in the app's own folders.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -85,17 +86,36 @@ console.log(`App ${app.binary} (${app.version}); the feed offers ${next}. Workin
 // The feed: electron-updater's generic provider reads latest*.yml next to the files it lists.
 const feedDir = path.join(tmp, "feed");
 fs.mkdirSync(feedDir);
-const ext = process.platform === "win32" ? "exe" : process.platform === "darwin" ? "zip" : "AppImage";
-const file = `Linker-Edit-${next}.${ext}`;
-// An "installer" that runs and does nothing. Bytes that can't run would make electron-updater try again through
-// elevate.exe on Windows, which asks for admin rights.
-const bytes =
+
+/** The update for macOS, as a release has it: the app with the next version, signed ad hoc again and zipped. */
+function macUpdate(zip: string) {
+  const run = (command: string, ...args: string[]) => {
+    const result = spawnSync(command, args, { encoding: "utf8" });
+    if (result.status !== 0) fail(`${command} ${args.join(" ")} failed: ${result.stderr}`);
+  };
+  const copy = path.join(tmp, "next", "Linker-Edit.app");
+  run("ditto", path.join(app.resources, "..", ".."), copy);
+  const pkg = path.join(copy, "Contents", "Resources", "app", "package.json");
+  fs.writeFileSync(pkg, JSON.stringify({ ...JSON.parse(fs.readFileSync(pkg, "utf8")), version: next }, null, 2));
+  const plist = path.join(copy, "Contents", "Info.plist");
+  for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) run("plutil", "-replace", key, "-string", next, plist);
+  run("codesign", "--force", "--deep", "--sign", "-", copy);
+  run("ditto", "-c", "-k", "--keepParent", copy, zip);
+}
+
+const file =
   process.platform === "win32"
-    ? fs.readFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "whoami.exe"))
-    : process.platform === "linux"
-      ? Buffer.from(`#!/bin/sh\nexit 0\n# ${randomBytes(1024 * 1024).toString("hex")}\n`)
-      : randomBytes(2 * 1024 * 1024);
-fs.writeFileSync(path.join(feedDir, file), bytes);
+    ? `Linker-Edit-${next}.exe`
+    : process.platform === "darwin"
+      ? `Linker-Edit-${next}-mac-${process.arch}.zip`
+      : `Linker-Edit-${next}.AppImage`;
+const feedFile = path.join(feedDir, file);
+if (process.platform === "darwin") macUpdate(feedFile);
+// Elsewhere an "installer" that runs and does nothing. Bytes that can't run would make electron-updater try again
+// through elevate.exe on Windows, which asks for admin rights.
+else if (process.platform === "win32") fs.copyFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "whoami.exe"), feedFile);
+else fs.writeFileSync(feedFile, `#!/bin/sh\nexit 0\n# ${randomBytes(1024 * 1024).toString("hex")}\n`);
+const bytes = fs.readFileSync(feedFile);
 const sha512 = createHash("sha512").update(bytes).digest("base64");
 const channel = process.platform === "win32" ? "latest" : process.platform === "darwin" ? "latest-mac" : process.arch === "arm64" ? "latest-linux-arm64" : "latest-linux";
 fs.writeFileSync(
@@ -175,6 +195,14 @@ function logs(): string {
 
 function cleanUp() {
   stop(running);
+  // What runs from the app's folder: the servers the apps started, and on macOS the app the update opened.
+  for (const line of leftovers()) {
+    try {
+      process.kill(Number.parseInt(line, 10), "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
   feed.close();
   fs.rmSync(record, { force: true });
   fs.rmSync(folders.updaterCache, { recursive: true, force: true });
@@ -241,7 +269,8 @@ function leftovers(): string[] {
     const script = `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith('${app.dir.replace(/'/g, "''")}', 'OrdinalIgnoreCase') } | ForEach-Object { "$($_.Id) $($_.Path)" }`;
     return spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).stdout.split(/\r?\n/).filter(Boolean);
   }
-  return spawnSync("pgrep", ["-af", app.dir], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  // macOS's pgrep -a means something else; -l with -f lists the command lines there.
+  return spawnSync("pgrep", [process.platform === "darwin" ? "-lf" : "-af", app.dir], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
 }
 
 if (leftovers().length) fail(`Linker-Edit already runs from ${app.dir}; quit it first. Only one copy runs at a time.\n${leftovers().join("\n")}`);
@@ -254,18 +283,6 @@ const quitEarly = (code: number | null) => {
 };
 first.once("exit", quitEarly);
 let socket: WebSocket | null = null;
-
-if (process.platform === "darwin") {
-  await check("The update is offered as a download", async () => {
-    const found = await waitForUpdate((update) => update.status === "available", 120_000);
-    if (found.update.availableVersion !== next || !found.update.downloadUrl) throw new Error(JSON.stringify(found.update));
-    found.socket.close();
-  });
-  first.off("exit", quitEarly);
-  cleanUp();
-  console.log("\nThe update was offered. macOS apps without a Developer ID can't install by themselves, so that's all here.");
-  process.exit(0);
-}
 
 await check("The page sees the update downloaded, with its notes", async () => {
   // The app looks 15 seconds after it starts.
@@ -280,12 +297,25 @@ await check("The page sees the update downloaded, with its notes", async () => {
 await check("Restart to update stops the server and quits", async () => {
   socket!.send(JSON.stringify({ type: "install_app_update" }));
   await exited(first, 30_000);
+  // On macOS the new app may be running from the app's folder already, and deletes the record once it is.
+  if (process.platform === "darwin") return;
   // The installer the app started may still be starting; what matters is that nothing of the app holds its files.
   const left = leftovers().filter((line) => !line.includes(file));
   if (left.length) throw new Error(`Still running from the app's folder:\n${left.join("\n")}`);
   const kept = JSON.parse(fs.readFileSync(record, "utf8")) as { from: string; to: string };
   if (kept.from !== app.version || kept.to !== next) throw new Error(`The install record says ${JSON.stringify(kept)}.`);
 });
+
+if (process.platform === "darwin") {
+  await check("It opens again on the new version", async () => {
+    const found = await waitForUpdate((update) => update.currentVersion === next || update.notApplied !== null, 120_000);
+    found.socket.close();
+    if (found.update.currentVersion !== next) throw new Error(`It came back on ${found.update.currentVersion}.`);
+  });
+  cleanUp();
+  console.log("\nUpdates work: downloaded, installed on request with the server stopped, and the app opened again on the new version.");
+  process.exit(0);
+}
 
 await check("Started again on the old version, it says the update didn't install", async () => {
   launch("second-run");

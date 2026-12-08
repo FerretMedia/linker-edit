@@ -731,8 +731,8 @@ export interface DesktopUpdateState {
   /** What went wrong, for the "error" status, or an install that failed with an update still downloaded. */
   error: string | null;
   /**
-   * The release page, when the app can't install it by itself: unsigned Mac apps can't replace themselves, so
-   * the update is downloaded by hand.
+   * The release page, when the app can't install it by itself, such as a Mac app run from its disk image: the
+   * update is downloaded by hand.
    */
   downloadUrl: string | null;
   /** An install of this version was started, but the app came back on the old version. */

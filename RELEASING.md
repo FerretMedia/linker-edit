@@ -26,6 +26,7 @@ The app's `package.json` stays at `0.0.0`; the version is only stamped into what
 - `apps/desktop/desktop/updater.ts` drives electron-updater. `apps/desktop/desktop/update-state.ts` moves its state from status to status, like T3 Code's update machine: checking, available, downloading, downloaded, up to date, error.
 - The app sends that state to its server over IPC (`apps/desktop/server/appUpdate.ts`), and the server shows it to every page. A page on another of your computers shows that computer's update and can restart it.
 - *Restart to update* waits until nothing is busy with Resolve: no turn, render or open. Then the app stops the server and everything it started (the agents, ffmpeg, the helpers running the app's own binary), because any of them still running keeps the installer from replacing its files. Then it runs the installer silently, which opens the app again.
+- macOS works differently, because electron-updater's Mac updater installs through Squirrel.Mac, which refuses an app without a Developer ID. `apps/desktop/desktop/macUpdater.ts` checks and downloads through electron-updater all the same, then unpacks the release's zip for the Mac's architecture and checks its version. Once the app has quit, a shell script moves the new app in place of the old one, and puts the old one back if that fails. An app on the disk image, translocated by macOS (opened straight from Downloads), or in a folder the user can't write to can't replace itself; its sidebar links to the download.
 - Before installing, it writes `update-install.json` in the app's data folder. If the app comes back on the old version, the sidebar says the update didn't install and offers to try again or download it.
 - Its log is `updates.log`, next to `server.log`.
 
@@ -47,14 +48,12 @@ In the installed app, Electron starts the server as Node (`ELECTRON_RUN_AS_NODE`
 
 ## Signing
 
-Releases build unsigned for now: Windows shows SmartScreen on first launch, and Mac builds are signed ad hoc, so macOS asks once and can't install updates by itself (the sidebar links to the download instead). To sign, add these repository secrets and the next release uses them:
+Releases build unsigned for now: Windows shows SmartScreen on first launch, and Mac builds are signed ad hoc, so macOS asks once. To sign, add these repository secrets and the next release uses them:
 
 | Secret | For |
 | --- | --- |
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | The code signing certificate (`.p12`, base64) and its password. A Developer ID Application certificate on macOS, or an Authenticode one on Windows. |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Notarizing the Mac app, so macOS opens it without asking. |
-
-With a Developer ID, Mac apps can update themselves too: set `canInstall` to true on macOS in `apps/desktop/desktop/main.ts`.
 
 ## One-time npm setup
 
