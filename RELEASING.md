@@ -29,7 +29,7 @@ The app's `package.json` stays at `0.0.0`; the version is only stamped into what
 - Before installing, it writes `update-install.json` in the app's data folder. If the app comes back on the old version, the sidebar says the update didn't install and offers to try again or download it.
 - Its log is `updates.log`, next to `server.log`.
 
-Before a release that changes any of this, run the update smoke test (see the README's Testing section). CI runs it on Linux.
+Before a release that changes any of this, run the update smoke test (see the README's Testing section). CI runs it on Linux, Windows and macOS.
 
 Before a release that changes how Linker-Edit drives Resolve (`apps/desktop/server/resolve/`), run `npm run test:resolve`, which checks each tool in the real Resolve Studio on this computer, and `npm run test:live` against a scratch project.
 
@@ -75,4 +75,4 @@ A newer Resolve may add tools to its MCP server. Agents don't get a new tool unt
 
 ## Merging
 
-The CI job `Check` passes only when every other CI job passed: `npm run check` (lint, unused code, typecheck and unit tests) on Linux and Windows, e2e, installing and starting the packed npm package, and building and starting the Linux desktop app. It's the one check to require for `main`, so adding or splitting jobs never needs a change to the merge rules.
+The CI job `Check` passes only when every other CI job passed: `npm run check` (lint, unused code, typecheck and unit tests) on Linux and Windows, e2e, installing and starting the packed npm package, building and starting the Linux desktop app, and trying its updates on Linux, Windows and macOS. It's the one check to require for `main`, so adding or splitting jobs never needs a change to the merge rules.
