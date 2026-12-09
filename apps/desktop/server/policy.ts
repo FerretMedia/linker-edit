@@ -40,7 +40,7 @@ const RESOLVE_LOOK_WRITES = new Set(["update_dctl", "generate_lut"]);
  * scripts that delete ask in every mode; the rest run like any other change, so they ask, showing the script,
  * only in "ask" mode.
  */
-export const RUN_SCRIPT = "run_script";
+const RUN_SCRIPT = "run_script";
 
 /**
  * Starts Resolve and leaves it at its Project Manager, and connecting while Resolve boots can leave it without
@@ -52,7 +52,7 @@ const LAUNCH_RESOLVE = "launch_resolve";
  * Resolve's own MCP tools agents never get: launching it, scripts with full system access and deleting
  * LUTs. Unknown tools from a newer Resolve land here too, until they're reviewed.
  */
-export function isDeniedResolveTool(tool: string): boolean {
+function isDeniedResolveTool(tool: string): boolean {
   return !RESOLVE_READS.has(tool) && !RESOLVE_LOOK_WRITES.has(tool) && tool !== RUN_SCRIPT;
 }
 

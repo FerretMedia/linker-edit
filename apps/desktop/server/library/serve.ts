@@ -30,8 +30,6 @@ const PLAYABLE: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-export const isPlayable = (file: string) => path.extname(file).toLowerCase() in PLAYABLE;
-
 /** Is target inside root (not root itself)? Both already resolved; Windows compares without case. */
 export function isInside(root: string, target: string): boolean {
   const relative = path.relative(root, target);
@@ -59,7 +57,3 @@ export function libraryFile(folders: LibraryFolder[], folderId: string, rel: str
     return null;
   }
 }
-
-/** "/library/<id>/<path>" for a file, each part encoded. */
-export const libraryUrl = (folderId: string, rel: string) =>
-  `/library/${encodeURIComponent(folderId)}/${rel.split("/").map(encodeURIComponent).join("/")}`;

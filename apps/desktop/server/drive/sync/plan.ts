@@ -8,12 +8,12 @@ import { FOLDER_TYPE, type DriveChange } from "../client.ts";
  * Paths are relative to the project folder, with forward slashes.
  */
 
-export interface RemoteFolder {
+interface RemoteFolder {
   name: string;
   parent: string;
 }
 
-export interface RemoteFile {
+interface RemoteFile {
   name: string;
   parent: string;
   md5: string;
@@ -148,7 +148,7 @@ export function remotePaths(tree: RemoteTree, root: string): RemoteView {
 }
 
 /** Where this computer's copy of a file changed on both sides goes: "<name> (from <computer>)<ext>". */
-export function conflictCopy(file: string, computer: string, taken: (file: string) => boolean): string {
+function conflictCopy(file: string, computer: string, taken: (file: string) => boolean): string {
   const dir = path.posix.dirname(file);
   const ext = path.posix.extname(file);
   const stem = path.posix.basename(file, ext);

@@ -66,7 +66,7 @@ type Case = `${SinceBase}/${SinceBase}` | Exclude<`${NoBase}/${NoBase}`, "absent
  * side knew the other had) it is new or absent. Where both changed, Linker wins and this computer's copy goes to the
  * bin; a change wins over a delete.
  */
-export const PLAN: Record<Case, Action> = {
+const PLAN: Record<Case, Action> = {
   "same/same": "keep",
   "same/changed": "pull",
   "same/gone": "remove_local",
@@ -202,8 +202,6 @@ export interface SkillSyncOptions {
   changed(): void;
   now?: () => Date;
 }
-
-export type SkillSyncService = ReturnType<typeof createSkillSync>;
 
 export function createSkillSync(options: SkillSyncOptions) {
   const { api } = options;

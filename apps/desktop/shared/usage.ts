@@ -14,14 +14,14 @@ export interface UsageAmount {
   totalTokens: number;
 }
 
-export interface UsageProviderTotals extends UsageAmount {
+interface UsageProviderTotals extends UsageAmount {
   provider: UsageProvider;
   sessions: number;
   costShare: number;
   tokenShare: number;
 }
 
-export interface UsageModelTotals extends UsageAmount {
+interface UsageModelTotals extends UsageAmount {
   provider: UsageProvider;
   model: string;
   records: number;

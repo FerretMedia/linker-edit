@@ -28,7 +28,7 @@ export interface TreeFolder {
   skill: DriveFile | null;
 }
 
-export interface TreeProject {
+interface TreeProject {
   id: string;
   name: string;
   parent: string;

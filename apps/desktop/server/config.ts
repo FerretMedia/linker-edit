@@ -9,7 +9,7 @@ import { findResolveMcp } from "./resolve/locate.ts";
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Config and workspace live here, outside the app folder npx replaces. */
-export const HOME_DIR = path.join(os.homedir(), "LinkerEdit");
+const HOME_DIR = path.join(os.homedir(), "LinkerEdit");
 
 /** Linker's own sign-in (production Clerk). */
 export const LINKER_AUTH_SERVER = "https://clerk.linker.cool";
@@ -64,7 +64,7 @@ interface UserConfig {
   googleUrl?: string;
 }
 
-export interface ResolveMcpConfig {
+interface ResolveMcpConfig {
   /** Resolve's own MCP server program; null when this computer has none. */
   command: string | null;
 }

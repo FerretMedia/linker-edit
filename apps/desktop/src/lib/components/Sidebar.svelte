@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  // A copy of T3 Code's sidebar (apps/web/src/components/Sidebar.tsx and sidebar/*; MIT, see NOTICE): one inbox of
+  // A copy of T3 Code's sidebar (apps/web/src/components/Sidebar.tsx and the files in sidebar/; MIT, see NOTICE): one inbox of
   // every project's threads in shelves, Pinned, Active, Working, Snoozed and Settled, scoped by the Projects button.
   // Its "boring" layout, a folder per project, is a setting. Linker-Edit's own parts (Resolve, transcription,
   // updates, Linker account) stay around it. Like T3 Code with several environments, it lists every machine's

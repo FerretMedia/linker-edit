@@ -26,7 +26,7 @@ export interface ReadClip {
   effects?: string[];
 }
 
-export interface ReadTrack {
+interface ReadTrack {
   track: number;
   name: string | null;
   enabled?: boolean;
@@ -35,7 +35,7 @@ export interface ReadTrack {
   items: ReadClip[];
 }
 
-export interface ReadMedia {
+interface ReadMedia {
   name: string | null;
   path: string;
   fps: unknown;
@@ -61,14 +61,14 @@ export interface TimelineRead {
 }
 
 /** One bar of a histogram: how many of the values fall in range, and their share of them all. */
-export interface Bucket {
+interface Bucket {
   range: string;
   count: number;
   share: number;
 }
 
 /** A value that occurs, and how often: zoom levels, speeds, names. */
-export interface Tally<T = string | number> {
+interface Tally<T = string | number> {
   value: T;
   count: number;
 }

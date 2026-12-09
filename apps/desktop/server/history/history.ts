@@ -25,7 +25,7 @@ import {
 } from "./model.ts";
 
 /** Snapshots live under this folder of the workspace, one subfolder per Resolve project. */
-export const HISTORY_ROOT = "resolve";
+const HISTORY_ROOT = "resolve";
 
 export interface AgentTurn {
   provider: Provider;

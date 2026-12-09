@@ -12,9 +12,9 @@ import { type ContactSheet, type Cut, measureVideo, OPENING_SECONDS, type Shots,
 import { findRetakes } from "./retakes.ts";
 import { perMinute, round, spread, windowSeconds } from "./stats.ts";
 
-export const STUDY_MEDIA = "study_media";
-export const COMPARE_CUT = "compare_cut";
-export const FIND_RETAKES = "find_retakes";
+const STUDY_MEDIA = "study_media";
+const COMPARE_CUT = "compare_cut";
+const FIND_RETAKES = "find_retakes";
 
 export const STUDY_TOOLS = [
   {

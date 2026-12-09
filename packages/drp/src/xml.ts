@@ -93,12 +93,6 @@ export function* descendants(element: XmlElement): Generator<XmlElement> {
   }
 }
 
-export function findById(root: XmlElement, id: string): XmlElement | undefined {
-  if (root.id === id) return root;
-  for (const element of descendants(root)) if (element.id === id) return element;
-  return undefined;
-}
-
 /** The element's text with entities decoded, or "" when it has children or is empty. */
 export function textOf(text: string, element: XmlElement | undefined): string {
   if (!element || element.children.length) return "";

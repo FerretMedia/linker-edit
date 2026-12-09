@@ -6,7 +6,7 @@ import { STATE_DIR } from "../projects/store.ts";
 import type { ResolveConnection } from "./connection.ts";
 
 /** Where a project's backups go, in its working folder. Kept out of the edit history. */
-export const BACKUPS_DIR = "backups";
+const BACKUPS_DIR = "backups";
 /** How many backups a project folder keeps; the oldest go first. */
 export const KEEP_BACKUPS = 30;
 

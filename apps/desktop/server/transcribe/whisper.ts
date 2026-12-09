@@ -68,7 +68,7 @@ const VAD_OVERLAP = 0.1;
  * a word's start belongs to the next stretch of speech and its end to the previous one. whisper.cpp's own
  * mapping spreads those times across the removed silence instead, up to seconds off.
  */
-export function toOriginalTime(seconds: number, vad: VadSegment[], edge: "start" | "end" = "start"): number {
+function toOriginalTime(seconds: number, vad: VadSegment[], edge: "start" | "end" = "start"): number {
   let previous: VadSegment | undefined;
   for (const segment of vad) {
     if (seconds < segment.vadStart) {

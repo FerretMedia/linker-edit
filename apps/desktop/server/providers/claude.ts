@@ -143,7 +143,7 @@ const RUNS_AS_ROOT = process.platform !== "win32" && process.getuid?.() === 0;
  * Like T3 Code: full access is bypassPermissions, supervised is "default" with canUseTool asking. The mode
  * is read when a turn starts; Linker-Edit's own Resolve tools follow a switch straight away.
  */
-export function claudePermissionMode(mode: ApprovalMode): "bypassPermissions" | "default" {
+function claudePermissionMode(mode: ApprovalMode): "bypassPermissions" | "default" {
   return mode === "auto" && !RUNS_AS_ROOT ? "bypassPermissions" : "default";
 }
 

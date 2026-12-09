@@ -80,7 +80,7 @@ async function subfolders(dir: string): Promise<string[]> {
 }
 
 /** The kinds of files in a folder and the folders inside it, up to COUNT_MAX files. */
-export async function countFiles(dir: string): Promise<{ counts: LibraryFileCounts; more: boolean }> {
+async function countFiles(dir: string): Promise<{ counts: LibraryFileCounts; more: boolean }> {
   const counts: LibraryFileCounts = { audio: 0, video: 0, image: 0, lut: 0, other: 0 };
   let seen = 0;
   let more = false;

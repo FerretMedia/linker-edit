@@ -17,7 +17,7 @@ interface SpinState {
   prefersReducedMotion: boolean;
 }
 
-export function shouldShowCheckIcon({ isAnimationLatched, isChecking, prefersReducedMotion }: SpinState): boolean {
+function shouldShowCheckIcon({ isAnimationLatched, isChecking, prefersReducedMotion }: SpinState): boolean {
   return isChecking || (isAnimationLatched && !prefersReducedMotion);
 }
 
@@ -25,7 +25,7 @@ export function shouldContinueCheckAnimation({ isChecking, prefersReducedMotion 
   return isChecking && !prefersReducedMotion;
 }
 
-export type UpdateButtonAction =
+type UpdateButtonAction =
   | { kind: "check" }
   | { kind: "install" }
   | { kind: "cancel" }
@@ -33,7 +33,7 @@ export type UpdateButtonAction =
   | { kind: "popover" }
   | { kind: "none" };
 
-export interface UpdateButtonPopover {
+interface UpdateButtonPopover {
   title: string;
   subtitle?: string;
   detail?: string;

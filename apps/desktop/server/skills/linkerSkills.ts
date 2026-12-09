@@ -5,7 +5,7 @@ import { isLinkerPathPart, SkillsRefusal, type RemoteSkill, type SkillFiles, typ
 const NETWORK_TIMEOUT = 15_000;
 
 /** A skill in Linker's answer, if it is one that can be written here. */
-export function parseSkill(value: unknown): RemoteSkill | null {
+function parseSkill(value: unknown): RemoteSkill | null {
   const skill = value as Partial<RemoteSkill> | null;
   if (typeof skill?.owner !== "string" || typeof skill.name !== "string" || !SKILL_NAME.test(skill.name)) return null;
   if (typeof skill.revision !== "number" || !skill.files || typeof skill.files !== "object") return null;

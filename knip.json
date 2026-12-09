@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [".agents/skills/*/scripts/*.mjs", "apps/web/get-ui.mjs"],
+      "ignore": ["docs/**"]
+    },
+    "apps/desktop": {
+      "entry": ["scripts/*.ts", "figma-plugin/code.ts", "e2e/*.ts", "server/resolve/fixtures/*.mjs"],
+      "project": ["server/**/*.ts", "shared/**/*.ts", "src/**/*.{ts,svelte}", "desktop/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts", "figma-plugin/*.ts"],
+      "ignoreDependencies": ["tailwindcss"]
+    },
+    "packages/drp": {
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    }
+  },
+  "ignoreBinaries": ["luajit", "reg.exe", "say", "tasklist"]
+}
