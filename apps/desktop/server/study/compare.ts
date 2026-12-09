@@ -9,7 +9,7 @@ interface Token {
   end: number;
 }
 
-export interface KeptPart {
+interface KeptPart {
   /** Seconds in the finished video. */
   final: [number, number];
   /** The raw file it comes from, and where in it, in seconds. */
@@ -25,7 +25,7 @@ export interface KeptPart {
   take?: { used: number; of: number };
 }
 
-export interface CutPart {
+interface CutPart {
   raw_file: string;
   raw: [number, number];
   words: number;
@@ -34,7 +34,7 @@ export interface CutPart {
   kind: "retake" | "content";
 }
 
-export interface Tightening {
+interface Tightening {
   definition: string;
   /** Pairs of words that follow each other in both, whose pause is compared. */
   pauses_compared: number;

@@ -5,7 +5,7 @@ import { agentStatusLine } from "#lib/settings.ts";
 const EFFORT_LABEL: Record<string, string> = { xhigh: "Extra high" };
 
 /** "xhigh" → "Extra high", "low" → "Low": an effort as the CLI names it, in words. */
-export const effortLabel = (effort: string) => EFFORT_LABEL[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
+const effortLabel = (effort: string) => EFFORT_LABEL[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 
 /** The model a choice runs: the one picked, or the CLI's default. Undefined when the CLI hasn't listed it. */
 export const listedModel = (agent: AgentStatus | undefined, model: string | null | undefined) =>

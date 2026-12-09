@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { templateCache, type Template } from "./templates.ts";
 
-export const PREVIEW_SIZE = 640;
+const PREVIEW_SIZE = 640;
 
 /** A layer as bridge.py describes it: graphic_layers' shape. */
 interface BridgeLayer {
@@ -18,7 +18,7 @@ interface BridgeLayer {
 }
 
 /** What bridge.py's preview op answers: the template's size and its layers, top first. */
-export interface BridgePreview {
+interface BridgePreview {
   width: number;
   height: number;
   layers: BridgeLayer[];
@@ -27,7 +27,7 @@ export interface BridgePreview {
 export type RenderPreview = (args: { file: string; out: string; size: number }) => Promise<BridgePreview>;
 
 /** One of a template's layers, a group's own after it: the words to change, and slots like {photo} to fill. */
-export interface TemplateLayer {
+interface TemplateLayer {
   name: string;
   kind: "text" | "image" | "group";
   text?: string;
@@ -147,5 +147,3 @@ export function createTemplatePreviews(options: { render: RenderPreview; canRend
     failure,
   };
 }
-
-export type TemplatePreviews = ReturnType<typeof createTemplatePreviews>;

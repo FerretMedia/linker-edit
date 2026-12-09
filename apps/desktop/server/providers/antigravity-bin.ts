@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { findOnPath } from "../transcribe/tools.ts";
 import { quoteExecutable } from "./cli.ts";
 
-export type AntigravityBinarySource = "override" | "managed" | "path";
+type AntigravityBinarySource = "override" | "managed" | "path";
 
 export interface ResolvedAntigravityBinary {
   path: string;

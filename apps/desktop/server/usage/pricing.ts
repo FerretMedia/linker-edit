@@ -206,7 +206,7 @@ function lookupRate(table: RateTable, model: string): ModelRate | null {
   return table.get(key) ?? null;
 }
 
-export interface CategoryCost {
+interface CategoryCost {
   input: number;
   cacheRead: number;
   cacheWrite: number;

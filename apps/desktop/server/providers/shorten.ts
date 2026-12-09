@@ -2,7 +2,7 @@
 // would stay in the agent's context for the rest of the chat, so long results are cut first.
 
 /** About 5,000 tokens. */
-export const MAX_TOOL_OUTPUT_CHARS = 20_000;
+const MAX_TOOL_OUTPUT_CHARS = 20_000;
 
 const ITEM_LIMITS = [50, 20, 10, 5, 2];
 

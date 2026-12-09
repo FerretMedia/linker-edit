@@ -5,8 +5,8 @@ import type { FolderEntry } from "#shared/protocol.ts";
 
 type Separator = "/" | "\\";
 
-export const isWindowsDrivePath = (value: string) => /^[a-zA-Z]:([/\\]|$)/.test(value);
-export const isUncPath = (value: string) => value.startsWith("\\\\");
+const isWindowsDrivePath = (value: string) => /^[a-zA-Z]:([/\\]|$)/.test(value);
+const isUncPath = (value: string) => value.startsWith("\\\\");
 
 function absoluteKind(value: string): "unix" | "windows" | null {
   if (isWindowsDrivePath(value) || isUncPath(value)) return "windows";

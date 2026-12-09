@@ -17,7 +17,8 @@
     "start": "npm run start -w apps/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "oxlint --type-aware",
-    "check": "npm run lint && npm run typecheck && npm test",
+    "knip": "knip --no-config-hints",
+    "check": "npm run lint && npm run knip && npm run typecheck && npm test",
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w apps/desktop",
     "test:live": "npm run test:live -w apps/desktop",
@@ -31,6 +32,7 @@
     "electron-winstaller": false
   },
   "devDependencies": {
+    "knip": "^6.54.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009"
   }

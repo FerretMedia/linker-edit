@@ -27,7 +27,7 @@ const name: Property = { type: "string", description: 'The graphic, by name: a f
 const layer: Property = { type: "string", description: "The layer's name, as graphic_layers lists it, or its id." };
 
 /** A file name for a graphic's render or export: Figma names can hold slashes and other characters files can't. */
-export function fileNameOf(graphic: string): string {
+function fileNameOf(graphic: string): string {
   const cleaned = graphic.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/^[.\s]+|[.\s]+$/g, "");
   return cleaned || "graphic";
 }

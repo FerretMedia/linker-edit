@@ -67,7 +67,7 @@ export interface Marker {
   duration: number;
 }
 
-export interface TimelineMetadata {
+interface TimelineMetadata {
   id: string;
   name: string;
   frame_rate: number;
@@ -236,7 +236,7 @@ export function parseTimelineFiles(read: (file: string) => string | null): Store
 }
 
 /** A folder name that is legal on every OS; "Cut: v2?" becomes "Cut_ v2_". */
-export function folderName(name: string): string {
+function folderName(name: string): string {
   const safe = name
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
     .replace(/[. ]+$/, "")

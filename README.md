@@ -510,7 +510,7 @@ Linker-Edit is getting a Google Drive sync of its own, so each of your computers
 
 ## Testing
 
-- `npm run check`: the lint (`npm run lint`, [oxlint](https://oxc.rs) with type information), the typecheck and the unit tests, what CI runs on Linux and Windows. Run it before you push.
+- `npm run check`: the lint (`npm run lint`, [oxlint](https://oxc.rs) with type information), unused files, exports and dependencies (`npm run knip`, [knip](https://knip.dev)), the typecheck and the unit tests, what CI runs on Linux and Windows. Run it before you push.
 - `npm test`: unit tests. Free and offline. With Python installed, they also run every Resolve script (`apps/desktop/server/resolve/scripts`) against a stand-in Resolve, and the frame and silence tools against media made with ffmpeg.
 - `npm run test:e2e`: drives the built app in a browser (`npx playwright install chromium` once). Claude is replaced by a recorded turn, so it costs nothing.
 - `LINKER_EDIT_REPLAY=server/providers/fixtures/claude-turn.jsonl npm run dev`: the same replay, for UI work without spending tokens.

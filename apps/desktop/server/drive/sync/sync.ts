@@ -28,7 +28,7 @@ interface PendingUpload {
   size: number;
 }
 
-export interface SyncManifest {
+interface SyncManifest {
   version: 1;
   /** Where Drive's changes feed carries on from: remote has everything before it. */
   pageToken: string;

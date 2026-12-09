@@ -17,9 +17,6 @@ export function syncText(sync: DriveSync): string {
   return `Syncing with Google Drive${percent === null ? "" : `, ${percent}%`}`;
 }
 
-/** T3 Code's shelves, top to bottom. Working exists only in the inbox, not in project folders. */
-export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
-
 /** A project with its machine, as the sidebar lists every machine's together. */
 export interface SidebarProject extends ProjectSummary {
   machineId: string;
@@ -95,13 +92,13 @@ const byId = (left: { id: string }, right: { id: string }) => (left.id < right.i
 const byKey = (left: { key: string }, right: { key: string }) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
 
 /** Snoozed and still asleep. A thread waiting for an approval wakes early, as one asking for input does in T3 Code. */
-export function isSnoozed(thread: ThreadSummary, nowMs: number): boolean {
+function isSnoozed(thread: ThreadSummary, nowMs: number): boolean {
   const wake = time(thread.snoozedUntil);
   return wake !== null && wake > nowMs && !thread.waiting;
 }
 
 /** When a snoozed thread woke: at its time, or early when it asked for an approval. */
-export function wokeAt(thread: ThreadSummary, nowMs: number): string | null {
+function wokeAt(thread: ThreadSummary, nowMs: number): string | null {
   const wake = time(thread.snoozedUntil);
   if (wake === null) return null;
   if (thread.waiting) return thread.snoozedAt ?? thread.snoozedUntil;
@@ -125,7 +122,7 @@ export function isUnread(thread: ThreadSummary): boolean {
 }
 
 /** Where a thread goes before the Working shelf takes the running ones out of Active. */
-export function threadSection(thread: ThreadSummary, nowMs: number): "pinned" | "active" | "snoozed" | "settled" {
+function threadSection(thread: ThreadSummary, nowMs: number): "pinned" | "active" | "snoozed" | "settled" {
   if (isSnoozed(thread, nowMs)) return "snoozed";
   if (thread.settledAt) return "settled";
   if (thread.pinnedAt) return "pinned";
@@ -133,7 +130,7 @@ export function threadSection(thread: ThreadSummary, nowMs: number): "pinned" | 
 }
 
 /** A turn is running and nothing waits on the user: T3 Code's isThreadWorking. One asking for an approval needs you, so it's Active. */
-export const isWorking = (thread: ThreadSummary) => thread.busy && !thread.waiting;
+const isWorking = (thread: ThreadSummary) => thread.busy && !thread.waiting;
 
 /** How long a thread that stopped working stays on the Working shelf, in case its next step starts. As in T3 Code. */
 export const WORKING_EXIT_GRACE_MS = 2_000;
@@ -222,7 +219,7 @@ export function shouldRecede(thread: ThreadSummary, nowMs: number, active: boole
 }
 
 /** The time a thread's activity shows, and active threads sort by: its creation or the user's last message. */
-export function activityTime(thread: ThreadSummary): number {
+function activityTime(thread: ThreadSummary): number {
   return Math.max(time(thread.createdAt) ?? 0, time(thread.lastSentAt ?? thread.updatedAt) ?? 0);
 }
 
@@ -231,17 +228,17 @@ export function activityTimestamp(thread: ThreadSummary): string {
 }
 
 /** Newest send first. */
-export function sortActive<T extends ThreadSummary>(threads: readonly T[]): T[] {
+function sortActive<T extends ThreadSummary>(threads: readonly T[]): T[] {
   return [...threads].sort((left, right) => activityTime(right) - activityTime(left) || byId(left, right));
 }
 
 /** Pinned threads have no manual order here (T3 Code's drag order isn't ported): newest first. */
-export function sortPinned<T extends ThreadSummary>(threads: readonly T[]): T[] {
+function sortPinned<T extends ThreadSummary>(threads: readonly T[]): T[] {
   return [...threads].sort((left, right) => (time(right.createdAt) ?? 0) - (time(left.createdAt) ?? 0) || byId(left, right));
 }
 
 /** Soonest to wake first. */
-export function sortSnoozed<T extends ThreadSummary>(threads: readonly T[]): T[] {
+function sortSnoozed<T extends ThreadSummary>(threads: readonly T[]): T[] {
   return [...threads].sort((left, right) => (time(left.snoozedUntil) ?? 0) - (time(right.snoozedUntil) ?? 0) || byId(left, right));
 }
 
@@ -250,12 +247,12 @@ export function settledTimestamp(thread: ThreadSummary): string {
 }
 
 /** Most recently settled first. */
-export function sortSettled<T extends ThreadSummary>(threads: readonly T[]): T[] {
+function sortSettled<T extends ThreadSummary>(threads: readonly T[]): T[] {
   return [...threads].sort((left, right) => Date.parse(settledTimestamp(right)) - Date.parse(settledTimestamp(left)) || byId(left, right));
 }
 
 /** A project's last activity: its newest thread's. */
-export function projectActivity(project: ProjectSummary): number {
+function projectActivity(project: ProjectSummary): number {
   return project.threads.filter((thread) => !thread.archived).reduce((latest, thread) => Math.max(latest, activityTime(thread)), 0);
 }
 
@@ -267,7 +264,7 @@ export function sortProjects<P extends ProjectSummary>(projects: readonly P[]): 
   );
 }
 
-export interface SidebarFolder {
+interface SidebarFolder {
   project: SidebarProject;
   threads: SidebarThread[];
 }
@@ -279,14 +276,14 @@ const newest = (...values: (string | null | undefined)[]) => Math.max(0, ...valu
  * The inbox's Active order (T3 Code's sortInboxThreadsByReturn): newest return first, a return being its creation,
  * the user's last message, its last turn ending, coming out of Settled, or leaving the Working shelf.
  */
-export function sortInbox(threads: readonly SidebarThread[], returnedAt: (thread: SidebarThread) => number | undefined = () => undefined): SidebarThread[] {
+function sortInbox(threads: readonly SidebarThread[], returnedAt: (thread: SidebarThread) => number | undefined = () => undefined): SidebarThread[] {
   const at = (thread: SidebarThread) =>
     Math.max(newest(thread.createdAt, thread.unsettledAt, thread.lastSentAt, thread.turnEndedAt), returnedAt(thread) ?? 0);
   return [...threads].sort((left, right) => at(right) - at(left) || byKey(left, right));
 }
 
 /** The Working shelf's order (T3 Code's sortWorkingThreadsBySend): newest send first. */
-export function sortWorking(threads: readonly SidebarThread[]): SidebarThread[] {
+function sortWorking(threads: readonly SidebarThread[]): SidebarThread[] {
   const at = (thread: SidebarThread) => newest(thread.createdAt, thread.lastSentAt);
   return [...threads].sort((left, right) => at(right) - at(left) || byKey(left, right));
 }

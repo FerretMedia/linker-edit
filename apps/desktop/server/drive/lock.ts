@@ -6,7 +6,7 @@
 
 export const LOCK_FILE = "resolve/lock.json";
 /** A holder not seen for this long holds a stale lock, which any device may take over. */
-export const STALE_MS = 24 * 60 * 60_000;
+const STALE_MS = 24 * 60 * 60_000;
 /** How often a holder that runs says so. */
 export const SEEN_EVERY_MS = 60 * 60_000;
 

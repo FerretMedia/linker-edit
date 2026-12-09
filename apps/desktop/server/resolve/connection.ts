@@ -11,7 +11,7 @@ import { createBootGuard, type BootOptions } from "./boot.ts";
 import { MISSING_RESOLVE_MCP } from "./locate.ts";
 
 /** Resolve's MCP server stops a script after this many seconds, its maximum. */
-export const MAX_SCRIPT_SECONDS = 60;
+const MAX_SCRIPT_SECONDS = 60;
 
 /**
  * refused: the script said no, with a message for the user or agent. timeout: the script ran out of time.

@@ -77,7 +77,7 @@ const MAX_FEEDBACK = 600;
 const MAX_EXAMPLE = 30_000;
 const MAX_EDITS = 30;
 
-export const ICON_COLORS: readonly IconColor[] = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"];
+const ICON_COLORS: readonly IconColor[] = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"];
 
 /** A collection's own skills and templates, next to its SKILL.md. */
 const SKILLS_DIR = "skills";
@@ -93,7 +93,7 @@ const isMessage = (message: ClientMessage): message is CollectionMessage =>
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const now = () => new Date().toISOString();
 
-export function isCollectionIcon(value: unknown): value is CollectionIcon {
+function isCollectionIcon(value: unknown): value is CollectionIcon {
   if (!value || typeof value !== "object") return false;
   const icon = value as Record<string, unknown>;
   if (!ICON_COLORS.includes(icon.color as IconColor)) return false;
@@ -767,5 +767,3 @@ function orgSummary(orgId: string, orgs: LinkerOrg[] | null): CollectionSummary[
   const org = orgs?.find((candidate) => candidate.id === orgId);
   return { id: orgId, imageUrl: org?.imageUrl ?? null, member: !!org };
 }
-
-export type Collections = ReturnType<typeof createCollections>;

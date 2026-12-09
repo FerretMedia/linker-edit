@@ -5,7 +5,7 @@ import { PARENT_KINDS } from "../../shared/protocol.ts";
 import { COLLECTION_LABEL } from "../../shared/collection-labels.ts";
 
 export const SAVE_BRIEF = "save_brief";
-export const ADD_LESSON = "add_lesson";
+const ADD_LESSON = "add_lesson";
 export const SAVE_EXAMPLE = "save_example";
 
 const where = {

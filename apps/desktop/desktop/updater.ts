@@ -19,7 +19,7 @@ import {
 } from "./update-state.ts";
 
 /** The part of electron-updater's autoUpdater this uses. */
-export interface Updater {
+interface Updater {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
   disableDifferentialDownload: boolean;

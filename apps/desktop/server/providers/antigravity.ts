@@ -39,7 +39,7 @@ export interface AntigravityProbe {
   models?: AgentModel[];
 }
 
-export class AcpRpcError extends Error {
+class AcpRpcError extends Error {
   readonly code: number;
 
   constructor(code: number, message: string) {
@@ -62,7 +62,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Whether an ACP `authenticate` error means Antigravity isn't signed in yet. */
-export function isAntigravitySignInError(error: unknown): boolean {
+function isAntigravitySignInError(error: unknown): boolean {
   if (!(error instanceof AcpRpcError)) return false;
   return error.code === -32000 || (error.code === -32603 && error.message.startsWith(NO_BROWSER_PREFIX));
 }
@@ -254,7 +254,7 @@ const configOptionsOf = (answer: unknown) => (isRecord(answer) && Array.isArray(
  * Antigravity's models, from a session that is never prompted, so reading them costs nothing. A model's thought
  * levels show only while it is the session's model, so each one is picked in turn, as T3 Code does.
  */
-export async function antigravityModels(acp: Pick<AcpClient, "request">, cwd: string): Promise<AgentModel[]> {
+async function antigravityModels(acp: Pick<AcpClient, "request">, cwd: string): Promise<AgentModel[]> {
   const created = await acp.request("session/new", { cwd, mcpServers: [] });
   const sessionId = isRecord(created) ? created.sessionId : undefined;
   const model = modelSelect(configOptionsOf(created));
@@ -399,7 +399,7 @@ function cleanToolTitle(title: string): string {
  * Recognizes Linker MCP tools (both direct `mcp_linker_<tool>` and proxied `call_mcp_tool` calls)
  * and maps them to `mcp__linker__<tool>` so labels and edit history match Claude and Codex.
  */
-export function normalizeAntigravityTool(update: {
+function normalizeAntigravityTool(update: {
   title?: string | null;
   name?: string | null;
   kind?: string | null;

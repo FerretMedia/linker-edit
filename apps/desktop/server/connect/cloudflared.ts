@@ -14,7 +14,7 @@ const RELEASE = `https://github.com/cloudflare/cloudflared/releases/download/${C
 type Build = Download & { tgz?: true };
 
 /** By platform and processor. Windows on Arm runs the x64 build. The hashes are GitHub's asset digests. */
-export const CLOUDFLARED_BUILDS: Record<string, Build> = {
+const CLOUDFLARED_BUILDS: Record<string, Build> = {
   "win32-x64": {
     url: `${RELEASE}/cloudflared-windows-amd64.exe`,
     sha256: "86aee4017b26625cee8484c113558f48effa4cd47f7aa05fcf425604e5d2b23c",
