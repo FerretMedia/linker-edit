@@ -1,7 +1,7 @@
 // study_timeline: how one Resolve timeline is cut, worked out from get_timeline's reading of it with properties. A
 // training agent reads the result cold, so every section says what its terms mean.
 
-import { spread, type Spread } from "./stats.ts";
+import { spread } from "./stats.ts";
 
 /** One clip as tool_get_timeline.py reads it: timeline frames (end exclusive) and frames in its media. */
 export interface ReadClip {
