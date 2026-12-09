@@ -100,8 +100,8 @@ applied:
 ## Verifying
 
 - **While iterating**, run only the tests you touch: `npm test -- <file>`.
-- **Before calling it done**, `npm run typecheck` and `npm test`, and
-  `npm run test:e2e` when a flow in the UI changed.
+- **Before calling it done**, `npm run check`, and `npm run test:e2e` when a
+  flow in the UI changed.
 - **Test what can break:** the guardrails and their refusals, the Resolve
   scripts (against the stand-in Resolve), the `/ws` protocol, the history and
   restore formats, config parsing, and Windows paths. Leave out what types

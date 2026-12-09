@@ -16,28 +16,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  typecheck:
-    name: Typecheck
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-
-  # Windows too: it's where most Resolve users are, and where path handling breaks.
-  test:
-    name: Test (${{ matrix.os }})
+  # `npm run check`, as agents and developers run it, on Windows too: it's where most Resolve users are,
+  # and where path handling breaks.
+  verify:
+    name: npm run check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -48,7 +36,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y luajit
       - run: npm ci
-      - run: npm test
+      - run: npm run check
 
   e2e:
     name: E2E
@@ -171,7 +159,7 @@ jobs:
   check:
     name: Check
     if: ${{ always() }}
-    needs: [typecheck, test, e2e, package, desktop]
+    needs: [verify, e2e, package, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

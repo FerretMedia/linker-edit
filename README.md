@@ -122,7 +122,7 @@ Open http://localhost:5317, or run `npm run dev:desktop` to get the app window a
 
 ### Repo layout
 
-The repository is an npm workspaces monorepo. Run `npm install` and the `npm run` commands from its root; they forward to the app, except `npm test` and `npm run typecheck`, which run in every workspace.
+The repository is an npm workspaces monorepo. Run `npm install` and the `npm run` commands from its root; they forward to the app, except `npm test`, `npm run typecheck` and `npm run check`, which run in every workspace.
 
 - `apps/desktop`: the app, published to npm as `linker-edit`: the Node server (`server/`), the UI (`src/`), the Electron window (`desktop/`), their tests and build scripts. Its commands run in this folder, so a relative path you give them, like `LINKER_EDIT_REPLAY` below, is from here.
 - `apps/ipad`: the native iPad app (SwiftUI), a remote for the desktop app on your edit computer. It isn't released yet; see [its README](apps/ipad/README.md). It builds only on macOS, so pull requests that change it are built and tested on GitHub's Mac runners.
@@ -510,6 +510,7 @@ Linker-Edit is getting a Google Drive sync of its own, so each of your computers
 
 ## Testing
 
+- `npm run check`: the typecheck and the unit tests, what CI runs on Linux and Windows. Run it before you push.
 - `npm test`: unit tests. Free and offline. With Python installed, they also run every Resolve script (`apps/desktop/server/resolve/scripts`) against a stand-in Resolve, and the frame and silence tools against media made with ffmpeg.
 - `npm run test:e2e`: drives the built app in a browser (`npx playwright install chromium` once). Claude is replaced by a recorded turn, so it costs nothing.
 - `LINKER_EDIT_REPLAY=server/providers/fixtures/claude-turn.jsonl npm run dev`: the same replay, for UI work without spending tokens.
