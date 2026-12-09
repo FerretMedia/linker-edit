@@ -5,6 +5,10 @@
     "erasableSyntaxOnly": true,
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
     "types": ["$app/types", "node"]
   },
   "include": ["src", "server", "shared", "desktop", "scripts", "e2e", "*.ts"]

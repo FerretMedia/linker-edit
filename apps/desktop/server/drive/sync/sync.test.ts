@@ -140,7 +140,7 @@ describe("Drive sync", () => {
     const bytes = randomBytes(CHUNK_SIZE + 1000);
     a.write("clip.mov", bytes);
 
-    const killed = await a.sync(client((method, target, range) => method === "PUT" && range.startsWith(`bytes ${CHUNK_SIZE}-`)));
+    const killed = await a.sync(client((method, _target, range) => method === "PUT" && range.startsWith(`bytes ${CHUNK_SIZE}-`)));
     expect(killed.failures).toEqual([{ path: "clip.mov", message: "killed" }]);
     expect(onDrive()).toEqual([]);
 

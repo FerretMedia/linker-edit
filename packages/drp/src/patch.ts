@@ -128,7 +128,7 @@ function moveClip(state: Texts, clipId: string, start: number, trackId?: string)
   // Otherwise the clip's <Element> moves, keeping each track's clips in record order like Resolve writes them.
   const [from, to] = lineBlock(text, at.holder);
   const block = applySplices(text.slice(from, to), [{ ...startSplice, start: startSplice.start - from, end: startSplice.end - from }]);
-  state.splice(at.entry, [removal(text, at.items, from, to)]);
+  state.splice(at.entry, [removal(at.items, from, to)]);
 
   const after = state.text(at.entry);
   const track = trackElements(state.root(at.entry)).find((candidate) => candidate.id === target.id)!;
@@ -196,7 +196,7 @@ function removeClip(state: Texts, clipId: string): void {
   const everywhere = [...state.texts.values()].reduce((count, entry) => count + entry.split(clipId).length - 1, 0);
   if (everywhere > inside) throw new Error(`Something else in the file refers to clip ${clipId}, so removing it would break the file.`);
   const [from, to] = lineBlock(text, at.holder);
-  state.splice(at.entry, [removal(text, at.items, from, to)]);
+  state.splice(at.entry, [removal(at.items, from, to)]);
 }
 
 function renameTimeline(state: Texts, timelineId: string, name: string): void {
@@ -277,8 +277,8 @@ function checkTracks(file: DrpFile, trackIds: Set<string>): void {
   }
 }
 
-/** Taking text[from, to) out of `items`, or the whole list down to `<Items/>` when it was the last clip. */
-function removal(text: string, items: XmlElement, from: number, to: number): Splice {
+/** Taking [from, to) out of `items`, or the whole list down to `<Items/>` when it was the last clip. */
+function removal(items: XmlElement, from: number, to: number): Splice {
   if (items.children.length === 1) return { start: items.start, end: items.end, text: `<${items.name}/>` };
   return { start: from, end: to, text: "" };
 }
