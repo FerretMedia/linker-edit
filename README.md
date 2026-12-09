@@ -150,7 +150,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `set_current_timeline`, which only changes which timeline Resolve shows;
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);
-  - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
+  - `transcribe`, `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude, Codex and Antigravity alike.
   - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
   - Editing a timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_fusion`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and in a design also adds each caption as a Fusion title, the word being said highlighted. `add_clips` also puts a subtitle file on a subtitle track at the frame asked, and `remove_clips` takes subtitles off. `add_fusion` puts a Fusion comp on a clip of its own or into one of the timeline's clips. Text and animation in the picture are always Resolve's own titles, Fusion comps and subtitles, never rendered into a video or image file.

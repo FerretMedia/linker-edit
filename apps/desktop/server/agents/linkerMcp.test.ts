@@ -6,11 +6,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
+import { isBriefTool } from "../collections/tools.ts";
 import { FIGMA_TOOLS } from "../figma/tools.ts";
 import { GRAPHIC_TOOLS } from "../gimp/tools.ts";
-import { RESOLVE_TOOLS } from "../resolve/tools.ts";
+import { findResolveTool, RESOLVE_TOOLS } from "../resolve/tools.ts";
 
 const SERVER = path.join(import.meta.dirname, "linkerMcp.ts");
+const README = path.join(import.meta.dirname, "..", "..", "..", "..", "README.md");
 
 /** The "linker" MCP server in front of a stand-in Linker-Edit server that answers every call with reply. */
 async function linker(reply: (route: string, body: { tool?: string; input?: unknown }) => object, env: Record<string, string> = {}) {
@@ -63,6 +65,25 @@ describe("linker MCP server", () => {
       const deferred = (tools as { name: string; _meta?: Record<string, unknown> }[]).filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === false);
       expect(deferred.map((tool) => tool.name)).toContain("set_color");
       expect(deferred.map((tool) => tool.name)).not.toContain("add_clips");
+    } finally {
+      close();
+    }
+  });
+
+  it("names each tool in the README's How approvals work, in the bullet for how the server approves it", async () => {
+    const { request, close } = await linker(() => ({}));
+    try {
+      const { tools } = (await request("tools/list")) as { tools: { name: string; annotations: { readOnlyHint: boolean } }[] };
+      // The server asks before a Resolve tool of kind write, before the brief's tools its own way, and before the others that aren't read-only.
+      const bullet = ({ name, annotations }: (typeof tools)[number]) =>
+        isBriefTool(name) ? "Changes to a brief always ask" : (findResolveTool(name)?.kind ?? (annotations.readOnlyHint ? "read" : "write")) === "write" ? "Changes" : "Reads";
+      const section = fs.readFileSync(README, "utf8").split(/^## How approvals work$/m)[1]!.split(/^## /m)[0]!;
+      const named: Record<string, string[]> = {};
+      for (const [, title, text] of section.matchAll(/^- \*\*([^*]+)\*\*(.*(?:\n[ \t]+.*)*)/gm)) {
+        if (!["Reads", "Changes", "Changes to a brief always ask"].includes(title!)) continue;
+        for (const tool of new Set([...text!.matchAll(/`([^`]+)`/g)].map((match) => match[1]!))) (named[tool] ??= []).push(title!);
+      }
+      expect(named).toEqual(Object.fromEntries(tools.map((tool) => [tool.name, [bullet(tool)]])));
     } finally {
       close();
     }
