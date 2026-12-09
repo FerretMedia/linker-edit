@@ -1,0 +1,25 @@
+name: Pull request title
+
+# A pull request's title is its merge commit's and the line people scan in the
+# list, so it says what changed in the conventional form: `type(scope): subject`,
+# the scope optional. Not part of ci.yml, so it never holds up a release.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: Pull request title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the form
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|test|refactor|perf|docs|chore|ci|build|revert'
+          if grep -qE "^($types)(\([a-z0-9][a-z0-9/._-]*\))?!?: [^ ]" <<<"$TITLE"; then exit 0; fi
+          echo "::error::\"$TITLE\" isn't type(scope): subject, with type one of ${types//|/, }. For example: fix(preview): scrubbing works on touch"
+          exit 1

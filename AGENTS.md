@@ -122,7 +122,7 @@ applied:
 
 - Only when the developer asks. Branch from `origin/main`, open against `main`.
 - **Push only to an open PR**; a commit pushed after the merge never ships.
-- Conventional titles in plain words: `fix(preview): scrubbing works on touch`.
+- Titles in plain words: `fix(preview): scrubbing works on touch`.
   Fill in `.github/pull_request_template.md`.
 - UI changes need before/after screenshots, as `test-linker-edit-app` says.
 - Before opening one, run the review agents in `.claude/agents/` that fit the
