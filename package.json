@@ -16,6 +16,7 @@
     "dist:desktop": "npm run dist:desktop -w apps/desktop",
     "start": "npm run start -w apps/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "check": "npm run typecheck && npm test",
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w apps/desktop",
     "test:live": "npm run test:live -w apps/desktop",
