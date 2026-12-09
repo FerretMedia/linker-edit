@@ -51,13 +51,19 @@ const refusal = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof ResolveError ? `${error.kind}: ${error.message}` : String(error)),
   );
 
-// Blackmagic Cloud's terms (31.5) don't allow scripts to use the service: no script of ours may touch it.
-// The agent's run_script is held to the same rule by server/policy.ts.
+// Blackmagic Cloud's terms (31.5) don't allow scripts to use the service: no code of ours, and no script it sends
+// Resolve, may touch it. The agent's run_script is held to the same rule by server/policy.ts, which names the calls
+// to refuse them, so it is the one file left out.
 describe("Blackmagic Cloud", () => {
-  it("is never used by a Resolve script", () => {
-    const dir = path.join(import.meta.dirname, "scripts");
-    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".py"))) {
-      expect(fs.readFileSync(path.join(dir, file), "utf8"), file).not.toMatch(/Cloud\w*Project|CLOUD_/);
+  it("is never used by Linker-Edit's code", () => {
+    const app = path.join(import.meta.dirname, "..", "..");
+    const roots = ["server", "shared", "src", "desktop", "scripts", "e2e", "figma-plugin", "../../packages"].map((dir) => path.join(app, dir));
+    const files = roots
+      .flatMap((root) => fs.readdirSync(root, { recursive: true, encoding: "utf8" }).map((file) => path.join(root, file)))
+      .filter((file) => /\.(ts|py|svelte|mjs|cjs)$/.test(file) && !/node_modules|\.test\.ts$/.test(file) && file !== path.join(app, "server", "policy.ts"));
+    expect(files.length).toBeGreaterThan(300);
+    for (const file of files) {
+      expect(fs.readFileSync(file, "utf8"), file).not.toMatch(/(Create|Load|Import|Restore)CloudProject|\bCLOUD_[A-Z_]|(?<!static\.)cloud\.blackmagicdesign\.com/);
     }
   });
 });

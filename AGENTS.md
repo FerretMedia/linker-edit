@@ -66,8 +66,8 @@ files), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
 
 Its [terms](https://static.cloud.blackmagicdesign.com/html/terms) ban scripts
 using the service (31.5) and reverse engineering it (17.3). Never call
-`*CloudProject` or `CLOUD_*` (`apps/desktop/server/resolve/scripts.test.ts` and
-`policy.ts` guard this), contact its servers, or open or upload cloud projects:
+`*CloudProject` or `CLOUD_*` (`scripts.test.ts` checks our code, `policy.ts`
+the agent's), contact its servers, or open or upload cloud projects:
 the user does that in Resolve. .drp/.drt files on disk are fair game.
 
 ## Worktrees
