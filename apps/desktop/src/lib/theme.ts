@@ -4,7 +4,7 @@ import { COLOR_THEMES, T3_CODE_PREVIEW } from "./themePalettes.ts";
 
 export type Theme = "system" | "light" | "dark";
 
-export const THEME_KEY = "linker-edit.theme";
+const THEME_KEY = "linker-edit.theme";
 
 export function loadTheme(): Theme {
   try {
@@ -15,7 +15,7 @@ export function loadTheme(): Theme {
   }
 }
 
-export function applyTheme(theme: Theme) {
+function applyTheme(theme: Theme) {
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
 }
@@ -31,7 +31,7 @@ export function saveTheme(theme: Theme) {
 }
 
 /** T3 Code's color roles, each with the variable in app.css it paints. app.css itself is T3 Code's own theme. */
-export const THEME_VARIABLES = {
+const THEME_VARIABLES = {
   canvas: "--background",
   text: "--foreground",
   surface: "--card",
@@ -59,7 +59,7 @@ export const THEME_VARIABLES = {
   terminalScrollbar: "--scrollbar-thumb",
 } as const;
 
-export type Palette = Readonly<Record<keyof typeof THEME_VARIABLES, string>>;
+type Palette = Readonly<Record<keyof typeof THEME_VARIABLES, string>>;
 export type ColorTheme = { id: string; label: string; light: Palette; dark: Palette };
 export type ThemePreview = Pick<Palette, "canvas" | "focus" | "messageAction">;
 export type ThemeCard = { id: string; label: string; light: ThemePreview; dark: ThemePreview };

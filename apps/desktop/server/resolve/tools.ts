@@ -9,7 +9,7 @@ const stock = (kind: "title" | "caption") => STOCK_NAMES.filter((name) => STOCK[
  * read: looks only. view: changes what Resolve shows, not the project, so it needs no OK and isn't an
  * edit. write: changes the project; waits for the user's OK in "ask" mode and is listed in the history.
  */
-export type ResolveToolKind = "read" | "view" | "write";
+type ResolveToolKind = "read" | "view" | "write";
 
 export interface ResolveTool {
   name: string;

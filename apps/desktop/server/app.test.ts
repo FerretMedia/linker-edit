@@ -3184,7 +3184,7 @@ describe("graphic projects", () => {
       { name: "Thumbnail", file: path.join(own, "Thumbnail.xcf"), preview: expect.objectContaining({ url: expect.stringMatching(/^\/template\/own\/Thumbnail\.png/) }) },
     ]);
     expect(client.state.collections.find((collection) => collection.id === brand.id)!.templates).toEqual([
-      { name: "Thumbnail", file: path.join(brandDir, "Thumbnail.xcf"), preview: expect.objectContaining({ url: expect.stringMatching(new RegExp(`^/template/${brand.id}/Thumbnail\.png`)) }) },
+      { name: "Thumbnail", file: path.join(brandDir, "Thumbnail.xcf"), preview: expect.objectContaining({ url: expect.stringMatching(new RegExp(`^/template/${brand.id}/Thumbnail\\.png`)) }) },
     ]);
     expect(app.templatePreview("own", "Story")).toBe(path.join(own, ".previews", "Story.png"));
     expect(app.templatePreview(brand.id, "Story")).toBeNull();

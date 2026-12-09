@@ -77,7 +77,7 @@ const ms = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
  * once that's more than `days` ago. Null when it stays: a turn running or an approval or question waiting, pinned, snoozed,
  * archived or settled already. Taking it out of Settled counts as activity.
  */
-export function autoSettleAt(thread: ThreadSummary, nowMs: number, days: number | null): string | null {
+function autoSettleAt(thread: ThreadSummary, nowMs: number, days: number | null): string | null {
   if (days === null || thread.archived || thread.settledAt || thread.pinnedAt || thread.busy || thread.waiting) return null;
   const wake = ms(thread.snoozedUntil);
   if (wake > nowMs) return null;

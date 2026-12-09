@@ -36,38 +36,37 @@ files), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
 - `shared/`: what both sides import; `protocol.ts` is everything on `/ws`
 - `desktop/`: Electron, the window and the updater
 
-- **The server owns the state.** The UI renders what arrives over `/ws` and
-  sends commands back; a rule enforced only in the UI isn't enforced.
-- **Node runs the TypeScript itself** (`node server/index.ts`): only erasable
-  syntax (no enums, namespaces or parameter properties), imports end in `.ts`.
+- **The server owns the state.** A rule enforced only in the UI isn't
+  enforced. `npm run lint` keeps each layer's imports in bounds.
 - **Guardrails live in code, not prompts.** In both approval modes the tools and
   hook refuse switching or deleting projects; other deletes wait for an OK.
-  The README's "How approvals work" is the contract; keep the two in step.
 - **Pull requests go to `main`.** Only `.github/workflows/release.yml`, run by
   hand, ships; see `RELEASING.md`.
 
 ## The five ways to hurt yourself
 
-1. **The developer's Resolve.** A server you start finds the installed Resolve
-   and works on whatever project is open: real work. Never send a real agent
-   turn against it, click _Open in Resolve_, _Use as main timeline_, _Full
-   render_ or _Restore_, or run `npm run test:live`, unless asked.
-2. **The developer's data.** `~/LinkerEdit` holds their projects, threads,
-   settings, Linker sign-in and speech engine. A server you start uses it unless
-   `LINKER_EDIT_CONFIG` points at a config of your own; always give it one.
-3. **Killing by pattern.** The developer keeps `npm run dev` (5317 and 4317)
-   and the desktop app running in the main checkout. Never kill those ports,
-   `pkill node` or `taskkill /IM node.exe`; stop only what you started, by PID.
+`apps/desktop/scripts/agent-guard.ts` refuses these shell commands for Claude
+Code, and for Codex once the developer trusts this project and its hook
+(`/hooks`). Other agents hold to them by hand.
+
+1. **The developer's Resolve.** A server you start works on the project open
+   in their Resolve. Never send a real agent turn against it, click _Open in
+   Resolve_, _Use as main timeline_, _Full render_ or _Restore_, or run
+   `npm run test:live`, unless asked.
+2. **The developer's data.** A server you start uses `~/LinkerEdit` unless
+   `LINKER_EDIT_CONFIG` points at a config of your own.
+3. **Killing by pattern.** Never kill ports 5317 or 4317, `pkill node` or
+   `taskkill /IM node.exe`; stop only what you started, by PID.
 4. **Working in the main checkout.** Several agents share this machine. Work
-   in a worktree; before committing, check `git log -1` and the branch.
+   in a worktree, never on `main`; before committing, check `git log -1`.
 5. **Shipping.** Never run the release workflow, `npm publish`, or push tags.
 
 ## Blackmagic Cloud
 
 Its [terms](https://static.cloud.blackmagicdesign.com/html/terms) ban scripts
 using the service (31.5) and reverse engineering it (17.3). Never call
-`*CloudProject` or `CLOUD_*` (`apps/desktop/server/resolve/scripts.test.ts` and
-`policy.ts` guard this), contact its servers, or open or upload cloud projects:
+`*CloudProject` or `CLOUD_*` (`scripts.test.ts` checks our code, `policy.ts`
+the agent's), contact its servers, or open or upload cloud projects:
 the user does that in Resolve. .drp/.drt files on disk are fair game.
 
 ## Worktrees
@@ -100,8 +99,8 @@ applied:
 ## Verifying
 
 - **While iterating**, run only the tests you touch: `npm test -- <file>`.
-- **Before calling it done**, `npm run typecheck` and `npm test`, and
-  `npm run test:e2e` when a flow in the UI changed.
+- **Before calling it done**, `npm run check`, and `npm run test:e2e` when a
+  flow in the UI changed.
 - **Test what can break:** the guardrails and their refusals, the Resolve
   scripts (against the stand-in Resolve), the `/ws` protocol, the history and
   restore formats, config parsing, and Windows paths. Leave out what types
@@ -112,8 +111,6 @@ applied:
 - **A bug fix's proof depends on the bug.** A logic, data or state bug gets a
   test that fails first, then the fix. A purely visual one gets before/after
   screenshots and no test.
-- **No sleeps or retries in tests.** Wait for the event, the promise or the
-  element.
 - **A rule worth keeping is a test or a lint, not a sentence.** When an agent
   keeps making the same mistake, add one.
 - **A change people can see** gets one pass in a real browser: the
@@ -124,9 +121,7 @@ applied:
 ## Pull requests
 
 - Only when the developer asks. Branch from `origin/main`, open against `main`.
-- **Check the PR is still open before pushing to it**; a commit pushed after
-  the merge never ships:
-  `[ "$(gh pr view <n> --json state -q .state)" = OPEN ] && git push`.
+- **Push only to an open PR**; a commit pushed after the merge never ships.
 - Titles in plain words: `fix(preview): scrubbing works on touch`.
   Fill in `.github/pull_request_template.md`.
 - UI changes need before/after screenshots, as `test-linker-edit-app` says.

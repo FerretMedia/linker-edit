@@ -1,0 +1,28 @@
+diff --git a/apps/desktop/shared/last-folder.test.ts b/apps/desktop/shared/last-folder.test.ts
+new file mode 100644
+index 0000000..5c3f612
+--- /dev/null
++++ b/apps/desktop/shared/last-folder.test.ts
+@@ -0,0 +1,12 @@
++import { expect, it } from "vitest";
++import { lastFolder } from "./last-folder.ts";
++
++it.each([
++  ["C:\\Users\\me\\Videos\\", "Videos"],
++  ["/home/me/Videos", "Videos"],
++  ["\\\\server\\share\\Cuts", "Cuts"],
++  ["C:\\", "C:"],
++  ["/", "/"],
++])("lastFolder(%j) is %j", (path, folder) => {
++  expect(lastFolder(path)).toBe(folder);
++});
+diff --git a/apps/desktop/shared/last-folder.ts b/apps/desktop/shared/last-folder.ts
+new file mode 100644
+index 0000000..b08e942
+--- /dev/null
++++ b/apps/desktop/shared/last-folder.ts
+@@ -0,0 +1,4 @@
++/** The last folder of a path from this computer or another, Windows or not: "Videos" for C:\Users\me\Videos\. */
++export function lastFolder(path: string): string {
++  return path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path;
++}

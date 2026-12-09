@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { ApprovedEdit, CollectionIcon, CollectionKind, Lesson } from "../../shared/protocol.ts";
 
 /** A library folder of a brand, sub-brand or series. Empty until the library comes to collections. */
-export type CollectionLibraryFolder = never;
+type CollectionLibraryFolder = never;
 
 /** A brand, sub-brand or series as kept on disk. */
 export interface SavedCollection {
@@ -66,7 +66,7 @@ export const COLLECTION_FILE = "collection.json";
 export const RULES_FILE = "SKILL.md";
 /** What SKILL.md was called before; read until the first save writes SKILL.md in its place. */
 const OLD_RULES_FILE = "RULES.md";
-export const EXAMPLES_DIR = "examples";
+const EXAMPLES_DIR = "examples";
 
 /** "Reel 12 - launch.mp4" → "reel-12-launch": an example's notes are named after its video. */
 export function exampleName(name: string): string {

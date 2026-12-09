@@ -36,7 +36,7 @@ export function decodeSized(hex: string): SizedBlob {
   return { version: bytes.readUInt32BE(0), compressed, data: compressed ? zlib.zstdDecompressSync(payload) : payload };
 }
 
-export function encodeSized(blob: SizedBlob): string {
+function encodeSized(blob: SizedBlob): string {
   // A one-shot frame with the content size in its header and no checksum, like the frames Resolve writes.
   const payload = blob.compressed ? zlib.zstdCompressSync(blob.data, { pledgedSrcSize: blob.data.length }) : blob.data;
   const header = Buffer.alloc(9);

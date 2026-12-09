@@ -215,7 +215,9 @@ function shrink(node: TextNode, box: Box) {
 }
 
 /** Runs a script with the plugin API, with `graphic` set to the named graphic. Figma's sandbox has eval, but not the AsyncFunction constructor. */
+// oxlint-disable-next-line no-unused-vars -- the script reads graphic through eval
 function runScript(code: string, graphic: FrameNode | null): Promise<unknown> {
+  // oxlint-disable-next-line no-eval -- running the agent's script is this op's job
   return eval(`(async function () {\n${code}\n})()`);
 }
 

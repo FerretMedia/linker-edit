@@ -11,7 +11,7 @@ import { APP_ROOT } from "../config.ts";
 const SOURCE = path.join(APP_ROOT, "figma-plugin");
 const TOKEN_FILE = "token";
 
-export function figmaManifest(port: number) {
+function figmaManifest(port: number) {
   const linkerEdit = [`ws://localhost:${port}`];
   return {
     name: "Linker-Edit",

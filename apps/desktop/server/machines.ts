@@ -47,8 +47,6 @@ export interface MachinesOptions {
   now?: () => number;
 }
 
-export type MachinesService = ReturnType<typeof createMachines>;
-
 const originOf = (url: string) => {
   try {
     return new URL(url).origin;

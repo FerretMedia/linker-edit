@@ -18,7 +18,7 @@
     },
     {
       "name": "Check",
-      "command": "npm run typecheck",
+      "command": "npm run check",
       "icon": "lint"
     },
     {

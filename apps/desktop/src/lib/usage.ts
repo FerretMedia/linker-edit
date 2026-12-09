@@ -111,7 +111,7 @@ const CURRENCY = new Intl.NumberFormat("en-US", { style: "currency", currency: "
 const INTEGER = new Intl.NumberFormat("en-US");
 
 export const formatUsd = (value: number) => CURRENCY.format(value);
-export const formatCount = (value: number) => INTEGER.format(Math.round(value));
+const formatCount = (value: number) => INTEGER.format(Math.round(value));
 
 function trim(value: number): string {
   const abs = Math.abs(value);
@@ -152,7 +152,7 @@ export function formatHourShort(hourStart: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hour12: true }).format(new Date(hourStart));
 }
 
-export function formatDateTimeShort(instant: string, timeZone: string): string {
+function formatDateTimeShort(instant: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", hour12: true }).format(new Date(instant));
 }
 
@@ -251,7 +251,7 @@ export function paceOf(window: UsageLimitWindow, now: number): LimitPace | null 
   return gap > 5 ? "ahead" : gap < -5 ? "under" : "on";
 }
 
-export function formatDuration(ms: number): string {
+function formatDuration(ms: number): string {
   const remaining = Math.max(0, ms);
   const days = Math.floor(remaining / DAY);
   const hours = Math.floor((remaining % DAY) / HOUR_MS);

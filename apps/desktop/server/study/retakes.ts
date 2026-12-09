@@ -5,7 +5,7 @@ import type { Segment } from "../transcribe/whisper.ts";
 import { normalize } from "./compare.ts";
 
 /** Seconds from the start of the source file. */
-export interface Range {
+interface Range {
   start: number;
   end: number;
 }

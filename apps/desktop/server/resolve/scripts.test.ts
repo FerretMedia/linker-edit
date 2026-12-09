@@ -1,5 +1,6 @@
 // Linker-Edit's Resolve scripts, run in this computer's Python against a stand-in Resolve
 // (fixtures/DaVinciResolveScript.py), the way Resolve's run_script runs them.
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -7,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { readResolveSnapshot } from "../history/history.ts";
 import { ResolveError } from "./connection.ts";
 import { createResolveProjects } from "../resolveProjects.ts";
-import { hasPython, pythonConnection, RESOLVE_IS_UP } from "./testing.ts";
+import { hasPython, PYTHON, pythonConnection, RESOLVE_IS_UP } from "./testing.ts";
 import { NODE_TOOLS } from "./run.ts";
 import { APP_TOOLS, RESOLVE_TOOLS } from "./tools.ts";
 
@@ -51,13 +52,19 @@ const refusal = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof ResolveError ? `${error.kind}: ${error.message}` : String(error)),
   );
 
-// Blackmagic Cloud's terms (31.5) don't allow scripts to use the service: no script of ours may touch it.
-// The agent's run_script is held to the same rule by server/policy.ts.
+// Blackmagic Cloud's terms (31.5) don't allow scripts to use the service: no code of ours, and no script it sends
+// Resolve, may touch it. The agent's run_script is held to the same rule by server/policy.ts, which names the calls
+// to refuse them, so it is the one file left out.
 describe("Blackmagic Cloud", () => {
-  it("is never used by a Resolve script", () => {
-    const dir = path.join(import.meta.dirname, "scripts");
-    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".py"))) {
-      expect(fs.readFileSync(path.join(dir, file), "utf8"), file).not.toMatch(/Cloud\w*Project|CLOUD_/);
+  it("is never used by Linker-Edit's code", () => {
+    const app = path.join(import.meta.dirname, "..", "..");
+    const roots = ["server", "shared", "src", "desktop", "scripts", "e2e", "figma-plugin", "../../packages"].map((dir) => path.join(app, dir));
+    const files = roots
+      .flatMap((root) => fs.readdirSync(root, { recursive: true, encoding: "utf8" }).map((file) => path.join(root, file)))
+      .filter((file) => /\.(ts|py|svelte|mjs|cjs)$/.test(file) && !/node_modules|\.test\.ts$/.test(file) && file !== path.join(app, "server", "policy.ts"));
+    expect(files.length).toBeGreaterThan(300);
+    for (const file of files) {
+      expect(fs.readFileSync(file, "utf8"), file).not.toMatch(/(Create|Load|Import|Restore)CloudProject|\bCLOUD_[A-Z_]|(?<!static\.)cloud\.blackmagicdesign\.com/);
     }
   });
 });
@@ -362,6 +369,53 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
       expect(Number.isInteger(info.startFrame)).toBe(true);
       expect(Math.abs(info.startFrame - speech[i]![0] * 25)).toBeLessThanOrEqual(0.5);
     });
+  });
+
+  it("turns every frame into a timecode and back at every frame rate Resolve reports", () => {
+    // The pattern repeats every ten minutes on a drop-frame timeline and every minute on others, so one repeat of every
+    // frame, plus each minute's turn up to 24 hours, reaches every case. Prints only failures, a few per rate.
+    const check = String.raw`
+import json
+
+class Timeline:
+    def __init__(self, settings):
+        self.settings = settings
+    def GetSetting(self, key):
+        return self.settings.get(key)
+
+def failures(settings):
+    t = Timeline(settings)
+    base, dropped = timecode_counting(t)
+    per_minute = base * 60 - dropped  # frames in a minute that drops some
+    frames = list(range((per_minute * 10 + dropped if dropped else per_minute) + 1))
+    for m in range(1, 24 * 60 + 1):
+        turn = m * per_minute + dropped * -(-m // 10)  # the frame minute m starts on
+        frames += range(max(frames[-1] + 1, turn - 2), turn + 3)
+    found, previous = [], (-2, "")
+    for f in frames:
+        tc = frame_timecode(t, f)
+        wrong = []
+        if timecode_frame(t, tc) != f:
+            wrong.append(f"reads back as frame {timecode_frame(t, tc)}")
+        if previous[0] == f - 1 and tc <= previous[1]:
+            wrong.append(f"doesn't come after frame {f - 1}'s {previous[1]}")
+        if tc[8] != (";" if dropped else ":"):
+            wrong.append("has the wrong separator")
+        if dropped and tc[4] != "0" and tc[6:8] == "00" and int(tc[9:]) < dropped:
+            wrong.append("names a dropped frame")
+        if wrong and len(found) < 3:
+            found.append(f"frame {f} is {tc}, which " + " and ".join(wrong))
+        previous = (f, tc)
+    return found
+
+RATES = [{"timelineFrameRate": r} for r in ("23.976", "24", "25", "29.97", "29.97 DF", "30", "50", "59.94", "59.94 DF", "60")]
+RATES.append({"timelineFrameRate": "29.97", "timelineDropFrameTimecode": "1"})
+print(json.dumps({json.dumps(s): found for s in RATES if (found := failures(s))}))
+`;
+    const common = fs.readFileSync(path.join(import.meta.dirname, "scripts", "common.py"), "utf8");
+    const run = spawnSync(PYTHON, ["-"], { input: `${common}\n${check}`, encoding: "utf8" });
+    expect(run.stderr).toBe("");
+    expect(JSON.parse(run.stdout)).toEqual({});
   });
 
   it("says which media or clips don't exist", async () => {

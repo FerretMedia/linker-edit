@@ -26,7 +26,7 @@ export interface Template {
 }
 
 /** Big enough for a GIMP file full of photos; it keeps a mistaken drop from filling the disk. */
-export const MAX_TEMPLATE_BYTES = 1024 ** 3;
+const MAX_TEMPLATE_BYTES = 1024 ** 3;
 
 const XCF = /\.xcf$/i;
 
@@ -65,7 +65,7 @@ export function thumbnailTemplate(roots: readonly TemplateRoot[]): Template | un
 }
 
 /** The name a dropped or picked file has as a template, or why it can't be one. */
-export function templateName(fileName: string): string | { refusal: string } {
+function templateName(fileName: string): string | { refusal: string } {
   const base = path.basename(fileName.replaceAll("\\", "/"));
   if (!XCF.test(base)) return { refusal: `${base} isn't a GIMP file (.xcf).` };
   const name = base.slice(0, -".xcf".length).trim();

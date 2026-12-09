@@ -1,0 +1,43 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // npm run lint: oxlint's correctness rules, with type information, as errors. A rule is off when it flags
+  // what this code does on purpose.
+  "categories": { "correctness": "error" },
+  // The rules AGENTS.md used to state in words: oxlint-rules.ts.
+  "jsPlugins": ["./oxlint-rules.ts"],
+  "rules": {
+    "linker/layers": "error",
+    "linker/import-extension": "error",
+    // tsc's noUnusedLocals and noUnusedParameters report these, in .svelte files too.
+    "no-unused-vars": "off",
+    // Unhandled rejections stop the server: await a promise, or mark fire-and-forget with `void`.
+    "typescript/no-floating-promises": "error",
+    // File-name and text checks match control characters on purpose.
+    "no-control-regex": "off",
+    // String(unknown), [...string], `${number}` and `void (a && b)` are this code's idioms.
+    "typescript/no-base-to-string": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    // Methods here are closures over their object, never `this`.
+    "typescript/unbound-method": "off",
+    // Copying a list before a loop that changes it, and new Array(n).fill(x), are deliberate.
+    "unicorn/no-useless-spread": "off",
+    "unicorn/no-new-array": "off",
+    // Only tests sort without a compare, and only to compare sets.
+    "typescript/require-array-sort-compare": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.spec.ts", "apps/desktop/playwright.config.ts", "apps/desktop/vitest.config.ts"],
+      "rules": { "linker/no-sleep": "error" }
+    },
+    {
+      // Playwright reads a test's fixtures from its destructuring, so a test that takes none destructures {}.
+      "files": ["apps/desktop/e2e/**"],
+      "rules": { "no-empty-pattern": "off" }
+    }
+  ],
+  "ignorePatterns": ["**/build/**", "**/dist/**", "**/.svelte-kit/**", "**/release/**", "docs/**", "apps/web/**", "apps/ipad/**"]
+}

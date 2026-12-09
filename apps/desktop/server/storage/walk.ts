@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 /** What a folder held when it was last listed. */
-export interface Listing {
+interface Listing {
   /** null when the folder had changed just before it was listed, so it is read again next time. */
   mtimeMs: number | null;
   listedAt: number;

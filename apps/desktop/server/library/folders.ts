@@ -25,7 +25,7 @@ const VERSION = 1;
 const MAX_TAGS = 30;
 const MAX_TEXT = 2000;
 
-export const isLibraryKind = (value: unknown): value is LibraryKind => LIBRARY_KINDS.includes(value as LibraryKind);
+const isLibraryKind = (value: unknown): value is LibraryKind => LIBRARY_KINDS.includes(value as LibraryKind);
 
 /** A folder from a file or a message, cleaned up; null when it isn't one. */
 export function cleanFolder(value: unknown): LibraryFolder | null {
@@ -72,7 +72,7 @@ export const pathKey = (file: string) => {
   const resolved = path.resolve(file).normalize("NFC");
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 };
-export const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
+const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
 
 function cleanData(value: unknown): FileData | null {
   if (!value || typeof value !== "object") return null;
@@ -98,7 +98,7 @@ export function cleanTags(value: unknown): string[] {
   return tags.slice(0, MAX_TAGS);
 }
 
-export const EMPTY_DATA: FileData = { tags: [], star: false, note: "", usedIn: [] };
+const EMPTY_DATA: FileData = { tags: [], star: false, note: "", usedIn: [] };
 const isEmpty = (data: FileData) => !data.tags.length && !data.star && !data.note && !data.usedIn.length;
 
 export interface LibraryStore {
@@ -197,7 +197,7 @@ export function memoryLibraryStore(folders: LibraryFolder[] = []): LibraryStore 
 }
 
 /** A project's library folders, kept in its local.json next to the rest of this machine's link. */
-export type LibraryLocal = LocalLink & { library?: unknown };
+type LibraryLocal = LocalLink & { library?: unknown };
 
 export function projectFolders(local: LocalLink): LibraryFolder[] {
   const saved = (local as LibraryLocal).library;

@@ -8,7 +8,7 @@
 // exists offline, and Reactor's are as good. place_fusion.py says which ones Fusion didn't take.
 
 /** The pace of a keyframe's way to the next one. */
-export type Ease = "linear" | "ease_in" | "ease_out" | "ease_in_out" | "overshoot";
+type Ease = "linear" | "ease_in" | "ease_out" | "ease_in_out" | "overshoot";
 const EASES = ["linear", "ease_in", "ease_out", "ease_in_out", "overshoot"] as const satisfies readonly Ease[];
 
 /** A position as Fusion has it: shares of the width and the height, from the bottom left. */
@@ -38,7 +38,7 @@ export interface GraphTool {
 }
 
 /** An input, or a row of them such as a color's four, in the Inspector under a name. */
-export interface Control {
+interface Control {
   tool: string;
   input: string | string[];
   name: string;
@@ -550,7 +550,7 @@ function shape(value: { gradient: [number, Rgba][] } | { polyline: Point[]; clos
 type BuiltKey = [frame: number, value: number, lh: Point | null, rh: Point | null];
 
 /** What place_fusion.py does to one of a tool's inputs. */
-export type Step =
+type Step =
   | { input: string; value: number | string | Point }
   | { input: string; from: string; output: string }
   | { input: string; expression: string; value?: number | Point }

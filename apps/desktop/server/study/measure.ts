@@ -108,7 +108,7 @@ const COMMON_ASPECTS: [number, string][] = [
   [1.9, "1.9:1"],
 ];
 
-export function aspectName(width: number, height: number): string {
+function aspectName(width: number, height: number): string {
   const ratio = width / height;
   const known = COMMON_ASPECTS.find(([value]) => Math.abs(value - ratio) / value < 0.02);
   return known ? known[1] : `${round(ratio)}:1`;
@@ -147,9 +147,9 @@ export interface FrameDiffs {
  * One pass over the picture, made small first: finding cuts doesn't need the full picture, and it is many times faster.
  * It prints every frame's difference from the one before, then which frames are keyframes.
  */
-export const CUT_PASS_FILTER = "scale=320:-2,scdet=threshold=100,metadata=mode=print:key=lavfi.scd.mafd,select='eq(pict_type,I)',showinfo";
+const CUT_PASS_FILTER = "scale=320:-2,scdet=threshold=100,metadata=mode=print:key=lavfi.scd.mafd,select='eq(pict_type,I)',showinfo";
 
-export function parseFrameDiffs(log: string): FrameDiffs {
+function parseFrameDiffs(log: string): FrameDiffs {
   const times: number[] = [];
   const diffs: number[] = [];
   const keyTimes: number[] = [];
@@ -293,7 +293,7 @@ export interface LoudnessTarget {
   true_peak: number;
 }
 
-export interface Loudness {
+interface Loudness {
   lufs: number | null;
   true_peak: number | null;
   range_lu: number | null;

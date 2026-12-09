@@ -29,7 +29,7 @@ function seconds(value: number): string {
 }
 
 /** The transcript as agents read it: one line per segment, with times in seconds. */
-export function transcriptText(transcript: Transcript): string {
+function transcriptText(transcript: Transcript): string {
   const lines = [
     transcript.file,
     `Language: ${transcript.language}. Length: ${seconds(transcript.duration)}. Engine: ${transcript.engine}.`,

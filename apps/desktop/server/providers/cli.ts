@@ -27,6 +27,8 @@ export async function withClaude<T>(cwd: string, use: (query: Query) => Promise<
   const timeout = deadline(timeoutMs, "Claude Code");
   try {
     const q = query({
+      // A prompt that stays open and sends nothing, until the check is over.
+      // oxlint-disable-next-line require-yield
       prompt: (async function* () {
         await new Promise((resolve) => abortController.signal.addEventListener("abort", resolve, { once: true }));
       })(),

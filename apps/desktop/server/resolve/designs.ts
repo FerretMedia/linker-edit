@@ -11,7 +11,7 @@ import { parseGraph, readsPicture, type FusionGraph } from "./graph.ts";
 export type Color = string & { readonly __color: unique symbol };
 
 export type Easing = "linear" | "ease_in" | "ease_out" | "ease_in_out" | "overshoot";
-export type Direction = "below" | "above" | "left" | "right";
+type Direction = "below" | "above" | "left" | "right";
 
 /** By a share of the frame's shorter side, or from behind the edge of its own place, hidden until it moves. */
 export type Slide = { from: Direction; distance: number } | { from: Direction; edge: true };

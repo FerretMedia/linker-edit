@@ -6,7 +6,7 @@
 import type { LinkedComputer, Machine } from "#shared/protocol.ts";
 import { helloAt, type Hello } from "./host.ts";
 
-export const DEFAULT_LINKER_URL = "https://app.linker.cool";
+const DEFAULT_LINKER_URL = "https://app.linker.cool";
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

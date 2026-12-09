@@ -31,7 +31,7 @@ export type BridgeOp =
 /** An op's arguments. `xcf`, when there, is the absolute path of the working file the op reads or changes. */
 export type BridgeArgs = { xcf?: string } & Record<string, unknown>;
 export type BridgeRequest = { id: number; token: string; op: BridgeOp; args: BridgeArgs };
-export type BridgeReply = { id: number; ok: unknown } | { id: number; error: string };
+type BridgeReply = { id: number; ok: unknown } | { id: number; error: string };
 
 /** The program that starts a bridge: gimp-console running bridge.py, or a stand-in in tests. */
 export interface BridgeCommand {

@@ -65,7 +65,7 @@ export function gimpStatusLine(gimp: GimpStatus): { tone: string; title: string;
 }
 
 /** Megabytes to one decimal place (decimal MB), matching download sizes shown in Settings. */
-export function formatMegabytes(bytes: number): string {
+function formatMegabytes(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 

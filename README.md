@@ -122,7 +122,7 @@ Open http://localhost:5317, or run `npm run dev:desktop` to get the app window a
 
 ### Repo layout
 
-The repository is an npm workspaces monorepo. Run `npm install` and the `npm run` commands from its root; they forward to the app, except `npm test` and `npm run typecheck`, which run in every workspace.
+The repository is an npm workspaces monorepo. Run `npm install` and the `npm run` commands from its root; they forward to the app, except `npm test`, `npm run typecheck` and `npm run check`, which run in every workspace.
 
 - `apps/desktop`: the app, published to npm as `linker-edit`: the Node server (`server/`), the UI (`src/`), the Electron window (`desktop/`), their tests and build scripts. Its commands run in this folder, so a relative path you give them, like `LINKER_EDIT_REPLAY` below, is from here.
 - `apps/ipad`: the native iPad app (SwiftUI), a remote for the desktop app on your edit computer. It isn't released yet; see [its README](apps/ipad/README.md). It builds only on macOS, so pull requests that change it are built and tested on GitHub's Mac runners.
@@ -150,7 +150,7 @@ Agents work in Resolve with Linker-Edit's own tools, in its `linker` MCP server.
   - `set_current_timeline`, which only changes which timeline Resolve shows;
   - `library_search`, which only looks in your library;
   - `read_skill`, which only reads [skills](#skills);
-  - `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
+  - `transcribe`, `study_media`, `compare_cut` and `find_retakes`, which only measure and transcribe media files.
 - **Changes** run straight away with full access, and show Allow/Deny in Supervised mode, for Claude, Codex and Antigravity alike.
   - Timelines: `create_timeline`, `duplicate_timeline`, `import_timeline`, `restore_timeline`, and `reframe`, which makes a vertical or square copy with each shot zoomed and moved to its subject.
   - Editing a timeline: `add_clips`, `remove_clips`, `set_clip_properties`, `add_markers`, `remove_markers`, `set_tracks`, `add_title`, `add_animated_title`, `add_fusion`, `add_captions`, `set_color`, `detect_scene_cuts`. `add_captions` makes Resolve's own subtitles, and in a design also adds each caption as a Fusion title, the word being said highlighted. `add_clips` also puts a subtitle file on a subtitle track at the frame asked, and `remove_clips` takes subtitles off. `add_fusion` puts a Fusion comp on a clip of its own or into one of the timeline's clips. Text and animation in the picture are always Resolve's own titles, Fusion comps and subtitles, never rendered into a video or image file.
@@ -510,10 +510,12 @@ Linker-Edit is getting a Google Drive sync of its own, so each of your computers
 
 ## Testing
 
+- `npm run check`: the lint (`npm run lint`, [oxlint](https://oxc.rs) with type information), unused files, exports and dependencies (`npm run knip`, [knip](https://knip.dev)), the typecheck and the unit tests, what CI runs on Linux and Windows. Run it before you push.
 - `npm test`: unit tests. Free and offline. With Python installed, they also run every Resolve script (`apps/desktop/server/resolve/scripts`) against a stand-in Resolve, and the frame and silence tools against media made with ffmpeg.
 - `npm run test:e2e`: drives the built app in a browser (`npx playwright install chromium` once). Claude is replaced by a recorded turn, so it costs nothing.
 - `LINKER_EDIT_REPLAY=server/providers/fixtures/claude-turn.jsonl npm run dev`: the same replay, for UI work without spending tokens.
 - `npm run record-fixture -- <claude|codex> <out.jsonl> "<prompt>"`: records a real turn on the cheapest models, for new provider tests.
+- `npm run eval:review`: runs the review agents in `.claude/agents` on fixed changes (`apps/desktop/scripts/review-evals`), some with a problem planted, and checks each verdict. It costs a few cents of Claude; run it after changing an agent's prompt.
 - `node apps/desktop/scripts/update-smoke.ts`, after `npm run build && node apps/desktop/scripts/build-desktop.ts --dir`: starts the unpacked desktop app against an update feed on your computer and checks that it downloads the update, stops its server and quits to install it, and says so when the install didn't take. On Linux, run it under `xvfb-run`.
 - `RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts`: records what the server sends over `/ws` into the test fixtures of the mobile apps' Kotlin core (`packages/mobile-core`). Run it after changing `shared/protocol.ts`; the mobile core's CI then checks the core still reads every message.
 - `npm run test:figma`: writes the Figma plugin for its own port, waits until you run it in a scratch file in Figma desktop, then makes a thumbnail with a long title and a photo, renders and exports it, and checks the result.

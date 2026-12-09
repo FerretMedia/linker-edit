@@ -5,7 +5,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export const BACKUPS_DIR = "backups";
+const BACKUPS_DIR = "backups";
 
 export interface TemplateBackup {
   /** Its file name in backups/. */

@@ -13,7 +13,7 @@ export const PROTOCOL = PROTOCOL_VERSION;
 /** What GET /api/hello answers; hosts older than the web address leave `protocol` out. */
 export type Hello = Omit<HostHello, "protocol"> & { protocol?: number };
 
-export function isHello(value: unknown): value is Hello {
+function isHello(value: unknown): value is Hello {
   const hello = value as Partial<Hello> | null;
   return !!hello && hello.app === "linker-edit" && typeof hello.name === "string" && typeof hello.version === "string";
 }

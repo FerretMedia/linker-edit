@@ -47,7 +47,7 @@ function gzippedFile(file: string): Promise<Buffer> {
 }
 
 /** Whether an Accept-Encoding header takes gzip ("gzip;q=0" refuses it). */
-export const acceptsGzip = (header: string | undefined) =>
+const acceptsGzip = (header: string | undefined) =>
   (header ?? "").split(",").some((part) => {
     const [name = "", ...params] = part.split(";").map((piece) => piece.trim());
     return name === "gzip" && !params.some((param) => /^q=0(\.0*)?$/.test(param));
@@ -57,7 +57,7 @@ export const acceptsGzip = (header: string | undefined) =>
  * The UI's file names under _app/immutable change with their contents, so a browser keeps them; the page itself is
  * always checked, so a new release shows at once.
  */
-export const staticCacheControl = (urlPath: string) => (urlPath.startsWith("/_app/immutable/") ? "public, max-age=31536000, immutable" : "no-cache");
+const staticCacheControl = (urlPath: string) => (urlPath.startsWith("/_app/immutable/") ? "public, max-age=31536000, immutable" : "no-cache");
 
 /**
  * Browsers let any website open a WebSocket to localhost, and this socket drives an agent that runs
@@ -224,7 +224,7 @@ function bearerToken(req: http.IncomingMessage): string | null {
 }
 
 /** One cookie's value from a Cookie header. */
-export function cookieValue(header: string | undefined, name: string): string | null {
+function cookieValue(header: string | undefined, name: string): string | null {
   for (const part of (header ?? "").split(";")) {
     const index = part.indexOf("=");
     if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim() || null;

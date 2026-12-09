@@ -23,7 +23,7 @@ export type AgentProbe = Pick<AgentStatus, "version" | "account" | "message" | "
   signIn?: string;
 };
 
-export interface AgentProbeContext {
+interface AgentProbeContext {
   toolsDir: string;
   antigravity?: string;
 }
@@ -183,14 +183,6 @@ type FakeAgentEntry = AgentProbe & {
   installDelayMs?: number;
 };
 
-/** For tests and screenshots: each agent's answer from a JSON file, read again with every check. */
-export const fakeProbe = (file: string) => async (provider: Provider): Promise<AgentProbe> => {
-  const answers = JSON.parse(await fs.promises.readFile(file, "utf8")) as Partial<Record<Provider, FakeAgentEntry>>;
-  const entry = answers[provider];
-  if (!entry) return { state: "error", version: null, account: null, message: `${file} has no answer for ${provider}.` };
-  const { install: _install, installDelayMs: _delay, ...probe } = entry;
-  return probe;
-};
 
 function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));

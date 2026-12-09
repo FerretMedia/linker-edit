@@ -60,7 +60,7 @@ const isNullable = (value: unknown, check: (value: unknown) => boolean) => value
 const MIRROR_STATES = new Set<unknown>(["cloud", "downloading", "mirrored", "error"]);
 
 /** Another computer's answer, checked before it's kept and shown. */
-export function isComputerStorage(value: unknown): value is ComputerStorage {
+function isComputerStorage(value: unknown): value is ComputerStorage {
   const report = value as Partial<Record<keyof ComputerStorage, unknown>> | null;
   return (
     !!report &&

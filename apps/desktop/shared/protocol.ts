@@ -5,7 +5,7 @@
 export type Provider = "claude" | "codex" | "antigravity";
 
 /** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, not installed, or not working. */
-export type AgentState = "checking" | "ready" | "signed_out" | "not_installed" | "error" | "disabled";
+type AgentState = "checking" | "ready" | "signed_out" | "not_installed" | "error" | "disabled";
 
 export type AgentInstallPhase = "idle" | "downloading" | "extracting" | "verifying" | "error";
 
@@ -378,7 +378,7 @@ export interface ApprovalRequest {
   deletes?: true;
 }
 
-export interface QuestionOption {
+interface QuestionOption {
   label: string;
   description: string;
   preview?: string;
@@ -483,7 +483,7 @@ export interface PlayableTimeline {
   replaces?: { id: string; name: string };
 }
 
-export interface PreviewTimeline {
+interface PreviewTimeline {
   id: string;
   name: string;
 }
@@ -672,7 +672,7 @@ export interface Machines {
 }
 
 /** Where a project is with Google Drive on this computer; until Drive sync lands, no project has one. */
-export type MirrorState = "cloud" | "downloading" | "mirrored" | "error";
+type MirrorState = "cloud" | "downloading" | "mirrored" | "error";
 
 /** GET /api/storage: this computer's disks, and the space each project takes on it. */
 export interface ComputerStorage {
@@ -1142,7 +1142,7 @@ export type LibraryClientMessage =
   | { type: "library_rescan"; folderId: string }
   | { type: "library_update_file"; folderId: string; rel: string; star?: boolean; tags?: string[]; note?: string };
 
-export type LibraryServerMessage =
+type LibraryServerMessage =
   | { type: "library_view"; view: LibraryView }
   | { type: "library_sorted"; requestId: number; sort: LibrarySort | { error: string } };
 
@@ -1365,7 +1365,7 @@ export interface ThreadSidebarState {
   turnEndedAt: string | null;
 }
 
-export interface ProjectSidebarState {
+interface ProjectSidebarState {
   /** Null shows a monogram made from the name. */
   icon: ProjectIcon | null;
   /** Pinned projects come first and stay listed with no active threads. */

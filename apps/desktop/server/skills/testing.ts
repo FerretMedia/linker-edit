@@ -150,7 +150,10 @@ export function gitRepo(files: Record<string, string | null>) {
     for (const [file, text] of Object.entries(changes)) {
       const full = path.join(work, file);
       if (text === null) fs.rmSync(full, { recursive: true, force: true });
-      else fs.mkdirSync(path.dirname(full), { recursive: true }), fs.writeFileSync(full, text);
+      else {
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, text);
+      }
     }
     git("add", "-A");
     git("commit", "-q", "-m", "change");

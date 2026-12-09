@@ -25,7 +25,7 @@ const MAX_FILES = 20_000;
 const MAX_DEPTH = 12;
 const PARALLEL = 3;
 
-export interface ScannedFile {
+interface ScannedFile {
   /** Inside the folder, with / between folders. */
   rel: string;
   size: number;
@@ -58,7 +58,7 @@ export interface Probe {
 /** Measures one file; loudness only when asked, because it decodes all of the audio. */
 export type ProbeFile = (file: string, options: { loudness: boolean }) => Promise<Probe>;
 
-export const cacheFile = (cacheDir: string, folderId: string) => path.join(cacheDir, `${folderId.replace(/[^\w-]/g, "_")}.json`);
+const cacheFile = (cacheDir: string, folderId: string) => path.join(cacheDir, `${folderId.replace(/[^\w-]/g, "_")}.json`);
 
 export function readCache(cacheDir: string, folder: LibraryFolder): FolderCache | null {
   try {
@@ -81,7 +81,7 @@ export function removeCache(cacheDir: string, folderId: string) {
   fs.rmSync(cacheFile(cacheDir, folderId), { force: true });
 }
 
-export function listsFile(kind: LibraryKind, name: string): boolean {
+function listsFile(kind: LibraryKind, name: string): boolean {
   const sets = KIND_FILES[kind];
   return sets === null || sets.some((set) => set.has(path.extname(name).toLowerCase()));
 }
@@ -90,7 +90,7 @@ export function listsFile(kind: LibraryKind, name: string): boolean {
  * The files in a folder and the folders inside it, as paths with /. Hidden files and links are skipped: a link
  * could lead out of the folder, and the library only reaches what's inside it.
  */
-export async function listFolder(root: string, kind: LibraryKind): Promise<{ files: string[]; truncated: boolean }> {
+async function listFolder(root: string, kind: LibraryKind): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   let truncated = false;
   async function walk(dir: string, rel: string, depth: number) {

@@ -33,7 +33,7 @@ export interface LinkerOptions {
 }
 
 /** What Linker-Edit asks to see: who the person is, and to stay signed in. */
-export const SCOPES = "openid profile email offline_access";
+const SCOPES = "openid profile email offline_access";
 
 const SIGN_IN_TIMEOUT = 10 * 60_000;
 const NETWORK_TIMEOUT = 15_000;

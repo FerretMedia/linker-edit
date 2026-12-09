@@ -35,7 +35,7 @@ function tailscaleCommand(): string {
   return installed && fs.existsSync(installed) ? installed : "tailscale";
 }
 
-export const runTailscale: RunTailscale = (args, timeoutMs) =>
+const runTailscale: RunTailscale = (args, timeoutMs) =>
   new Promise((resolve) => {
     execFile(tailscaleCommand(), args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
@@ -88,7 +88,7 @@ export function requestSource(
   return publicHost === hostOf(gate.host) && owner ? "remote" : null;
 }
 
-export function remoteUrl(host: string, servePort: number): string {
+function remoteUrl(host: string, servePort: number): string {
   return servePort === 443 ? `https://${host}` : `https://${host}:${servePort}`;
 }
 
@@ -102,7 +102,7 @@ interface StatusJson {
 }
 
 /** The user's own devices that are online now, by MagicDNS name. Other people's shared devices are left out. */
-export function ownPeers(statusJson: string): { name: string; host: string }[] {
+function ownPeers(statusJson: string): { name: string; host: string }[] {
   let status: StatusJson;
   try {
     status = JSON.parse(statusJson) as StatusJson;
@@ -129,7 +129,7 @@ export const probeLinkerEdit: Probe = async (url) => {
   }
 };
 
-export function parseStatus(result: TailscaleResult | null): Tailnet {
+function parseStatus(result: TailscaleResult | null): Tailnet {
   if (!result) return { ok: false, hint: `Install Tailscale on this computer and the other one, and log in to the same account: ${DOWNLOAD}` };
   let status: StatusJson;
   try {
@@ -167,7 +167,7 @@ interface ServeJson {
 const normalizeTarget = (target: string) => (/^[a-z]+:\/\//i.test(target) ? target : `http://${target}`).replace(/\/$/, "");
 
 /** What Tailscale Serve sends the HTTPS port to: "this" server, "nothing", or something else. */
-export function servedOn(serveJson: string, host: string, servePort: number, target: string): "this" | "nothing" | "other" {
+function servedOn(serveJson: string, host: string, servePort: number, target: string): "this" | "nothing" | "other" {
   let serve: ServeJson;
   try {
     serve = (JSON.parse(serveJson || "{}") ?? {}) as ServeJson;

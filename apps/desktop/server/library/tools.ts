@@ -44,7 +44,7 @@ export const LIBRARY_TOOLS = [
 
 export const isLibraryTool = (name: string) => name === LIBRARY_SEARCH || name === LIBRARY_IMPORT;
 
-export const KIND_BIN: Record<LibraryKind, string> = {
+const KIND_BIN: Record<LibraryKind, string> = {
   music: "Music",
   sfx: "Sound effects",
   graphics: "Graphics",

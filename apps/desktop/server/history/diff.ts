@@ -1,7 +1,7 @@
 import type { ClipChange, StripTile, TimelineStrip } from "../../shared/protocol.ts";
 import type { Clip, Marker, StoredTimeline } from "./model.ts";
 
-export function formatDuration(frames: number, fps: number): string {
+function formatDuration(frames: number, fps: number): string {
   const seconds = Math.max(0, Math.round(frames / (fps || 24)));
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);

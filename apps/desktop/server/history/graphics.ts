@@ -19,7 +19,7 @@ const isCommit = (commit: string) => /^[0-9a-f]{4,64}$/i.test(commit);
 const UNZIPPED = ["-c", "core.looseCompression=0"];
 
 /** The graphics whose files are among paths, by name. */
-export function graphicsIn(paths: string[]): string[] {
+function graphicsIn(paths: string[]): string[] {
   const names = new Set<string>();
   for (const file of paths) {
     const name = /^graphics\/([^/]+)\.xcf$/i.exec(file)?.[1] ?? /^renders\/([^/]+)\.png$/i.exec(file)?.[1];

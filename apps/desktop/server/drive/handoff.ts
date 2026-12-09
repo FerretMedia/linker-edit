@@ -55,7 +55,7 @@ export interface HandoffOptions {
 
 const same = (a: Device | null | undefined, b: Device) => !!a && a.computerId === b.computerId;
 /** As Resolve's own scripts name a .drp: characters Windows refuses become "-". */
-export const drpName = (name: string) => `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "Project"}.drp`;
+const drpName = (name: string) => `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "Project"}.drp`;
 const byId = (a: DriveFile, b: DriveFile) => (a.id < b.id ? -1 : 1);
 
 /** Who edits the project instead of this computer, and what this computer can do about it, for the chat's banner. */
