@@ -1,0 +1,42 @@
+diff --git a/apps/desktop/src/lib/components/RenameThreadDialog.svelte b/apps/desktop/src/lib/components/RenameThreadDialog.svelte
+new file mode 100644
+index 0000000..9c46034
+--- /dev/null
++++ b/apps/desktop/src/lib/components/RenameThreadDialog.svelte
+@@ -0,0 +1,36 @@
++<script lang="ts">
++  import { untrack } from "svelte";
++
++  let { name, onRename, onClose }: { name: string; onRename: (name: string) => void; onClose: () => void } = $props();
++
++  // The field edits a copy; the prop is only its starting value.
++  let draft = $state(untrack(() => name));
++  const field = "h-8 w-full rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary";
++</script>
++
++<svelte:window onkeydown={(event) => event.key === "Escape" && onClose()} />
++
++<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
++  <div role="dialog" aria-modal="true" aria-label="Rename thread" class="w-[30rem] rounded-xl border bg-card text-foreground shadow-xl">
++    <header class="flex h-12 items-center border-b px-4">
++      <h2 class="text-sm font-medium">Rename thread</h2>
++    </header>
++    <div class="flex flex-col gap-4 p-4">
++      <label class="flex flex-col gap-1 text-xs text-muted-foreground">
++        Name
++        <input class={field} bind:value={draft} />
++      </label>
++      <div class="flex justify-end gap-2 border-t pt-4">
++        <button type="button" class="h-8 rounded-md px-3 text-sm transition-colors hover:bg-accent" onclick={onClose}>Cancel</button>
++        <button
++          type="button"
++          class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
++          disabled={!draft.trim()}
++          onclick={() => onRename(draft.trim())}
++        >
++          Rename
++        </button>
++      </div>
++    </div>
++  </div>
++</div>
