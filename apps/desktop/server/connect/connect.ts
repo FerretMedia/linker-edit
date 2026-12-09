@@ -100,7 +100,7 @@ function relayMessage(status: number, body: Record<string, unknown>): string {
   return `Linker answered ${status}.`;
 }
 
-const httpsOrNull = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value : null);
+const httpsOrNull = (value: unknown) => (typeof value === "string" && value.startsWith("https://") ? value : null);
 
 /** A computer from Linker's answer, or null when it isn't one; url is null for a computer linked without a tunnel. */
 function toComputer(value: unknown): LinkedComputer | null {

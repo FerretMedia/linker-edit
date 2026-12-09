@@ -1,6 +1,6 @@
 import { decodeIn, encodeIn, withClipPath } from "./blobs.ts";
 import { clipElements, mediaItems, MP_FOLDER, readDrp, SEQ_CONTAINER, trackElements, type DrpFile } from "./read.ts";
-import { applySplices, child, childText, descendants, findById, parseXml, setText, textOf, type Splice, type XmlElement } from "./xml.ts";
+import { applySplices, child, childText, descendants, parseXml, setText, textOf, type Splice, type XmlElement } from "./xml.ts";
 import { writeZip } from "./zip.ts";
 
 // Cut-level edits to a .drp or .drt. Each edit splices the few XML elements it changes; the rest of every

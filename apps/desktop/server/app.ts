@@ -48,7 +48,7 @@ import type { CollectionStore } from "./collections/store.ts";
 import { memoryCollectionStore } from "./collections/testing.ts";
 import { READ_SKILL, readSkill, type SkillRoot } from "./skills/skills.ts";
 import type { SkillsApi } from "./skills/sync.ts";
-import { ADD_LESSON, isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections/tools.ts";
+import { isBriefTool, SAVE_BRIEF, SAVE_EXAMPLE } from "./collections/tools.ts";
 import { isStudyTool, type StudyService } from "./study/study.ts";
 import { browseFolders, expandHome } from "./folders.ts";
 import { briefRefusal, parseBrief, videoTitle, writeBrief } from "./projects/brief.ts";
@@ -1433,7 +1433,7 @@ export function createApp(options: AppOptions) {
       sendMeta();
       void refreshResolve();
     }
-    if (learn && learner && !learner.busy) learner.send(learn);
+    if (learn && learner && !learner.busy) void learner.send(learn);
   }
 
   function renderPreview(client: Client, projectId: string | null, timelineId: string | null) {
@@ -1694,7 +1694,7 @@ export function createApp(options: AppOptions) {
       if (clients.has(client)) select(client, thread.id);
       publishGraphic(state.saved.id);
       const graphic = template ? `graphics/${path.basename(template.file)}, a copy of the template "${template.name}"` : `graphics/${folderName(name)}.xcf, a blank YouTube thumbnail`;
-      thread.send(
+      void thread.send(
         [
           `Make the YouTube thumbnail for the video "${videoTitle(video.saved.dir) ?? projectName(video.saved)}".`,
           `${stills.length} stills from its timeline "${taken.timeline}" are in stills/, in the order they come in the video: ${stills.join(", ")}. Look at them, and build the thumbnail around the one that sells the video best.`,
@@ -1826,7 +1826,7 @@ export function createApp(options: AppOptions) {
     if ("refusal" in brief) return toast(client, brief.refusal);
     const taken = briefRefusal(project.saved.dir, brief);
     if (taken) return toast(client, taken);
-    current.thread.send(`Make the first cut of "${brief.title}" on your own. The brief is in ${PROJECT_NOTES_FILE}.`, {
+    void current.thread.send(`Make the first cut of "${brief.title}" on your own. The brief is in ${PROJECT_NOTES_FILE}.`, {
       begin: () => {
         const problem = writeBrief(project.saved.dir, brief);
         if (problem) return problem;
@@ -2415,7 +2415,7 @@ export function createApp(options: AppOptions) {
     switch (message.type) {
       case "send":
         if (message.text.trim()) {
-          current?.thread.send(message.text.trim(), { compactFirst: message.compactFirst === true, mode: message.mode === "queue" ? "queue" : "steer" });
+          void current?.thread.send(message.text.trim(), { compactFirst: message.compactFirst === true, mode: message.mode === "queue" ? "queue" : "steer" });
         }
         break;
       case "queue_remove":
