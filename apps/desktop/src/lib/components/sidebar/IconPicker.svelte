@@ -151,7 +151,7 @@
   {/if}
 
   <div class="flex items-center justify-end gap-2 border-t pt-4">
-    <button type="button" class="h-8 rounded-md border px-3 text-sm transition-colors hover:bg-accent" onclick={onClose}>Cancel</button>
+    <button type="button" class="h-8 rounded-md px-3 text-sm transition-colors hover:bg-accent" onclick={onClose}>Cancel</button>
     <button
       type="button"
       class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
