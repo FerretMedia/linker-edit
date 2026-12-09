@@ -15,8 +15,6 @@ first and hold the new tests to it.
 
 Flag a new test that:
 
-- checks what TypeScript already guarantees, copy text, or markup rendered
-  straight from props;
 - mirrors the implementation (asserts a mock was called with what the code
   passes it) instead of an outcome;
 - repeats a case an existing test or a lower layer already covers, or is a new
