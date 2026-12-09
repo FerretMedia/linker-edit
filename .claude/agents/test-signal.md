@@ -19,9 +19,7 @@ Flag a new test that:
 - mirrors the implementation (asserts a mock was called with what the code
   passes it) instead of an outcome;
 - repeats a case an existing test or a lower layer already covers, or is a new
-  `it` where a row or an assertion in an existing one would do;
-- waits on a sleep, a timeout or a retry instead of the event, promise or
-  element.
+  `it` where a row or an assertion in an existing one would do.
 
 Post each finding as `file:line`, what's wrong, and one fix. Ask only for fewer
 or smaller tests, never for more coverage. When there are none, answer exactly

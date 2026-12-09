@@ -3,7 +3,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LibraryView, ResolveStatus, ServerMessage } from "../../shared/protocol.ts";
 import { createApp, type AppOptions } from "../app.ts";
 import { memoryProjectStore, workspaceProject } from "../projects/testing.ts";
@@ -66,10 +66,7 @@ function setup(options: Partial<AppOptions> = {}) {
   return { app, library, store, send, views, toasts, turnStarted, endTurn: release, view: () => views.at(-1)! };
 }
 
-const until = async (check: () => boolean) => {
-  for (let i = 0; i < 200 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
-  expect(check()).toBe(true);
-};
+const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true), { timeout: 2_000, interval: 10 });
 
 describe("the library page", () => {
   it("adds folders to the universal library and the project's, scans them, and keeps what's noted on files", async () => {

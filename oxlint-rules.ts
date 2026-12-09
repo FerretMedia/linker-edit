@@ -76,5 +76,34 @@ export default {
         });
       },
     },
+    // For tests: a timer that waits real time, Playwright's waitForTimeout, or a retry. A timer on vitest's fake
+    // clock (vi.useFakeTimers in the file) or of 0 ms waits no time.
+    "no-sleep": {
+      create(context: Context) {
+        const WAIT = "No sleeps in tests: wait for the event, the promise or the element (vi.waitFor, expect.poll), or use vi.useFakeTimers.";
+        let fakeClock = false;
+        const timers: unknown[] = [];
+        return {
+          CallExpression(node: Call) {
+            const name = node.callee.type === "MemberExpression" ? node.callee.property?.name : node.callee.name;
+            if (name === "useFakeTimers") fakeClock = true;
+            if (name === "waitForTimeout") context.report({ node, message: WAIT });
+            const delay = node.arguments[1];
+            if ((name === "setTimeout" || name === "setInterval") && !(delay?.type === "Literal" && delay.value === 0)) timers.push(node);
+          },
+          Property(node: { key: { name?: string } }) {
+            if (node.key.name === "retry" || node.key.name === "retries") context.report({ node, message: "No retries in tests: a test that needs one waits on time somewhere. Wait for the event." });
+          },
+          "Program:exit"() {
+            if (!fakeClock) for (const node of timers) context.report({ node, message: WAIT });
+          },
+        };
+      },
+    },
   },
 };
+
+interface Call {
+  callee: { type: string; name?: string; property?: { name?: string } };
+  arguments: { type: string; value?: unknown }[];
+}

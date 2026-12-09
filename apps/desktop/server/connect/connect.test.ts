@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LinkedComputer, LinkerAccount } from "../../shared/protocol.ts";
 import type { LinkerService } from "../linker.ts";
 import type { StartTunnel, TunnelEvent } from "./cloudflared.ts";
@@ -131,6 +131,7 @@ let dir: string;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-connect-"));
 });
+afterEach(() => void vi.useRealTimers());
 
 function setup() {
   /** Tailscale's remote access here: its address while on, null while off, undefined while not known yet. */
@@ -193,13 +194,14 @@ describe("Linker Connect", () => {
   });
 
   it("restarts a tunnel that stopped by itself, and not one turned off", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { connect, tunnels } = setup();
     await connect.setEnabled(true);
     tunnels.runs[0]!.emit({ state: "down", detail: "lost" });
     expect(connect.status()).toMatchObject({ connected: false, problem: "The tunnel stopped: lost" });
     await connect.setEnabled(false);
     expect(connect.status().state).toBe("off");
-    await new Promise((resolve) => setTimeout(resolve, 2_100));
+    await vi.advanceTimersByTimeAsync(2_100);
     expect(tunnels.runs).toHaveLength(1);
   });
 
