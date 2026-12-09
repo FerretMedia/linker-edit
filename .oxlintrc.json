@@ -29,6 +29,10 @@
   },
   "overrides": [
     {
+      "files": ["**/*.test.ts", "**/*.spec.ts", "apps/desktop/playwright.config.ts", "apps/desktop/vitest.config.ts"],
+      "rules": { "linker/no-sleep": "error" }
+    },
+    {
       // Playwright reads a test's fixtures from its destructuring, so a test that takes none destructures {}.
       "files": ["apps/desktop/e2e/**"],
       "rules": { "no-empty-pattern": "off" }

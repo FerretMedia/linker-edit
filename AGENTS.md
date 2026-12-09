@@ -110,8 +110,6 @@ applied:
 - **A bug fix's proof depends on the bug.** A logic, data or state bug gets a
   test that fails first, then the fix. A purely visual one gets before/after
   screenshots and no test.
-- **No sleeps or retries in tests.** Wait for the event, the promise or the
-  element.
 - **A rule worth keeping is a test or a lint, not a sentence.** When an agent
   keeps making the same mistake, add one.
 - **A change people can see** gets one pass in a real browser: the

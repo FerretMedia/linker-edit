@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARENT_KINDS, type AppState, type ClientMessage, type CollectionKind, type LinkerOrg, type ServerMessage } from "../../shared/protocol.ts";
 import { applyServerMessage } from "../../src/lib/appState.ts";
 import { createApp } from "../app.ts";
@@ -476,8 +476,7 @@ describe("brands in the app", () => {
     // Claude gets them in its system prompt, read when the turn starts.
     send({ type: "select_thread", threadId: clients[0]!.state.projects.find((entry) => entry.id === "ep12")!.threads[0]!.id });
     send({ type: "send", text: "Cut the intro" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(rules).toHaveLength(1);
+    await vi.waitFor(() => expect(rules).toHaveLength(1));
     expect(rules[0]).toContain("Never use the word 'synergy'.");
   });
 });
