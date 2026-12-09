@@ -79,7 +79,7 @@ describe("linker MCP server", () => {
         isBriefTool(name) ? "Changes to a brief always ask" : (findResolveTool(name)?.kind ?? (annotations.readOnlyHint ? "read" : "write")) === "write" ? "Changes" : "Reads";
       const section = fs.readFileSync(README, "utf8").split(/^## How approvals work$/m)[1]!.split(/^## /m)[0]!;
       const named: Record<string, string[]> = {};
-      for (const [, title, text] of section.matchAll(/^- \*\*([^*]+)\*\*(.*(?:\n[ \t]+.*)*)/gm)) {
+      for (const [, title, text] of section.matchAll(/^- \*\*([^*]+)\*\*(.*(?:\r?\n[ \t]+.*)*)/gm)) {
         if (!["Reads", "Changes", "Changes to a brief always ask"].includes(title!)) continue;
         for (const tool of new Set([...text!.matchAll(/`([^`]+)`/g)].map((match) => match[1]!))) (named[tool] ??= []).push(title!);
       }
