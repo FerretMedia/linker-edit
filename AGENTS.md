@@ -127,7 +127,7 @@ applied:
 - **Check the PR is still open before pushing to it**; a commit pushed after
   the merge never ships:
   `[ "$(gh pr view <n> --json state -q .state)" = OPEN ] && git push`.
-- Conventional titles in plain words: `fix(preview): scrubbing works on touch`.
+- Titles in plain words: `fix(preview): scrubbing works on touch`.
   Fill in `.github/pull_request_template.md`.
 - UI changes need before/after screenshots, as `test-linker-edit-app` says.
 - Before opening one, run the review agents in `.claude/agents/` that fit the
