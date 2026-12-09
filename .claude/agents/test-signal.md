@@ -3,6 +3,7 @@ name: test-signal
 description: Reviews only the tests a branch adds or grows, and asks for fewer or smaller tests where they test nothing that can break. Use before opening a PR that adds tests.
 tools: Bash, Read, Grep, Glob
 model: haiku
+# npm run eval:review checks this agent on fixed changes; run it after editing the prompt.
 ---
 
 # Test signal review

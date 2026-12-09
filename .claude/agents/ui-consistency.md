@@ -3,6 +3,7 @@ name: ui-consistency
 description: Narrow styling review of the UI's changed Svelte and CSS lines against the shared components and theme tokens. Use before opening a PR that touches apps/desktop/src/ UI. Not a general review.
 tools: Bash, Read, Grep, Glob
 model: haiku
+# npm run eval:review checks this agent on fixed changes; run it after editing the prompt.
 ---
 
 # UI consistency review

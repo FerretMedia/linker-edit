@@ -1,0 +1,24 @@
+diff --git a/apps/desktop/shared/skillImport.test.ts b/apps/desktop/shared/skillImport.test.ts
+new file mode 100644
+index 0000000..03e2104
+--- /dev/null
++++ b/apps/desktop/shared/skillImport.test.ts
+@@ -0,0 +1,18 @@
++import { describe, expect, it } from "vitest";
++import { formatBytes, hiddenPart, SKILL_IMPORT_LIMITS } from "./skillImport.ts";
++
++describe("skillImport", () => {
++  it("exports the limits", () => {
++    expect(SKILL_IMPORT_LIMITS).toHaveProperty("dropBytes");
++    expect(typeof SKILL_IMPORT_LIMITS.fileBytes).toBe("number");
++  });
++
++  it("formatBytes returns a string", () => {
++    expect(typeof formatBytes(2048)).toBe("string");
++  });
++
++  it("hiddenPart returns a string or null", () => {
++    const part = hiddenPart("color/.git/config");
++    expect(part === null || typeof part === "string").toBe(true);
++  });
++});

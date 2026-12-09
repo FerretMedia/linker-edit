@@ -1,0 +1,33 @@
+diff --git a/apps/desktop/src/lib/components/RenameThreadDialog.svelte b/apps/desktop/src/lib/components/RenameThreadDialog.svelte
+new file mode 100644
+index 0000000..1ba81b5
+--- /dev/null
++++ b/apps/desktop/src/lib/components/RenameThreadDialog.svelte
+@@ -0,0 +1,27 @@
++<script lang="ts">
++  import { untrack } from "svelte";
++  import Dialog from "./Dialog.svelte";
++
++  let { name, onRename, onClose }: { name: string; onRename: (name: string) => void; onClose: () => void } = $props();
++
++  // The field edits a copy; the prop is only its starting value.
++  let draft = $state(untrack(() => name));
++  const field = "h-8 w-full rounded-md border bg-transparent px-2.5 text-sm outline-none focus:border-primary";
++</script>
++
++<Dialog title="Rename thread" {onClose}>
++  <label class="flex flex-col gap-1 text-xs text-muted-foreground">
++    Name
++    <input class={field} bind:value={draft} />
++  </label>
++  <div class="flex justify-end gap-2 border-t pt-4">
++    <button
++      type="button"
++      class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
++      disabled={!draft.trim()}
++      onclick={() => onRename(draft.trim())}
++    >
++      Rename
++    </button>
++  </div>
++</Dialog>
