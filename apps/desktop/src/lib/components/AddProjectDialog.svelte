@@ -14,7 +14,8 @@
   import { stackTemplates } from "#shared/templates.ts";
   import { isOpen, lineage, roots, subtree } from "#lib/brands.ts";
   import { trimSeparators } from "#lib/browsePath.ts";
-  import { COLLECTION_LABEL, GRAPHIC_PRESET_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { COLLECTION_LABEL } from "#shared/collection-labels.ts";
+  import { GRAPHIC_PRESET_LABEL, NO_COLLECTION, NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { MachineConnection } from "#lib/machines.svelte.ts";
   import { rolesOf } from "#lib/roles.ts";
   import Dialog from "./Dialog.svelte";

@@ -36,10 +36,8 @@ files), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
 - `shared/`: what both sides import; `protocol.ts` is everything on `/ws`
 - `desktop/`: Electron, the window and the updater
 
-- **The server owns the state.** The UI renders what arrives over `/ws` and
-  sends commands back; a rule enforced only in the UI isn't enforced.
-- **Node runs the TypeScript itself** (`node server/index.ts`): only erasable
-  syntax (no enums, namespaces or parameter properties), imports end in `.ts`.
+- **The server owns the state.** A rule enforced only in the UI isn't
+  enforced. `npm run lint` keeps each layer's imports in bounds.
 - **Guardrails live in code, not prompts.** In both approval modes the tools and
   hook refuse switching or deleting projects; other deletes wait for an OK.
   The README's "How approvals work" is the contract; keep the two in step.

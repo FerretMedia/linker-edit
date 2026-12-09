@@ -5,7 +5,8 @@
   import type { CollectionIcon as Icon, CollectionSummary, FolderListing, GimpStatus, SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
   import type { Host } from "#lib/host.ts";
-  import { childWords, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { childWords, collectionLabel } from "#shared/collection-labels.ts";
+  import { NOT_IN_A_BRAND } from "#lib/labels.ts";
   import type { Training } from "#lib/training.ts";
   import CollectionIcon from "./CollectionIcon.svelte";
   import CollectionIconPicker from "./CollectionIconPicker.svelte";

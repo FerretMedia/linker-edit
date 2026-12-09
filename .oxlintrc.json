@@ -3,7 +3,11 @@
   // npm run lint: oxlint's correctness rules, with type information, as errors. A rule is off when it flags
   // what this code does on purpose.
   "categories": { "correctness": "error" },
+  // The rules AGENTS.md used to state in words: oxlint-rules.ts.
+  "jsPlugins": ["./oxlint-rules.ts"],
   "rules": {
+    "linker/layers": "error",
+    "linker/import-extension": "error",
     "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "ignoreRestSiblings": true }],
     // Unhandled rejections stop the server: await a promise, or mark fire-and-forget with `void`.
     "typescript/no-floating-promises": "error",

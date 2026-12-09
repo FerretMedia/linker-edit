@@ -13,7 +13,7 @@ import {
   type SkippedFile,
 } from "../../shared/protocol.ts";
 import { folderName } from "../../shared/folder-name.ts";
-import { COLLECTION_LABEL, parentWords } from "../../src/lib/labels.ts";
+import { COLLECTION_LABEL, parentWords } from "../../shared/collection-labels.ts";
 import { expandHome } from "../folders.ts";
 import { graphicNames } from "../gimp/tools.ts";
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
