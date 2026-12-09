@@ -3,7 +3,7 @@
   import GraduationCap from "@lucide/svelte/icons/graduation-cap";
   import X from "@lucide/svelte/icons/x";
   import type { CollectionSummary } from "#shared/protocol.ts";
-  import { collectionLabel } from "#lib/labels.ts";
+  import { collectionLabel } from "#shared/collection-labels.ts";
   import { TRAIN_BUTTON, type Training } from "#lib/training.ts";
   import TrainingState from "./TrainingState.svelte";
 

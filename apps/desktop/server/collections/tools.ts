@@ -2,7 +2,7 @@
 // a lesson learned from feedback, and keeps its notes on example videos. The rules and lessons steer every later
 // edit, so the user accepts or declines each change, in full access too.
 import { PARENT_KINDS } from "../../shared/protocol.ts";
-import { COLLECTION_LABEL } from "../../src/lib/labels.ts";
+import { COLLECTION_LABEL } from "../../shared/collection-labels.ts";
 
 export const SAVE_BRIEF = "save_brief";
 export const ADD_LESSON = "add_lesson";

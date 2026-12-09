@@ -12,7 +12,8 @@
   import { parentOptions, roots, subtree } from "#lib/brands.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
-  import { COLLECTION_LABEL, collectionLabel, NOT_IN_A_BRAND } from "#lib/labels.ts";
+  import { COLLECTION_LABEL, collectionLabel } from "#shared/collection-labels.ts";
+  import { NOT_IN_A_BRAND } from "#lib/labels.ts";
   import { rolesOf } from "#lib/roles.ts";
   import { trainingOf } from "#lib/training.ts";
   import CollectionEditor from "./CollectionEditor.svelte";
