@@ -154,12 +154,35 @@ jobs:
         working-directory: apps/desktop
         run: xvfb-run -a node scripts/update-smoke.ts
 
+  # Windows and macOS install updates their own way, so they're tried here rather than first in a release.
+  updates:
+    name: Updates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/build-desktop.ts --dir
+        working-directory: apps/desktop
+      - name: Try updates
+        working-directory: apps/desktop
+        run: node scripts/update-smoke.ts
+
   # The one check to require before merging. It fails when any job above fails, is cancelled or is
   # skipped, so adding or splitting jobs needs no change to the merge rules. Add every job to `needs`.
   check:
     name: Check
     if: ${{ always() }}
-    needs: [verify, e2e, package, desktop]
+    needs: [verify, e2e, package, desktop, updates]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

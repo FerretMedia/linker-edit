@@ -78,7 +78,7 @@ describe("describeUpdateButton", () => {
     expect(button(failed, { showManualCheckResult: true })?.autoOpen).toBe(true);
   });
 
-  it("links an unsigned Mac app's update to its download", () => {
+  it("links to the download when the app can't install the update by itself", () => {
     const url = "https://github.com/FerretMedia/linker-edit/releases/tag/2026.12.05";
     const model = button(update({ status: "available", availableVersion: "2026.1205.1430", downloadUrl: url, notes: NOTES }));
     expect(model).toMatchObject({ icon: "available", action: { kind: "open_url", url }, popover: { notes: NOTES, link: { href: url } } });

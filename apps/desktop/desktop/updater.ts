@@ -1,6 +1,7 @@
-// The desktop app's own updates, from GitHub releases through electron-updater. It looks 15 seconds after the app
-// starts and then every hour, downloads by itself where the app can install by itself, and installs only when
-// asked: the server asks once nothing is busy with Resolve (server/appUpdate.ts). Quitting installs too.
+// The desktop app's own updates, from GitHub releases through electron-updater (and desktop/macUpdater.ts on
+// macOS). It looks 15 seconds after the app starts and then every hour, downloads by itself where the app can
+// install by itself, and installs only when asked: the server asks once nothing is busy with Resolve
+// (server/appUpdate.ts). Quitting installs too.
 // Electron isn't imported here, so tests drive it with a fake updater.
 import type { DesktopUpdateState } from "../shared/protocol.ts";
 import {
@@ -34,7 +35,10 @@ type UpdateInfo = { version: string; releaseNotes?: string | { version: string; 
 export interface UpdatesOptions {
   updater: Updater;
   currentVersion: string;
-  /** Whether the app can replace itself. Mac apps without a Developer ID can't: the user downloads by hand. */
+  /**
+   * Whether the app can replace itself. A Mac app can't from a disk image or a folder it can't write to: the user
+   * downloads by hand.
+   */
   canInstall: boolean;
   /** Where to download a release by hand. */
   releasesUrl: string;
