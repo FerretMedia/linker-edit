@@ -3,6 +3,7 @@
 // the app to restart into a new release once nothing is busy with Resolve. A restart in the middle of a turn
 // would stop the agent halfway through an edit.
 import type { AppUpdate, DesktopToServer, DesktopUpdateState, ServerToDesktop } from "../shared/protocol.ts";
+import type { Channel } from "../shared/release-name.ts";
 
 export interface AppUpdatesOptions {
   /** To the desktop app. */
@@ -58,6 +59,9 @@ export function createAppUpdates(options: AppUpdatesOptions) {
     },
     check() {
       options.send({ type: "check_update" });
+    },
+    setChannel(channel: Channel) {
+      options.send({ type: "set_update_channel", channel });
     },
     install,
     cancel() {

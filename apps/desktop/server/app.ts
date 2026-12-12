@@ -175,7 +175,7 @@ export interface AppOptions {
   /** Where this computer keeps things, shown on the settings page. */
   setup?: ComputerSetup;
   /** The updates of the desktop app this server runs in; none with `npx linker-edit`. */
-  appUpdates?: Pick<AppUpdates, "status" | "onStatus" | "check" | "install" | "cancel">;
+  appUpdates?: Pick<AppUpdates, "status" | "onStatus" | "check" | "setChannel" | "install" | "cancel">;
   /** Folders of files the user reuses, for the library page and the agents' library tools. */
   library?: LibraryService;
   /** Measures example videos and compares a cut with its raw footage, for the agents' study tools. */
@@ -2731,6 +2731,9 @@ export function createApp(options: AppOptions) {
         break;
       case "cancel_app_update":
         options.appUpdates?.cancel();
+        break;
+      case "set_app_update_channel":
+        if (message.channel === "stable" || message.channel === "nightly") options.appUpdates?.setChannel(message.channel);
         break;
       case "setup_collection":
         if (typeof message.id === "string") openSetup(client, message.id);

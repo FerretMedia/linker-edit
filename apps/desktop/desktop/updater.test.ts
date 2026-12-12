@@ -9,6 +9,9 @@ class FakeUpdater extends EventEmitter {
   autoDownload = true;
   autoInstallOnAppQuit = true;
   disableDifferentialDownload = false;
+  allowPrerelease = false;
+  allowDowngrade = false;
+  channel: string | null = null;
   checks = 0;
   installs: [boolean | undefined, boolean | undefined][] = [];
   failInstall: string | null = null;
@@ -30,9 +33,12 @@ function setup(overrides: Partial<UpdatesOptions> = {}, record: unknown = null) 
   const states: DesktopUpdateState[] = [];
   const records: (InstallRecord | null)[] = [];
   const calls: string[] = [];
+  const saved: string[] = [];
   const updates = createUpdates({
     updater,
     currentVersion: "2026.1111.2",
+    channel: null,
+    saveChannel: (channel) => void saved.push(channel),
     canInstall: true,
     releasesUrl: "https://example.com/releases",
     readRecord: () => record,
@@ -43,7 +49,7 @@ function setup(overrides: Partial<UpdatesOptions> = {}, record: unknown = null) 
     now: () => "2026-11-12T10:00:00.000Z",
     ...overrides,
   });
-  return { updater, updates, states, records, calls };
+  return { updater, updates, states, records, calls, saved };
 }
 
 const downloaded = (updater: FakeUpdater) => {
@@ -67,6 +73,30 @@ describe("createUpdates", () => {
     expect(updater.autoInstallOnAppQuit).toBe(false);
     updater.emit("update-available", { version: "2026.1112.0" });
     expect(updates.state()).toMatchObject({ status: "available", downloadUrl: "https://example.com/releases" });
+  });
+
+  it("keeps to the installed version's channel until another is chosen, then looks there", async () => {
+    const pick = (updater: FakeUpdater) => ({ allowPrerelease: updater.allowPrerelease, channel: updater.channel, allowDowngrade: updater.allowDowngrade });
+    const nightly = setup({ currentVersion: "0.9.0-nightly.20261212.1430" });
+    expect(pick(nightly.updater)).toEqual({ allowPrerelease: true, channel: "nightly", allowDowngrade: false });
+    expect(nightly.updates.state().channel).toBe("nightly");
+
+    const { updater, updates, saved } = setup({ currentVersion: "0.8.0" });
+    expect(pick(updater)).toEqual({ allowPrerelease: false, channel: "latest", allowDowngrade: false });
+    expect(await updates.setChannel("nightly")).toBe(true);
+    expect(pick(updater)).toEqual({ allowPrerelease: true, channel: "nightly", allowDowngrade: true });
+    expect(updates.state().channel).toBe("nightly");
+    expect(saved).toEqual(["nightly"]);
+    expect(updater.checks).toBe(1);
+
+    // Not halfway through a download.
+    updater.emit("update-available", { version: "0.9.0-nightly.20261212.1430" });
+    updater.emit("download-progress", { percent: 10 });
+    expect(await updates.setChannel("stable")).toBe(false);
+    expect(saved).toEqual(["nightly"]);
+
+    const chosen = setup({ currentVersion: "0.9.0-nightly.20261212.1430", channel: "stable" });
+    expect(pick(chosen.updater)).toEqual({ allowPrerelease: false, channel: "latest", allowDowngrade: true });
   });
 
   it("checks 15 seconds after starting, then every hour", async () => {

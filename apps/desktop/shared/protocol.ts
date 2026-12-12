@@ -2,6 +2,8 @@
 // The mobile apps read them too, through their Kotlin core (packages/mobile-core): after a change, run
 // RECORD_IPAD_FIXTURES=1 npm test -- scripts/ipad-fixtures.test.ts and push, so its CI decodes the new messages.
 
+import type { Channel } from "./release-name.ts";
+
 export type Provider = "claude" | "codex" | "antigravity";
 
 /** Like T3 Code's provider status: turned off, still being checked, signed in, signed out, not installed, or not working. */
@@ -716,6 +718,8 @@ export type DesktopUpdate = { version: string; state: "ready" } | { version: str
  */
 export interface DesktopUpdateState {
   status: "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "error";
+  /** The releases it updates to: the installed version's channel, or the one chosen in Settings. */
+  channel: Channel;
   /** The version running now. */
   currentVersion: string;
   /** The newest release, once a check found one. */
@@ -976,6 +980,8 @@ export type ClientMessage =
   | { type: "install_app_update" }
   /** Doesn't restart after all when Linker-Edit is done. */
   | { type: "cancel_app_update" }
+  /** Updates the desktop app from stable or nightly releases from now on, and looks for one. */
+  | { type: "set_app_update_channel"; channel: Channel }
   | CollectionMessage
   | SidebarClientMessage;
 
@@ -987,6 +993,7 @@ export type DesktopToServer =
 export type ServerToDesktop =
   | { type: "ready"; url: string }
   | { type: "check_update" }
+  | { type: "set_update_channel"; channel: Channel }
   /** Nothing is busy with Resolve: install now. */
   | { type: "install_update" };
 

@@ -20,7 +20,7 @@
   import X from "@lucide/svelte/icons/x";
   import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, isAgentInstalling, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
-  import { npmTag, releaseName, releasesUrl } from "#shared/release-name.ts";
+  import { channelOf, npmTag, releaseName, releasesUrl } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
   import { MODIFIER } from "#lib/keys.ts";
@@ -750,7 +750,7 @@
             {/if}
           {:else if current === "about"}
             <SettingsGroup title="Linker-Edit">
-              <SettingsRow label="Version {releaseName(app.version)}">
+              <SettingsRow label={channelOf(app.version) === "nightly" ? releaseName(app.version) : `Version ${releaseName(app.version)}`}>
                 {#snippet detail()}
                   <p class="mt-0.5 text-xs {updateLine.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}">{updateLine.text}</p>
                   {#if app.appUpdate?.status === "downloading" && app.appUpdate.percent !== null}
@@ -785,6 +785,19 @@
                   </button>
                 {/if}
               </SettingsRow>
+              {#if app.appUpdate}
+                <SettingsRow label="Update channel" description="Stable gets numbered releases. Nightly gets each night's build first: newer features, and more likely to break.">
+                  <Segmented
+                    label="Update channel"
+                    options={([
+                      { value: "stable", label: "Stable" },
+                      { value: "nightly", label: "Nightly" },
+                    ] as const).map((option) => ({ ...option, disabled: app.appUpdate?.status === "checking" || app.appUpdate?.status === "downloading" }))}
+                    value={app.appUpdate.channel}
+                    onChange={(channel) => send({ type: "set_app_update_channel", channel })}
+                  />
+                </SettingsRow>
+              {/if}
               <SettingsRow label="Releases" description="What changed in each version, and the installers for your other computers.">
                 <a class="{button} flex items-center gap-1.5" href={releasesUrl(app.version)} target="_blank" rel="noreferrer">
                   <ExternalLink class="size-3.5" />

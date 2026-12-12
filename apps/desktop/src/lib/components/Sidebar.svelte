@@ -31,7 +31,7 @@
   import SquarePen from "@lucide/svelte/icons/square-pen";
   import Trash from "@lucide/svelte/icons/trash";
   import type { AppMeta, ClientMessage } from "#shared/protocol.ts";
-  import { releaseName } from "#shared/release-name.ts";
+  import { channelOf, releaseName } from "#shared/release-name.ts";
   import { untrack } from "svelte";
   import { scopedKey } from "#lib/machines.ts";
   import { rolesOf, takesProjects } from "#lib/roles.ts";
@@ -639,9 +639,11 @@
     <span class="shrink-0 rounded-full bg-[#4545e6] px-[0.5em] py-[0.25em] text-[0.55rem] leading-none font-semibold tracking-wider text-white uppercase">
       Beta
     </span>
-    <!-- Beside macOS's traffic lights the version has no room; Settings shows it too. -->
+    <!-- Beside macOS's traffic lights the version has no room; Settings shows it too, with a nightly's day. -->
     {#if app}
-      <span class="ml-auto text-2xs text-muted-foreground @max-[13.5rem]:hidden">{app.version === "0.0.0" ? "dev" : releaseName(app.version)}</span>
+      <span class="ml-auto text-2xs whitespace-nowrap text-muted-foreground @max-[13.5rem]:hidden" title={releaseName(app.version)}>
+        {app.version === "0.0.0" ? "dev" : channelOf(app.version) === "nightly" ? "Nightly" : releaseName(app.version)}
+      </span>
     {/if}
   </div>
 

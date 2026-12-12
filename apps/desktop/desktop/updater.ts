@@ -4,6 +4,7 @@
 // (server/appUpdate.ts). Quitting installs too.
 // Electron isn't imported here, so tests drive it with a fake updater.
 import type { DesktopUpdateState } from "../shared/protocol.ts";
+import { channelOf, type Channel } from "../shared/release-name.ts";
 import {
   initialUpdateState,
   notAppliedVersion,
@@ -24,6 +25,9 @@ interface Updater {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
   disableDifferentialDownload: boolean;
+  allowPrerelease: boolean;
+  allowDowngrade: boolean;
+  channel: string | null;
   checkForUpdates(): Promise<unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   // Each event passes its own kind of argument.
@@ -35,6 +39,9 @@ type UpdateInfo = { version: string; releaseNotes?: string | { version: string; 
 export interface UpdatesOptions {
   updater: Updater;
   currentVersion: string;
+  /** The channel chosen in Settings; null follows the installed version's. */
+  channel: Channel | null;
+  saveChannel(channel: Channel): void;
   /**
    * Whether the app can replace itself. A Mac app can't from a disk image or a folder it can't write to: the user
    * downloads by hand.
@@ -68,7 +75,7 @@ export function createUpdates(options: UpdatesOptions) {
   if (notApplied) log(`The install of ${notApplied} didn't apply: still on ${currentVersion}.`);
   else options.writeRecord(null);
 
-  let state = initialUpdateState(currentVersion, notApplied);
+  let state = initialUpdateState(currentVersion, notApplied, options.channel ?? channelOf(currentVersion));
   let checking = false;
   let installing = false;
   let installError: string | null = null;
@@ -81,6 +88,15 @@ export function createUpdates(options: UpdatesOptions) {
     state = next;
     options.onState(state);
   }
+
+  // A nightly app follows the newest release tagged -nightly, through its nightly*.yml; a stable one GitHub's latest
+  // release. Moving to the other channel can mean an older version: from 0.9.0-nightly.… to 0.8.0.
+  function useChannel(channel: Channel) {
+    updater.allowPrerelease = channel === "nightly";
+    updater.channel = channel === "nightly" ? "nightly" : "latest";
+    updater.allowDowngrade = channel !== channelOf(currentVersion);
+  }
+  useChannel(state.channel);
 
   updater.autoDownload = options.canInstall;
   // The app quits with its server stopped (desktop/main.ts), so the installer can run then too.
@@ -126,6 +142,16 @@ export function createUpdates(options: UpdatesOptions) {
       for (const timer of timers) clearTimeout(timer);
     },
     check,
+    /** Updates from the other channel from now on, and looks for its newest release. Not while a check or download runs. */
+    async setChannel(channel: Channel): Promise<boolean> {
+      if (channel === state.channel || checking || installing || state.status === "downloading") return false;
+      log(`Channel ${channel}`);
+      options.saveChannel(channel);
+      useChannel(channel);
+      set({ ...state, channel });
+      await check();
+      return true;
+    },
     /**
      * Restarts into the downloaded release: stops the server and what it started, then runs the installer, which
      * opens the app again. The caller makes sure nothing is busy with Resolve. False when there's nothing to install.

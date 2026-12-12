@@ -2,10 +2,12 @@
 // functions with no Electron in them, so they're tested on their own. desktop/updater.ts calls them as
 // electron-updater reports what it's doing.
 import type { DesktopUpdate, DesktopUpdateState } from "../shared/protocol.ts";
+import { channelOf, type Channel } from "../shared/release-name.ts";
 
-export function initialUpdateState(currentVersion: string, notApplied: string | null = null): DesktopUpdateState {
+export function initialUpdateState(currentVersion: string, notApplied: string | null = null, channel: Channel = channelOf(currentVersion)): DesktopUpdateState {
   return {
     status: "idle",
+    channel,
     currentVersion,
     availableVersion: null,
     downloadedVersion: null,
