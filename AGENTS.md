@@ -40,8 +40,8 @@ files), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
   enforced. `npm run lint` keeps each layer's imports in bounds.
 - **Guardrails live in code, not prompts.** In both approval modes the tools and
   hook refuse switching or deleting projects; other deletes wait for an OK.
-- **Pull requests go to `main`.** Only `.github/workflows/release.yml` ships,
-  nightly and by hand; see `RELEASING.md`.
+- **Pull requests go to `main`.** Only `.github/workflows/release.yml` ships;
+  see `RELEASING.md`.
 
 ## The five ways to hurt yourself
 
