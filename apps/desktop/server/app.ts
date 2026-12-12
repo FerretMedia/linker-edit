@@ -63,12 +63,21 @@ import type { LinkerService } from "./linker.ts";
 import { answerLocally, SIGNED_OUT, type LinkerRelay } from "./linkerTools.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
 import type { DriveBrands, DriveBrandsHost } from "./drive/brands.ts";
-import { elsewhereText, type HandoffProject, type ResolveHandoff } from "./drive/handoff.ts";
+import { drpName, elsewhereText, type HandoffProject, type ResolveHandoff } from "./drive/handoff.ts";
 import type { RemoteView } from "./drive/sync/plan.ts";
 import type { DriveSyncService } from "./drive/sync/service.ts";
 import type { ConnectService } from "./connect/connect.ts";
 import { isLinkedProject, linkFromOpen, linkKind, openProject, refreshedLink, type OpenProject } from "./projects/link.ts";
-import { NEW_THREAD_SIDEBAR, PROJECT_FILE, projectKindIn, type ProjectCollection, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
+import {
+  NEW_THREAD_SIDEBAR,
+  PROJECT_FILE,
+  projectKindIn,
+  STATE_DIR,
+  type ProjectCollection,
+  type ProjectStore,
+  type SavedProject,
+  type SavedThread,
+} from "./projects/store.ts";
 import { folderName } from "../shared/folder-name.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
 import { PROGRAM_NAME, PROJECT_KINDS, showsKind, type WorksIn } from "../shared/project-kind.ts";
@@ -307,6 +316,8 @@ export function createApp(options: AppOptions) {
   // The project Resolve is exporting for another device, and why the last hand-off of each project failed.
   let handingOff: string | null = null;
   const handoffProblems = new Map<string, string>();
+  // The project Resolve is exporting into its folder.
+  let exporting: string | null = null;
   // Agents' Resolve tool calls still running. A stopped turn ends before a render it started has wound
   // down, and Resolve stays taken until it has.
   let toolCalls = 0;
@@ -402,6 +413,7 @@ export function createApp(options: AppOptions) {
     applying !== null ||
     stilling !== null ||
     handingOff !== null ||
+    exporting !== null ||
     toolCalls > 0;
 
   /** Writes the project's rules where agents read them; again before each turn, so they are never stale. */
@@ -930,6 +942,7 @@ export function createApp(options: AppOptions) {
     if (applying) return { message: "Making the AI timeline the main one…", canOpen: false };
     if (stilling) return { message: "Taking stills for a thumbnail in Resolve…", canOpen: false };
     if (handingOff) return { message: `Handing "${projectName(projects.get(handingOff)!.saved)}" over to another device…`, canOpen: false };
+    if (exporting) return { message: `Exporting "${projectName(projects.get(exporting)!.saved)}" from Resolve…`, canOpen: false };
     if (previewJob) return { message: "Resolve is rendering a preview. Send when it's done, or stop it in the preview panel.", canOpen: false };
     const owner = turnOwner ? threads.get(turnOwner) : undefined;
     if (owner) {
@@ -1984,6 +1997,36 @@ export function createApp(options: AppOptions) {
     }
   }
 
+  async function exportToFolder(client: Client, projectId: string) {
+    const project = projects.get(projectId);
+    const link = project?.saved.link;
+    if (!project || !link || !options.resolveProjects) return;
+    // Blackmagic Cloud's terms don't allow scripts to use the service.
+    if (link.kind === "cloud") return toast(client, `"${link.name}" is a Blackmagic Cloud project. Export it in Resolve yourself.`);
+    // On Google Drive, Resolve here may have an old copy, and the export would go to every device.
+    const standing = standingOf(project.saved);
+    if (standing?.state === "elsewhere") return toast(client, elsewhereText(standing));
+    if (standing?.state === "here" && standing.update) return toast(client, NEWER_ELSEWHERE);
+    if (resolveBusy()) return toast(client, "Resolve is busy. Wait until the running turn or render finishes.");
+    exporting = projectId;
+    sendMeta();
+    // Exported to the state folder first, so a failed export leaves the last one in place.
+    const temp = path.join(project.saved.dir, STATE_DIR, "export.drp");
+    const file = path.join(project.saved.dir, drpName(link.name));
+    try {
+      fs.mkdirSync(path.dirname(temp), { recursive: true });
+      fs.rmSync(temp, { force: true });
+      await options.resolveProjects.exportProject(link, project.saved.local, temp);
+      fs.renameSync(temp, file);
+      toast(client, `Exported "${link.name}" to ${path.basename(file)} in its project folder.`, "info");
+    } catch (error) {
+      toast(client, `Couldn't export "${link.name}": ${errorText(error)}`);
+    } finally {
+      exporting = null;
+      sendMeta();
+    }
+  }
+
   async function loadLibrary(client: Client) {
     if (!options.resolveProjects) return;
     try {
@@ -2608,6 +2651,9 @@ export function createApp(options: AppOptions) {
         break;
       case "open_in_resolve":
         void openInResolve(client, message.projectId);
+        break;
+      case "export_project":
+        void exportToFolder(client, message.projectId);
         break;
       case "resolve_handoff":
         void handoffAction(client, message.projectId, message.action);

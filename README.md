@@ -204,6 +204,8 @@ Resolve doesn't have to be running when you send a message. When the task needs 
 
 **Open in Resolve** starts Resolve too.
 
+**Export to project folder**, in a project's menu in the sidebar, exports its Resolve project with its stills and LUTs to `<name>.drp` in the project's folder, in place of the last export. It starts Resolve when it isn't running, and saves the project first when it's open. A failed export leaves the last one in place. A project on Google Drive exports only on the computer editing it, once Resolve there has the newest version. A Blackmagic Cloud project you export in Resolve yourself.
+
 **Looking at another project:** say "use the same intro as in Promo", and the agent visits that project: Resolve saves yours, opens the other, and the agent reads its timelines, media and frames. Every change is refused there, including scripts. After that, or when the turn ends or you stop it, Resolve goes back to your project. It visits projects you've added to Linker-Edit and the other projects in the local or network library Resolve has open, without adding or linking them, and neither to nor from a Blackmagic Cloud project: Linker-Edit doesn't list or open those. To take something along, it exports a timeline there and imports it in your project.
 
 **Adding a project** (**Add project** in the folder button's menu). With more than one computer, first choose the one the project is on: its threads run there, with that computer's Resolve. Then:

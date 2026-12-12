@@ -128,6 +128,7 @@ const CASES: Record<string, Row> = {
       ".linker-edit/local.json": here("l"),
       ".linker-edit/drive-manifest.json": here("m"),
       ".linker-edit/drive-downloads/d9-aa.part": here("p"),
+      ".linker-edit/export.drp": here("x"),
       ".gitignore": here("i"),
     },
     remote: { ".git/config": onDrive("d1", "c"), ".linker-edit/threads/t2.json": onDrive("d2", "t") },

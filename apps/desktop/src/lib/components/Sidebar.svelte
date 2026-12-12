@@ -20,6 +20,7 @@
   import CloudUpload from "@lucide/svelte/icons/cloud-upload";
   import Copy from "@lucide/svelte/icons/copy";
   import Folder from "@lucide/svelte/icons/folder";
+  import FolderDown from "@lucide/svelte/icons/folder-down";
   import Hash from "@lucide/svelte/icons/hash";
   import MailOpen from "@lucide/svelte/icons/mail-open";
   import MonitorUp from "@lucide/svelte/icons/monitor-up";
@@ -506,6 +507,9 @@
         pin,
         ...(project.link && !project.open
           ? [{ id: "open-in-resolve", label: "Open in Resolve", Icon: MonitorUp, onSelect: () => send(project.machineId, { type: "open_in_resolve", projectId: project.id }) }]
+          : []),
+        ...(project.link && project.link.kind !== "cloud"
+          ? [{ id: "export-project", label: "Export to project folder", Icon: FolderDown, onSelect: () => send(project.machineId, { type: "export_project", projectId: project.id }) }]
           : []),
         ...(!project.drive && project.kind !== "setup" && driveMachines.includes(project.machineId)
           ? [{ id: "move-to-drive", label: "Move to Drive", Icon: CloudUpload, onSelect: () => send(project.machineId, { type: "move_to_drive", projectId: project.id }) }]
