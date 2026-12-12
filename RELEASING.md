@@ -17,7 +17,7 @@ Like T3 Code, Linker-Edit ships on two channels:
 
 The version is the tag (`v0.8.0`, `v0.9.0-nightly.20261212.1430`), the installers' file names and what npm shows; the app shows the name, `0.8.0` or `Nightly 2026.12.12`. `apps/desktop/shared/release-name.ts` turns a version into its name and compares versions; `apps/desktop/scripts/release-version.ts` picks the next one from the tags.
 
-Installed apps keep to the channel they were installed from: electron-updater reads the channel from the version, and a nightly app follows the newest pre-release tagged `-nightly`, through its `nightly*.yml` files. A stable app reads GitHub's latest release and its `latest*.yml`.
+Installed apps keep to the channel they were installed from, unless the user picks the other in **Settings → About & updates → Update channel** (kept in `update-channel.json` in the app's data folder). `apps/desktop/desktop/updater.ts` sets electron-updater up for it: a nightly app follows the newest pre-release tagged `-nightly`, through its `nightly*.yml` files; a stable app reads GitHub's latest release and its `latest*.yml`. On the other channel than the installed version's, it may go down a version, from `0.9.0-nightly.…` to `0.8.0`. The build writes the channel into the app (`app-update.yml`), because electron-builder doesn't take it from the version for GitHub.
 
 The seven releases before there were channels, `v2026.11.14` to `v2026.12.06`, were named by their day and versioned by their time (`2026.1206.2108`). They come before the first stable release, 0.7.0. Their version numbers are higher than any of the new ones, so those apps don't update by themselves: their users download the latest release once.
 

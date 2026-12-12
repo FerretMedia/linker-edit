@@ -18,7 +18,7 @@ import {
   type TitleBarOverlayOptions,
 } from "electron";
 import type { Computers, DesktopToServer, ServerToDesktop } from "../shared/protocol.ts";
-import { releasesUrl } from "../shared/release-name.ts";
+import { releasesUrl, type Channel } from "../shared/release-name.ts";
 import { canReplaceApp, createMacUpdater } from "./macUpdater.ts";
 import { legacyUpdate } from "./update-state.ts";
 import { createUpdates, type Updates } from "./updater.ts";
@@ -203,6 +203,9 @@ async function startServer(log: string): Promise<string> {
         case "check_update":
           void updates?.check();
           break;
+        case "set_update_channel":
+          void updates?.setChannel(message.channel);
+          break;
         case "install_update":
           void updates?.install();
           break;
@@ -290,6 +293,16 @@ function tail(log: string): string {
  * Keeps the app up to date from GitHub releases. The server shows the update to every page and asks to install it
  * once nothing is busy with Resolve. LINKER_EDIT_UPDATE_FEED points it at another feed, for scripts/update-smoke.ts.
  */
+/** The update channel chosen in Settings, or null for the installed version's. */
+function readChannel(file: string): Channel | null {
+  try {
+    const { channel } = JSON.parse(fs.readFileSync(file, "utf8")) as { channel?: unknown };
+    return channel === "stable" || channel === "nightly" ? channel : null;
+  } catch {
+    return null;
+  }
+}
+
 async function keepUpToDate(window: BrowserWindow, serverLog: string) {
   const log = path.join(app.getPath("logs"), "updates.log");
   // The .app the binary is in, on macOS.
@@ -302,9 +315,18 @@ async function keepUpToDate(window: BrowserWindow, serverLog: string) {
     updater.disableDifferentialDownload = true;
   }
   const record = path.join(app.getPath("userData"), "update-install.json");
+  const channelFile = path.join(app.getPath("userData"), "update-channel.json");
   updates = createUpdates({
     updater,
     currentVersion: app.getVersion(),
+    channel: readChannel(channelFile),
+    saveChannel(channel) {
+      try {
+        fs.writeFileSync(channelFile, JSON.stringify({ channel }));
+      } catch (error) {
+        console.error(`Couldn't keep the update channel: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
     // A Mac app that can't replace itself only says where to get the new version.
     canInstall: !macApp || canReplaceApp(macApp),
     releasesUrl: releasesUrl(app.getVersion()),

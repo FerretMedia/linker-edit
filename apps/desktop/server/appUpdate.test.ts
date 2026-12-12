@@ -6,6 +6,7 @@ import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 
 const state = (status: DesktopUpdateState["status"]): DesktopUpdateState => ({
   status,
+  channel: "stable",
   currentVersion: "2026.1111.2",
   availableVersion: status === "downloaded" ? "2026.1112.0" : null,
   downloadedVersion: status === "downloaded" ? "2026.1112.0" : null,
@@ -133,7 +134,9 @@ describe("the app and its desktop updates", () => {
     expect(appUpdate()).toMatchObject({ status: "downloaded", downloadedVersion: "2026.1112.0", waiting: false });
 
     app.handleMessage(client, { type: "check_app_update" });
+    app.handleMessage(client, { type: "set_app_update_channel", channel: "nightly" });
+    app.handleMessage(client, { type: "set_app_update_channel", channel: "beta" as "nightly" });
     app.handleMessage(client, { type: "install_app_update" });
-    expect(sent).toEqual([{ type: "check_update" }, { type: "install_update" }]);
+    expect(sent).toEqual([{ type: "check_update" }, { type: "set_update_channel", channel: "nightly" }, { type: "install_update" }]);
   });
 });

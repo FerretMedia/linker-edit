@@ -165,6 +165,7 @@ test("a new thread starts without a project, like T3 Code, takes its draft along
 test("the update button at the foot of the sidebar checks, shows the download, and restarts or waits for Resolve", async ({ page }) => {
   const idle: AppUpdate = {
     status: "idle",
+    channel: "stable",
     currentVersion: "2026.1101.900",
     availableVersion: null,
     downloadedVersion: null,

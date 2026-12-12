@@ -13,6 +13,7 @@ const NOTES = ["Faster renders", "Undo for deletes"];
 function update(fields: Partial<AppUpdate> = {}): AppUpdate {
   return {
     status: "idle",
+    channel: "stable",
     currentVersion: "2026.1101.900",
     availableVersion: null,
     downloadedVersion: null,
