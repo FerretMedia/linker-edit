@@ -1,7 +1,7 @@
 // The sidebar's update button, T3 Code's (MIT, see NOTICE): what it shows and does for each state of the desktop
 // app's updates (AppMeta.appUpdate), or for a newer npm release when Linker-Edit runs with `npx`.
 import type { AppUpdate } from "#shared/protocol.ts";
-import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
+import { npmTag, releaseName, releasesUrl } from "#shared/release-name.ts";
 
 export const DOWNLOAD_PROGRESS_RADIUS = 14;
 export const DOWNLOAD_PROGRESS_CIRCUMFERENCE = 2 * Math.PI * DOWNLOAD_PROGRESS_RADIUS;
@@ -79,7 +79,7 @@ export function describeUpdateButton(input: UpdateButtonInput): UpdateButtonMode
       surface: "elevated",
       action: { kind: "popover" },
       label: title,
-      popover: { title, detail: "Stop this one, then run", command: "npx linker-edit@latest", notes: [], link: { label: "View releases", href: RELEASES_URL } },
+      popover: { title, detail: "Stop this one, then run", command: `npx linker-edit@${npmTag(npmUpdate)}`, notes: [], link: { label: "View releases", href: releasesUrl(npmUpdate) } },
     };
   }
 
@@ -214,7 +214,7 @@ function downloaded(update: AppUpdate, version: string, { computer, remotePage, 
       ...detail,
       notes: update.notes,
       action: { label: retry ? "Try again" : restartLabel, kind: "install" },
-      link: { label: failedBefore ? "Download it" : "View releases", href: RELEASES_URL },
+      link: { label: failedBefore ? "Download it" : "View releases", href: releasesUrl(update.currentVersion) },
     },
   };
 }

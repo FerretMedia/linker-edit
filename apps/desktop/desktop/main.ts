@@ -18,7 +18,7 @@ import {
   type TitleBarOverlayOptions,
 } from "electron";
 import type { Computers, DesktopToServer, ServerToDesktop } from "../shared/protocol.ts";
-import { RELEASES_URL } from "../shared/release-name.ts";
+import { releasesUrl } from "../shared/release-name.ts";
 import { canReplaceApp, createMacUpdater } from "./macUpdater.ts";
 import { legacyUpdate } from "./update-state.ts";
 import { createUpdates, type Updates } from "./updater.ts";
@@ -307,7 +307,7 @@ async function keepUpToDate(window: BrowserWindow, serverLog: string) {
     currentVersion: app.getVersion(),
     // A Mac app that can't replace itself only says where to get the new version.
     canInstall: !macApp || canReplaceApp(macApp),
-    releasesUrl: RELEASES_URL,
+    releasesUrl: releasesUrl(app.getVersion()),
     readRecord() {
       try {
         return JSON.parse(fs.readFileSync(record, "utf8")) as unknown;

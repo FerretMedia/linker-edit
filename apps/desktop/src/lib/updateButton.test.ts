@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { AppUpdate } from "#shared/protocol.ts";
-import { RELEASES_URL } from "#shared/release-name.ts";
 import {
   DOWNLOAD_PROGRESS_CIRCUMFERENCE,
   describeUpdateButton,
@@ -43,11 +42,14 @@ function button(appUpdate: AppUpdate | null, fields: Partial<UpdateButtonInput> 
 }
 
 describe("describeUpdateButton", () => {
-  it("shows nothing outside the desktop app until npm has a newer release, which it says how to run", () => {
+  it("shows nothing outside the desktop app until npm has a newer release of its channel, which it says how to run", () => {
     expect(button(null)).toBeNull();
-    const model = button(null, { npmUpdate: "2026.1205.1430" });
-    expect(model).toMatchObject({ icon: "available", surface: "elevated", action: { kind: "popover" }, label: "Linker-Edit 2026.12.05 is out" });
-    expect(model?.popover).toMatchObject({ command: "npx linker-edit@latest", link: { href: RELEASES_URL } });
+    const stable = button(null, { npmUpdate: "0.9.0" });
+    expect(stable).toMatchObject({ icon: "available", surface: "elevated", action: { kind: "popover" }, label: "Linker-Edit 0.9.0 is out" });
+    expect(stable?.popover).toMatchObject({ command: "npx linker-edit@latest", link: { href: "https://github.com/FerretMedia/linker-edit/releases/latest" } });
+    const nightly = button(null, { npmUpdate: "0.9.0-nightly.20261212.1430" });
+    expect(nightly).toMatchObject({ label: "Linker-Edit Nightly 2026.12.12 is out" });
+    expect(nightly?.popover).toMatchObject({ command: "npx linker-edit@nightly", link: { href: "https://github.com/FerretMedia/linker-edit/releases" } });
   });
 
   it("checks when idle, and spins while a check runs", () => {
@@ -115,7 +117,7 @@ describe("describeUpdateButton", () => {
     expect(model).toMatchObject({
       ring: "error",
       action: { kind: "install" },
-      popover: { title: "Linker-Edit 2026.12.05 didn't install", action: { label: "Try again" }, link: { label: "Download it", href: RELEASES_URL } },
+      popover: { title: "Linker-Edit 2026.12.05 didn't install", action: { label: "Try again" }, link: { label: "Download it", href: "https://github.com/FerretMedia/linker-edit/releases/latest" } },
     });
   });
 

@@ -2,24 +2,36 @@
 
 Each release ships Linker-Edit two ways:
 
-- **Desktop installers** on the GitHub release: Windows (NSIS `.exe`), macOS (`.dmg`, plus the `.zip` updates use) for Apple silicon and Intel, and Linux (`.AppImage`). Installed apps update themselves from the newest GitHub release.
-- **The npm package** `linker-edit`, which users run with `npx linker-edit@latest`.
-- **The web UI** on its own, `Linker-Edit-<name>-web.tar.gz` with its `.sha256`, packed from `apps/desktop/build` by the Linux build. People's own web addresses (`apps/web`) download it from the newest release each time they deploy.
+- **Desktop installers** on the GitHub release: Windows (NSIS `.exe`), macOS (`.dmg`, plus the `.zip` updates use) for Apple silicon and Intel, and Linux (`.AppImage`). Installed apps update themselves from the newest GitHub release of their channel.
+- **The npm package** `linker-edit`, which users run with `npx linker-edit@latest`, or `@nightly`.
+- **The web UI** on its own, `Linker-Edit-<version>-web.tar.gz` with its `.sha256`, packed from `apps/desktop/build` by the Linux build. People's own web addresses (`apps/web`) download it from the newest stable release each time they deploy.
 
 Both are built from `apps/desktop`, the app's npm workspace.
 
+## Channels
+
+Like T3 Code, Linker-Edit ships on two channels:
+
+- **Nightly**: a build of `main` on each day it changed, named by its day: *Nightly 2026.12.12*. Its version is the next stable's with the UTC day and time after it, `0.9.0-nightly.20261212.1430`, so it sorts after the stable release before it and before the next one. A day has one nightly: another that day replaces it, with a later time, so installed apps still update to it. It's a pre-release on GitHub and `nightly` on npm.
+- **Stable**: a numbered release, `0.8.0`, made by hand. It's GitHub's latest release and `latest` on npm.
+
+The version is the tag (`v0.8.0`, `v0.9.0-nightly.20261212.1430`), the installers' file names and what npm shows; the app shows the name, `0.8.0` or `Nightly 2026.12.12`. `apps/desktop/shared/release-name.ts` turns a version into its name and compares versions; `apps/desktop/scripts/release-version.ts` picks the next one from the tags.
+
+Installed apps keep to the channel they were installed from: electron-updater reads the channel from the version, and a nightly app follows the newest pre-release tagged `-nightly`, through its `nightly*.yml` files. A stable app reads GitHub's latest release and its `latest*.yml`.
+
+The seven releases before there were channels, `v2026.11.14` to `v2026.12.06`, were named by their day and versioned by their time (`2026.1206.2108`). They come before the first stable release, 0.7.0. Their version numbers are higher than any of the new ones, so those apps don't update by themselves: their users download the latest release once.
+
 ## Make a release
 
-GitHub → Actions → **Release** → Run workflow, on `main`.
+The **Release** workflow makes a nightly at 03:17 UTC each day, unless `main` hasn't changed since the last one. To make one by hand: GitHub → Actions → **Release** → Run workflow, on `main`, with the channel *nightly*, or *stable* for a stable release. A stable release is one minor version after the newest stable, `0.8.0` → `0.9.0`, unless you type its version, such as `0.8.1` for a fix or `1.0.0`.
 
-The workflow runs CI, then:
+The workflow picks the version, runs CI, then:
 
-1. Names the release after today's date (UTC), like Linker's releases: `2026.11.08` is the release of 8 November 2026. That name is on the tag (`v2026.11.08`), the GitHub release, the installers and in the app. A day has one release: running the workflow again that day replaces it. npm and the app updater need three numbers without leading zeros that sort in order, so underneath, the release's version is `YYYY.MDD.HHMM`, the UTC time it was made: `2026.1108.1430`. That's what's stamped into `apps/desktop/package.json` and what npm shows, and a release that replaces the day's earlier one has a later time, so installed apps still update to it. `apps/desktop/shared/release-name.ts` turns a version into its name.
-2. Builds the installers from the commit the workflow ran on, each on its own platform: the agents' programs ship inside the app, and npm installs only the current platform's. Nothing is tagged yet, so a run that fails leaves the releases as they were.
-3. Once every installer has built, deletes the day's earlier release and its tag if there is one, then tags the commit and creates the GitHub release with them and notes generated from the merged PRs. The `latest*.yml` files are what installed apps check for updates; the two Mac builds' lists are merged into one `latest-mac.yml`.
-4. Builds and publishes the npm package with provenance, from `apps/desktop` (`npm publish -w apps/desktop`). Its `prepack` copies the root's README, LICENSE and NOTICE into the package. While the repository is private this step is skipped: npm refuses provenance from a private repository.
+1. Builds the installers from the commit the workflow ran on, each on its own platform: the agents' programs ship inside the app, and npm installs only the current platform's. Nothing is tagged yet, so a run that fails leaves the releases as they were.
+2. Once every installer has built, deletes the day's earlier nightly and its tag if there is one, then tags the commit and creates the GitHub release with them and notes generated from the merged PRs, since the previous stable release for a stable one. The `latest*.yml` (stable) or `nightly*.yml` files are what installed apps check for updates; the two Mac builds' lists are merged into one.
+3. Builds and publishes the npm package with provenance, from `apps/desktop` (`npm publish -w apps/desktop`), under the channel's npm tag. Its `prepack` copies the root's README, LICENSE and NOTICE into the package. While the repository is private this step is skipped: npm refuses provenance from a private repository.
 
-The app's `package.json` stays at `0.0.0`; the version is only stamped into what's built. Running apps check 15 seconds after they start and then every hour (desktop), or once a day (npm), and show the update in the sidebar.
+The app's `package.json` stays at `0.0.0`; the version is only stamped into what's built. Running apps check 15 seconds after they start and then every hour (desktop), or once a day (npm, for its channel's tag), and show the update in the sidebar.
 
 ## How the desktop app updates
 

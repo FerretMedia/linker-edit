@@ -73,6 +73,8 @@ The builds aren't signed yet, so the first launch needs one extra step:
 - **macOS**: drag Linker-Edit into Applications, where it can update itself, and open it once, then System Settings → Privacy & Security → *Open Anyway*.
 - **Linux**: `chmod +x` the AppImage, then run it.
 
+Linker-Edit comes on two channels, like T3 Code. **Stable** releases are numbered, like 0.7.0, and are what the latest release has. **Nightly** is built from the newest code each night it changed and named by its day, like Nightly 2026.12.12: newer features, and more likely to break. To try it, download a nightly from the [releases](https://github.com/FerretMedia/linker-edit/releases), marked *Pre-release*. The app keeps to the channel you installed: a stable app updates to the next stable release, a nightly to the next nightly. Apps from before there were channels, named by their day (2026.12.06 and earlier), don't update to these by themselves: download the latest release once.
+
 Start Resolve, check that the Resolve status in the sidebar is green, then ask away. A good first prompt is "Describe the open project and its timelines".
 
 The app looks for a new version a few seconds after it starts and then every hour. The round button at the bottom right of the sidebar shows how that's going: click it to look now, and hover it for what's new. It downloads a new version by itself, with a ring around the button filling as it goes, and then a click on the button restarts into it (*Restart to update*). If an agent is still working in Resolve, it restarts once the turn is done instead of stopping it halfway through an edit; click the button again to cancel. On a touch screen, such as a tablet over remote access, a tap on the button opens what's new first, and only *Restart to update* or *Not now* in it restarts or cancels. Quitting the app installs a downloaded update too. On a Mac this needs Linker-Edit in your Applications folder, or another folder you can change: opened from the disk image or straight from Downloads, the button opens the new download instead, to drag into Applications. Your projects, history and settings stay in `~/LinkerEdit`.
@@ -85,7 +87,7 @@ With **Node.js 24+**:
 npx linker-edit@latest
 ```
 
-Linker-Edit opens in its own window. Closing the window stops it; `npx linker-edit@latest --browser` opens it in your browser at http://127.0.0.1:4317 instead. When a new version is out, a round button appears at the bottom right of the sidebar; click it for what to do: stop Linker-Edit (Ctrl+C) and run `npx linker-edit@latest` again.
+Linker-Edit opens in its own window. Closing the window stops it; `npx linker-edit@latest --browser` opens it in your browser at http://127.0.0.1:4317 instead. When a new version is out, a round button appears at the bottom right of the sidebar; click it for what to do: stop Linker-Edit (Ctrl+C) and run `npx linker-edit@latest` again. For the nightly, run `npx linker-edit@nightly`.
 
 ## Configuration
 

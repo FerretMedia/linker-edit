@@ -2,8 +2,9 @@
 //
 //   node scripts/release-assets.ts <downloaded artifacts> <release folder>
 //
-// Each build writes an update manifest (latest.yml, latest-mac.yml, latest-linux.yml) listing only its own files.
-// The two Mac builds both write latest-mac.yml, so their file lists are merged: the app picks its architecture's.
+// Each build writes an update manifest (latest.yml, latest-mac.yml, latest-linux.yml; nightly.yml and so on for a
+// nightly) listing only its own files. The two Mac builds both write one for macOS, so their file lists are merged: the
+// app picks its architecture's.
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -26,6 +27,9 @@ export function mergeManifests(manifests: string[]): string {
   return [...first.slice(0, end), ...added, ...first.slice(end)].join("\n") + "\n";
 }
 
+/** An update manifest: what installed apps of a channel check. */
+export const isManifest = (name: string) => /^(latest|nightly)(-\w+)?\.yml$/.test(name);
+
 /** The installers, and the web UI for people's own web addresses (apps/web) with its checksum. */
 export const isReleaseAsset = (name: string) => /\.(exe|dmg|zip|AppImage|blockmap)$|-web\.tar\.gz(\.sha256)?$/.test(name);
 
@@ -41,7 +45,7 @@ if (import.meta.main) {
     const source = path.join(from, file);
     if (!fs.statSync(source).isFile()) continue;
     const name = path.basename(file);
-    if (/^latest(-\w+)?\.yml$/.test(name)) {
+    if (isManifest(name)) {
       manifests.set(name, [...(manifests.get(name) ?? []), fs.readFileSync(source, "utf8")]);
     } else if (isReleaseAsset(name)) {
       if (fs.existsSync(path.join(to, name))) throw new Error(`Two builds made ${name}.`);
