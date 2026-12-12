@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isReleaseAsset, mergeManifests } from "./release-assets.ts";
+import { isManifest, isReleaseAsset, mergeManifests } from "./release-assets.ts";
 
 const manifest = (arch: string) => `version: 2026.1111.0
 files:
@@ -51,5 +51,17 @@ describe("isReleaseAsset", () => {
     ["Linker-Edit-2026.11.19-web.tar.gz.tmp", false],
   ])("%s → %s", (name, expected) => {
     expect(isReleaseAsset(name)).toBe(expected);
+  });
+});
+
+describe("isManifest", () => {
+  it.each([
+    ["latest.yml", true],
+    ["latest-mac.yml", true],
+    ["nightly-linux.yml", true],
+    ["builder-debug.yml", false],
+    ["builder-effective-config.yaml", false],
+  ])("%s → %s", (name, expected) => {
+    expect(isManifest(name)).toBe(expected);
   });
 });

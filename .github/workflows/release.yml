@@ -1,8 +1,23 @@
 name: Release
 
-# Run by hand from the Actions tab, on main. See RELEASING.md.
+# A nightly each day main changed, and by hand from the Actions tab, on main: nightly or stable. See RELEASING.md.
 on:
+  schedule:
+    # 03:17 UTC: night in Europe and the Americas, and off the hour, when GitHub's scheduled jobs are busiest.
+    - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        type: choice
+        default: nightly
+        options:
+          - nightly
+          - stable
+      version:
+        description: "Stable only: its version, like 0.9.0. Empty is one minor version after the newest stable."
+        type: string
+        default: ""
 
 concurrency:
   group: release
@@ -11,37 +26,58 @@ concurrency:
 permissions:
   contents: read
 
-jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
+env:
+  CHANNEL: ${{ inputs.channel || 'nightly' }}
 
-  # Picks the version from today's date and the time. Nothing is tagged until every installer has built.
+jobs:
+  # Picks the version from the tags, and a nightly's day and time. Nothing is tagged until every installer has built.
   version:
     name: Version
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
       name: ${{ steps.version.outputs.name }}
+      tag: ${{ steps.version.outputs.tag }}
+      day: ${{ steps.version.outputs.day }}
+      previous: ${{ steps.version.outputs.previous }}
+      skip: ${{ steps.version.outputs.skip }}
     steps:
       - name: Release from main only
         if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::Releases are made from main, not ${GITHUB_REF_NAME}."
           exit 1
+      # Every tag, to number the release and see whether main changed since the last nightly.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Pick the version
         id: version
-        run: node apps/desktop/scripts/release-version.ts >> "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ inputs.version }}
+          SCHEDULED: ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        run: |
+          if [ "$CHANNEL" = stable ]; then
+            node apps/desktop/scripts/release-version.ts stable ${VERSION:+"$VERSION"} >> "$GITHUB_OUTPUT"
+          else
+            node apps/desktop/scripts/release-version.ts nightly ${SCHEDULED:+"$SCHEDULED"} >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  # A scheduled nightly with nothing new stops here.
+  ci:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    uses: ./.github/workflows/ci.yml
 
   # Each installer is built on its own platform: the agents' programs are installed per platform and architecture.
   desktop:
     name: Desktop (${{ matrix.name }})
-    needs: version
+    needs: [version, ci]
     strategy:
       fail-fast: true
       matrix:
@@ -88,7 +124,7 @@ jobs:
         if: matrix.artifact == 'linux-x64'
         working-directory: apps/desktop
         env:
-          FILE: Linker-Edit-${{ needs.version.outputs.name }}-web.tar.gz
+          FILE: Linker-Edit-${{ needs.version.outputs.version }}-web.tar.gz
         run: |
           mkdir -p release
           tar -czf "release/$FILE" -C build .
@@ -103,6 +139,7 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest*.yml
+            apps/desktop/release/nightly*.yml
             apps/desktop/release/*-web.tar.gz
             apps/desktop/release/*-web.tar.gz.sha256
           if-no-files-found: error
@@ -121,6 +158,9 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       NAME: ${{ needs.version.outputs.name }}
+      TAG: ${{ needs.version.outputs.tag }}
+      DAY: ${{ needs.version.outputs.day }}
+      PREVIOUS: ${{ needs.version.outputs.previous }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -137,20 +177,27 @@ jobs:
           path: ${{ runner.temp }}/desktop
       - name: Gather the installers
         run: node apps/desktop/scripts/release-assets.ts "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/assets"
-      # A day has one release: releasing again that day replaces it, tag and all.
-      - name: Replace today's earlier release
+      # A day has one nightly: another that day replaces it, tag and all.
+      - name: Replace today's earlier nightly
+        if: env.DAY != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "v$NAME" > /dev/null 2>&1; then
-            gh release delete "v$NAME" --cleanup-tag --yes
-          fi
-          git push origin --delete "v$NAME" 2> /dev/null || true
-      # The installed apps update from this release's latest*.yml files.
+          for tag in $(gh release list --limit 100 --json tagName --jq ".[].tagName | select(contains(\"-nightly.$DAY.\"))"); do
+            gh release delete "$tag" --cleanup-tag --yes
+          done
+      # Installed apps update from this release's latest*.yml (stable) or nightly*.yml files. A nightly is a prerelease,
+      # so GitHub's latest release, which stable apps and people's own web addresses take, stays the newest stable.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$NAME" "$RUNNER_TEMP"/assets/* --target "$GITHUB_SHA" --title "Linker-Edit $NAME" --generate-notes
+        run: |
+          if [ "$CHANNEL" = stable ]; then
+            channel=(--latest --notes-start-tag "$PREVIOUS")
+          else
+            channel=(--prerelease)
+          fi
+          gh release create "$TAG" "$RUNNER_TEMP"/assets/* --target "$GITHUB_SHA" --title "Linker-Edit $NAME" --generate-notes "${channel[@]}"
       # npm refuses provenance from a private repository, so the package waits until the repo is public.
       - name: Stamp the version
         if: ${{ !github.event.repository.private }}
@@ -158,9 +205,10 @@ jobs:
       - if: ${{ !github.event.repository.private }}
         run: npm run build
       # Publishes the apps/desktop workspace as the linker-edit package; its prepack copies README, LICENSE and NOTICE in.
+      # Stable is npm's latest, nightly its own tag: npx linker-edit@nightly.
       - name: Publish to npm
         if: ${{ !github.event.repository.private }}
-        run: npm publish --provenance --access public -w apps/desktop
+        run: npm publish --provenance --access public --tag ${{ env.CHANNEL == 'stable' && 'latest' || 'nightly' }} -w apps/desktop
         env:
           # Only needed until trusted publishing is set up on npmjs.com; see RELEASING.md.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

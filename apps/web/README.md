@@ -21,14 +21,14 @@ The page tries your computer's Tailscale address first, then its Linker Connect 
 
 ## What's in this folder
 
-- `get-ui.mjs` downloads `Linker-Edit-<version>-web.tar.gz` from the newest [release](https://github.com/FerretMedia/linker-edit/releases), checks it against its `.sha256`, and unpacks it into `public/`. Cloudflare runs it on every deploy. It needs only Node.js 20 or later; nothing is installed.
+- `get-ui.mjs` downloads `Linker-Edit-<version>-web.tar.gz` from the newest stable [release](https://github.com/FerretMedia/linker-edit/releases/latest), checks it against its `.sha256`, and unpacks it into `public/`. Cloudflare runs it on every deploy. It needs only Node.js 20 or later; nothing is installed.
 - `wrangler.jsonc` serves `public/` as static files. No Worker code runs, so it's free and doesn't count against request limits.
 
 Build variables, all optional (Cloudflare → your Worker → Settings → Build → Variables):
 
 | Variable | What it does |
 | --- | --- |
-| `LINKER_EDIT_VERSION` | A release to use, such as `2026.11.19`, instead of the newest. |
+| `LINKER_EDIT_VERSION` | A release to use, such as `0.8.0` or a nightly's `0.9.0-nightly.20261212.1430`, instead of the newest stable one. |
 | `LINKER_EDIT_REPO` | Where the releases come from, instead of `FerretMedia/linker-edit`. |
 | `LINKER_URL` | Linker's address, instead of `https://app.linker.cool`. |
 | `GITHUB_TOKEN` | Only if a deploy fails because GitHub turned away too many requests. |

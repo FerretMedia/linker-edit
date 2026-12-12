@@ -20,7 +20,7 @@
   import X from "@lucide/svelte/icons/x";
   import { AUTO_SETTLE_DAYS, COMPUTER_ROLES, isAgentInstalling, type AppMeta, type ClientMessage, type Provider, type SkillImportResult } from "#shared/protocol.ts";
   import type { SkillImport } from "#lib/skillFiles.ts";
-  import { RELEASES_URL, releaseName } from "#shared/release-name.ts";
+  import { npmTag, releaseName, releasesUrl } from "#shared/release-name.ts";
   import type { Host } from "#lib/host.ts";
   import { provideHost } from "#lib/hostContext.ts";
   import { MODIFIER } from "#lib/keys.ts";
@@ -146,7 +146,7 @@
     const update = app.appUpdate;
     if (!update) {
       return app.update
-        ? { text: `Linker-Edit ${releaseName(app.update)} is out. Stop this one, then run npx linker-edit@latest.` }
+        ? { text: `Linker-Edit ${releaseName(app.update)} is out. Stop this one, then run npx linker-edit@${npmTag(app.update)}.` }
         : { text: "Started with npx: a new version shows here when it's out." };
     }
     const version = releaseName(update.downloadedVersion ?? update.availableVersion ?? "");
@@ -786,7 +786,7 @@
                 {/if}
               </SettingsRow>
               <SettingsRow label="Releases" description="What changed in each version, and the installers for your other computers.">
-                <a class="{button} flex items-center gap-1.5" href={RELEASES_URL} target="_blank" rel="noreferrer">
+                <a class="{button} flex items-center gap-1.5" href={releasesUrl(app.version)} target="_blank" rel="noreferrer">
                   <ExternalLink class="size-3.5" />
                   Open
                 </a>

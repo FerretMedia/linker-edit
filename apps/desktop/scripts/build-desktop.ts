@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { Arch, build, Platform, type Configuration } from "electron-builder";
-import { releaseName } from "#shared/release-name.ts";
+import { channelOf, releaseName } from "#shared/release-name.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 // The repository root: LICENSE, NOTICE, the npm workspaces' lockfile and its install policy (allowScripts).
@@ -83,16 +83,16 @@ const config: Configuration = {
   appId: "com.ferretmedia.linkeredit",
   productName: "Linker-Edit",
   copyright: "Copyright © 2026 Linker-Edit contributors",
-  // Installers carry the release name, 2026.11.07; the app itself keeps the version the updater compares.
-  artifactName: `Linker-Edit-${releaseName(pkg.version)}-` + "${os}-${arch}.${ext}",
+  artifactName: `Linker-Edit-${pkg.version}-` + "${os}-${arch}.${ext}",
   electronVersion,
   // The agents' own programs (claude, codex, ffmpeg) and the Python scripts must be real files to run.
   asar: false,
   npmRebuild: false,
   directories: { output: OUT, buildResources: path.join(ROOT, "desktop", "resources") },
   files: ["**/*", "!package-lock.json"],
-  // Where the app looks for updates. Uploading is the release workflow's job, so the build never publishes.
-  publish: { provider: "github", owner, repo },
+  // Where the app looks for updates. Uploading is the release workflow's job, so the build never publishes. A nightly
+  // writes nightly*.yml and checks for those; electron-builder doesn't take the channel from the version for GitHub.
+  publish: { provider: "github", owner, repo, channel: channelOf(pkg.version) === "nightly" ? "nightly" : "latest" },
   win: { target: "nsis" },
   nsis: { oneClick: true, perMachine: false },
   mac: {
