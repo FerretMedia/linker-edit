@@ -139,6 +139,8 @@ test.describe("from Resolve", () => {
     await dialog.getByRole("button", { name: "Create" }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => linkedIn(path.join(clients, "Promo"))).toMatchObject({ kind: "local", name: "Promo" });
+    // The empty sidebar's Add project button goes away once the first project is in the list.
+    await expect(page.getByRole("navigation", { name: "Threads" }).getByText("Promo")).toBeVisible();
 
     // One from Resolve's library too, after going back to the list once.
     await openAddProject(page);

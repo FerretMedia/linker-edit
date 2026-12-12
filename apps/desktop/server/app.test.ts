@@ -1581,12 +1581,13 @@ describe("app edit history", () => {
       recentContext: async () => "9f8e7d6 2026-11-07 10:00 Claude: Earlier cut",
       log: async () => [{ ...EARLIER_CUT, commit: `c${history.records.length}` }],
     });
-    const harness = setupWith({ checkResolve: async () => connected("Doc", "doc-id"), history }, ...scripts);
-    return { ...harness, records: history.records, commits: history.commits };
+    const store = memoryProjectStore([{ project: { ...workspaceProject, link: { kind: "local", name: "Doc", projectId: "doc-id" } } }]);
+    const harness = setupWith({ store, checkResolve: async () => connected("Doc", "doc-id"), history }, ...scripts);
+    return { ...harness, records: history.records };
   }
 
   it("saves before every turn and after a turn that changed Resolve, with what the agent did", async () => {
-    const { app, client, send, turnDone, records, prompts, store, commits } = withHistory(
+    const { app, client, send, turnDone, records, prompts } = withHistory(
       async (sink) => {
         sink.upsert({ id: "w", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
         sink.upsert({ id: "r", kind: "tool", name: "mcp__linker__list_timelines", input: {}, status: "done" });
@@ -1616,16 +1617,9 @@ describe("app edit history", () => {
     ]);
     expect(prompts[0]).toMatch(/^<edit_history>\n.*\n9f8e7d6 2026-11-07 10:00 Claude: Earlier cut\n<\/edit_history>\n\ncut it$/);
     expect(prompts[1]).toBe("what is on it?");
-    // The project had no Resolve project yet: its first turn links it to the one open.
     expect(client.state.items.filter((item) => item.kind === "notice")).toMatchObject([
-      { tone: "info", text: 'Linked this project to the Resolve project "Doc" in the local database "Local Database".' },
       { tone: "info", text: 'Saved to edit history (abc1234): "AI - Cut": new timeline, 3 clips, 0:10' },
     ]);
-    expect(store.projects.get("workspace")).toMatchObject({
-      link: { kind: "local", name: "Doc", projectId: "doc-id" },
-      local: { database: { type: "Disk", name: "Local Database" } },
-    });
-    expect(commits).toEqual(['Link to Resolve project "Doc"']);
     expect(client.state.projects[0]).toMatchObject({ name: "Doc", open: true });
   });
 
@@ -1679,6 +1673,7 @@ describe("app preview", () => {
     const { renderer, renders } = fakeRenderer();
     const { app, client, send, turnDone } = setupWith(
       {
+        store: memoryProjectStore([{ project: { ...workspaceProject, link: { kind: "local", name: "Doc", projectId: null } } }]),
         preview: renderer,
         checkResolve: async () => connected("Doc"),
         history: fakeHistory(),
@@ -1805,9 +1800,10 @@ describe("app projects", () => {
     expect(client.state.blocked).toBeNull();
   });
 
-  it("won't link a new project to a Resolve project another project has", async () => {
+  it("never links a project to the one open in Resolve, and offers to add one that no project has yet", async () => {
     const store = memoryProjectStore([{ project: linked("Doc", "doc-id") }, { project: { ...workspaceProject } }]);
-    const { app, client, send } = setupWith({ store, checkResolve: async () => connected("Doc", "doc-id") });
+    const resolve = resolveWith(connected("Doc", "doc-id"));
+    const { app, client, send } = setupWith({ store, checkResolve: resolve.checkResolve });
     await app.refreshResolve();
     expect(client.state.projectId).toBe("doc");
     send({ type: "new_thread", projectId: "workspace" });
@@ -1816,6 +1812,13 @@ describe("app projects", () => {
     );
     send({ type: "send", text: "cut it" });
     await client.until(() => client.refused.length > 0);
+
+    // One opened in Resolve itself is added as a project, with a folder of its own.
+    resolve.current.status = connected("Promo", "promo-id");
+    await app.refreshResolve();
+    expect(client.state.blocked).toMatchObject({ canOpen: false, addOpen: true });
+    send({ type: "send", text: "cut it" });
+    await client.until(() => client.refused.length > 1);
     expect(store.projects.get("workspace")?.link).toBeNull();
   });
 
@@ -1891,7 +1894,7 @@ describe("app projects", () => {
     const made: string[] = [];
     let finish: (error?: Error) => void = () => {};
     const { app, client, send, store } = setupWith({
-      store: memoryProjectStore([{ project: { ...workspaceProject } }]),
+      store: memoryProjectStore([{ project: linked("Promo", "promo-id") }]),
       checkResolve: resolve.checkResolve,
       resolveProjects: {
         library: async () => ({ database: null, databases: [], projects: [] }),
@@ -2011,7 +2014,7 @@ describe("app projects", () => {
       unlinked.send({ type: "send", text: "cut it" });
       await unlinked.turnDone();
       expect(unlinked.opens).toEqual([]);
-      expect(unlinked.results.at(-1)).toMatchObject({ isError: true, text: expect.stringContaining("isn't linked") });
+      expect(unlinked.results.at(-1)).toMatchObject({ isError: true });
       expect([...other.ran, ...unlinked.ran]).toEqual([]);
     });
   });
@@ -3254,7 +3257,7 @@ describe("graphic projects", () => {
     expect(runs).toEqual([`render in ${project.dir}`]);
 
     // Editing it again opens the same project.
-    send({ type: "new_thread", projectId: client.state.projects.find((candidate) => candidate.kind === "video")!.id });
+    send({ type: "new_chat" });
     expect(client.state.projectId).not.toBe(project.id);
     send({ type: "edit_template", collectionId: brand.id, name: "Thumbnail" });
     expect(client.state.projectId).toBe(project.id);

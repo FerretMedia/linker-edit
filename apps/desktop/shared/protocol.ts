@@ -189,7 +189,7 @@ export interface ProjectSummary extends ProjectSidebarState {
   kind: ProjectKind;
   /** The project's working folder: its edit history, notes and exports. */
   dir: string;
-  /** Null until the project's first turn with Resolve open, or until it is linked by hand. */
+  /** Null for a project added without a Resolve project, until it is linked in Project settings. */
   link: ResolveLink | null;
   local: LocalLink;
   /** Its Resolve project is the one open in Resolve now. */
@@ -806,6 +806,8 @@ export interface AppMeta {
     canSend?: boolean;
     /** Another device edits the project: ask it to hand the project over, or take over when it's been gone a day. */
     handoff?: "ask" | "take_over";
+    /** Resolve has a project open that isn't in Linker-Edit: add it, with a folder of its own. */
+    addOpen?: boolean;
   } | null;
   /** The Resolve project a message in this thread's project made Resolve leave, to open again; null when none. */
   reopen: string | null;

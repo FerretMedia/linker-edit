@@ -85,6 +85,8 @@ test.describe("Claude's questions", () => {
 
   test.beforeAll(async () => {
     fs.rmSync(home, { recursive: true, force: true });
+    // An install from before projects: its working folder becomes the first project.
+    fs.mkdirSync(path.join(home, "workspace"), { recursive: true });
     // A video editor's speech engine downloads by itself: these stand for it.
     const tools = path.join(home, "tools");
     fs.mkdirSync(path.join(tools, "models"), { recursive: true });

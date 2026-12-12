@@ -153,7 +153,7 @@
           <span class="text-muted-foreground">· {LIBRARY_LABEL[project.link.kind]}{project.local.database ? ` "${project.local.database.name}"` : ""}</span>
         </p>
       {:else}
-        <p class="text-sm text-muted-foreground">Not linked yet. The first message you send links it to the project open in Resolve.</p>
+        <p class="text-sm text-muted-foreground">Not linked to a Resolve project.</p>
       {/if}
       {#if relinkTo}
         <button

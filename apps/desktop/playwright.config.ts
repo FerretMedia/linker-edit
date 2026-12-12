@@ -35,6 +35,8 @@ if (!process.env.TEST_WORKER_INDEX) {
     }),
   );
   fs.writeFileSync(path.join(dir, "linker-account.json"), JSON.stringify(signedInAccount()));
+  // An install from before projects: its working folder becomes the first project, which the tests start in.
+  fs.mkdirSync(path.join(dir, "workspace"));
   // A video editor's speech engine downloads by itself: these stand for it.
   fs.mkdirSync(path.join(dir, "tools", "models"), { recursive: true });
   for (const file of ["whisper-cli", "models/ggml-large-v3-turbo-q8_0.bin", "models/ggml-silero-v5.1.2.bin"]) fs.writeFileSync(path.join(dir, "tools", file), "");
