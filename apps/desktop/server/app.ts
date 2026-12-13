@@ -575,7 +575,8 @@ export function createApp(options: AppOptions) {
     if (owner) {
       return `Resolve has "${open.name}" open, which belongs to the project "${projectName(owner.saved)}". Switch to that project, or open another one in Resolve.`;
     }
-    return null;
+    // A folder is only linked to the Resolve project it was made for: one opened in Resolve itself gets a folder of its own.
+    return `Resolve has "${open.name}" open, which isn't in Linker-Edit yet. Add it as a project: it gets a folder of its own.`;
   }
 
   const placeOf = (saved: SavedProject): Away | null => (saved.link ? { link: saved.link, local: saved.local } : null);
@@ -626,7 +627,6 @@ export function createApp(options: AppOptions) {
   }
 
   async function checkBeforeTurn(project: ProjectState, ask: Ask | null): Promise<{ refusal: string } | { notice: string | null }> {
-    // Never linked to whatever Resolve has open.
     if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return { notice: null };
     await refreshResolve();
     const refusal = projectRefusal(project);
@@ -636,11 +636,7 @@ export function createApp(options: AppOptions) {
       const left = await switchTo(project, link, ask);
       return { notice: left ? `Saved "${left.name}" and opened "${link.name}" in Resolve.` : null };
     }
-    if (refusal) return { refusal };
-    const open = openProject(resolve);
-    if (!open || project.saved.link) return { notice: null };
-    setLink(project, linkFromOpen(open), `Link to Resolve project "${open.name}"`);
-    return { notice: `Linked this project to the Resolve project "${open.name}" in ${describeLibrary(open.database)}.` };
+    return refusal ? { refusal } : { notice: null };
   }
 
   async function midTurnRefusal(project: ProjectState): Promise<string | null> {
@@ -653,11 +649,6 @@ export function createApp(options: AppOptions) {
     if (resolve.state === "not_running") return "Resolve isn't running. Start it with start_resolve.";
     if (resolve.state === "blocked") {
       return `${resolve.hint} If Resolve sits at its Project Manager, start_resolve opens this folder's project.`;
-    }
-    const open = openProject(resolve);
-    // Only a message links a folder to the project open in Resolve, never an agent halfway through a turn.
-    if (open && !project.saved.link) {
-      return `This folder isn't linked to a Resolve project yet. Ask the user to send a message while the project they want is open in Resolve: now that's "${open.name}".`;
     }
     return projectRefusal(project);
   }
@@ -860,7 +851,7 @@ export function createApp(options: AppOptions) {
       await options.resolveProjects.start(signal);
       await refreshResolve();
       return owns
-        ? "Resolve is running, but this folder isn't linked to a Resolve project yet. Ask the user to open or create the project in Resolve and send a message: that links it."
+        ? "Resolve is running, but this project has no Resolve project of its own. Ask the user to add the one to work on in Linker-Edit with Add project: it gets a folder of its own, and its threads work in it."
         : "Resolve is running. A setup thread has no project of its own to open: list_projects lists the projects in Resolve's library now.";
     }
     await refreshResolve();
@@ -957,6 +948,7 @@ export function createApp(options: AppOptions) {
       if (refusal === NEWER_ELSEWHERE) return { message: refusal, canOpen: true, canSend: true };
       return { message: `Resolve has "${open?.name}" open. Sending a message saves it and opens "${project.saved.link?.name}"; if you may be working in it, you're asked first.`, canOpen: true, canSend: true };
     }
+    if (!project.saved.link && open && !ownerOf(open)) return { message: refusal, canOpen: false, addOpen: true };
     return { message: refusal, canOpen: !!project.saved.link && !!options.resolveProjects };
   }
 
@@ -1626,7 +1618,7 @@ export function createApp(options: AppOptions) {
   /** Why Resolve can't take stills of a video project's timeline now; null when it can. */
   function stillsRefusal(project: ProjectState): string | null {
     const { link } = project.saved;
-    if (!link) return "This project isn't linked to a Resolve project yet. Send it a message while its project is open in Resolve, which links it, then make the thumbnail.";
+    if (!link) return "This project has no Resolve project of its own. Add the video's Resolve project with Add project, then make the thumbnail there.";
     if (isOpen(project)) return null;
     const open = openProject(resolve);
     const now = resolve.state === "not_running" ? "Resolve isn't running." : open ? `Resolve has "${open.name}" open.` : `Resolve doesn't have "${link.name}" open.`;

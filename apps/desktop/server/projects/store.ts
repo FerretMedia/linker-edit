@@ -235,13 +235,14 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
       }
       onError(new Error(`${registryFile} ${problem}. It was kept as ${kept}, and the project list was rebuilt from the folders in ${root}.`));
     }
+    // A new install starts with no projects: each one gets a folder of its own when it's added.
+    const legacy = fs.existsSync(options.legacyDir) ? [options.legacyDir] : [];
     const rebuilt: Registry = {
       version: VERSION,
-      projects: [options.legacyDir, ...(problem ? projectFolders() : [])]
+      projects: [...legacy, ...(problem ? projectFolders() : [])]
         .filter((dir, index, dirs) => dirs.findIndex((other) => path.resolve(other) === path.resolve(dir)) === index)
         .map((dir) => ({ id: randomUUID(), dir })),
     };
-    fs.mkdirSync(options.legacyDir, { recursive: true });
     writeJson(registryFile, rebuilt);
     return rebuilt;
   }

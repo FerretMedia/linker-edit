@@ -47,8 +47,10 @@ describe("fileProjectStore", () => {
   });
 
   it("creates a folder per project, in the root or a folder picked, keeping the link in linker-edit.json and this machine's side out of it", () => {
-    const { home, root, open } = setup();
+    const { home, root, legacyDir, open } = setup();
     const store = open();
+    expect(store.load()).toEqual([]);
+    expect(fs.existsSync(legacyDir)).toBe(false);
     const picked = path.join(home, "Clients");
     fs.mkdirSync(picked);
     const link = { kind: "cloud" as const, name: 'Client: "X"', projectId: null };
@@ -67,8 +69,7 @@ describe("fileProjectStore", () => {
     store.removeProject(d.id);
 
     const loaded = open().load();
-    expect(loaded.map(({ project }) => project.dir)).toEqual([expect.stringContaining("workspace"), a.dir, c.dir]);
-    expect(loaded.slice(1)).toEqual([
+    expect(loaded).toEqual([
       { project: a, threads: [thread()] },
       { project: c, threads: [thread()] },
     ]);
@@ -138,16 +139,16 @@ describe("fileProjectStore", () => {
     const graphic = open().create({ name: "Thumbnail", kind: "graphic", link: null, local: {} });
     const file = path.join(graphic.dir, "linker-edit.json");
     expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ version: 2, name: "Thumbnail", kind: "graphic", resolve: null });
-    expect(open().load()[1]!.project).toEqual(graphic);
+    expect(open().load()[0]!.project).toEqual(graphic);
     // A graphic design keeps its Figma file there too, for a teammate's copy.
     const figma = { file: "f1", name: "Channel art", key: null };
     const design = open().create({ name: "Banner", kind: "design", link: null, local: {}, figma });
     expect(JSON.parse(fs.readFileSync(path.join(design.dir, "linker-edit.json"), "utf8"))).toEqual({ version: 2, name: "Banner", kind: "design", resolve: null, figma });
-    expect(open().load()[2]!.project).toEqual(design);
+    expect(open().load()[1]!.project).toEqual(design);
 
     // What a Linker-Edit from before graphics does with version 2, which it doesn't know: the file reads as nothing.
     fs.writeFileSync(file, JSON.stringify({ version: 3, name: "Thumbnail", kind: "graphic", resolve: null }));
-    expect(open().load()[1]!.project).toMatchObject({ name: null, kind: "video", link: null });
+    expect(open().load()[0]!.project).toMatchObject({ name: null, kind: "video", link: null });
   });
 
   it("keeps a project's Drive folder in linker-edit.json, and whether this computer mirrors it and its Resolve copy's id in local.json", () => {
@@ -160,7 +161,7 @@ describe("fileProjectStore", () => {
 
     expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ drive, resolve: { ...link, projectId: null } });
     expect(JSON.parse(fs.readFileSync(path.join(project.dir, ".linker-edit", "local.json"), "utf8"))).toEqual({ folder: ["Clients"], projectId: "rig-id", mirror: { state: "mirrored" } });
-    expect(open().load()[1]?.project).toMatchObject({ drive, mirrored: true, link, local: { folder: ["Clients"] } });
+    expect(open().load()[0]?.project).toMatchObject({ drive, mirrored: true, link, local: { folder: ["Clients"] } });
 
     // Another computer's linker-edit.json, synced down, is what reload reads. Resolve gave that computer's copy its own id.
     fs.writeFileSync(path.join(project.dir, "linker-edit.json"), JSON.stringify({ version: 1, name: "Launch v2", resolve: { ...link, projectId: "laptop-id" }, drive }));
@@ -174,15 +175,15 @@ describe("fileProjectStore", () => {
   });
 
   it("rebuilds a damaged project list from the project folders, keeping the damaged file", () => {
-    const { home, root, open, errors } = setup();
+    const { root, open, errors } = setup();
     const store = open();
     const a = store.create({ name: "Doc", kind: "video", link: null, local: {} });
     store.saveThread(a, thread());
     fs.writeFileSync(path.join(root, "projects.json"), '{"version": 1, "proj');
 
     const loaded = open().load();
-    expect(loaded.map(({ project }) => project.dir)).toEqual([path.join(home, "workspace"), a.dir]);
-    expect(loaded[1]!.threads).toEqual([thread()]);
+    expect(loaded.map(({ project }) => project.dir)).toEqual([a.dir]);
+    expect(loaded[0]!.threads).toEqual([thread()]);
     expect(fs.readdirSync(root).filter((name) => name.startsWith("projects.json.bad-"))).toHaveLength(1);
     expect(String(errors[0])).toMatch(/rebuilt from the folders/);
     // The rebuilt list is a good one: the next start reads it as it is.
@@ -195,7 +196,7 @@ describe("fileProjectStore", () => {
     const project = store.create({ name: "Doc", kind: "video", link: null, local: {} });
     store.saveThread(project, thread());
     fs.writeFileSync(path.join(project.dir, ".linker-edit", "threads", "t2.json"), '{"version": 1, "thread": {');
-    expect(open().load()[1]!.threads).toEqual([thread()]);
+    expect(open().load()[0]!.threads).toEqual([thread()]);
     expect(errors).toHaveLength(1);
   });
   it("keeps the sidebar fields: a thread's pin, settle, snooze and read times, a project's icon, pin and archive", () => {
@@ -216,12 +217,12 @@ describe("fileProjectStore", () => {
     const icon = { kind: "emoji" as const, emoji: "🎬" };
     store.saveProject({ ...project, icon, pinned: true, archived: true });
 
-    const loaded = open().load()[1]!;
+    const loaded = open().load()[0]!;
     expect(loaded.threads).toEqual([thread(sidebar)]);
     expect(loaded.project).toMatchObject({ icon, pinned: true, archived: true });
     // The icon goes with the project; the pin and archive are this machine's.
     expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ icon });
-    expect(JSON.parse(fs.readFileSync(path.join(root, "projects.json"), "utf8")).projects[1]).toMatchObject({ pinned: true, archived: true });
+    expect(JSON.parse(fs.readFileSync(path.join(root, "projects.json"), "utf8")).projects[0]).toMatchObject({ pinned: true, archived: true });
   });
 
   it("loads files from before the sidebar fields with them empty, and ignores a malformed icon", () => {
@@ -233,7 +234,7 @@ describe("fileProjectStore", () => {
     fs.writeFileSync(path.join(project.dir, ".linker-edit", "threads", "t1.json"), JSON.stringify({ version: 1, thread: { ...old, pinnedAt: "not a date" } }));
     fs.writeFileSync(path.join(project.dir, "linker-edit.json"), JSON.stringify({ version: 1, name: "Old", resolve: null, icon: { kind: "lucide", name: "rocket", color: "plaid" } }));
 
-    const loaded = open().load()[1]!;
+    const loaded = open().load()[0]!;
     expect(loaded.threads).toEqual([{ ...old, ...NEW_THREAD_SIDEBAR }]);
     expect(loaded.project).toMatchObject({ name: "Old", icon: null, pinned: false, archived: false });
   });

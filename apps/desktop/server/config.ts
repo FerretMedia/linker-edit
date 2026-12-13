@@ -32,7 +32,7 @@ interface UserConfig {
   port?: number;
   /** Where new projects get their folders, and the project list lives. */
   projectsDir?: string;
-  /** The working folder from before projects; it becomes the first project. */
+  /** The working folder from before projects; if there is one, it becomes the first project. */
   workspaceDir?: string;
   /** Where preview renders go. Kept out of the workspace so they never show in its Git status. */
   previewDir?: string;
@@ -72,7 +72,7 @@ interface ResolveMcpConfig {
 export interface AppConfig {
   port: number;
   projectsDir: string;
-  /** The agent's working folder. Each project has its own; this one becomes the first project. */
+  /** The agent's working folder. Each project has its own; this one, from before projects, becomes the first project if it's there. */
   workspaceDir: string;
   previewDir: string;
   transcriptsDir: string;

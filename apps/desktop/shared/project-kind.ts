@@ -10,8 +10,8 @@ export const PROGRAM_NAME: Record<WorksIn, string> = { resolve: "Resolve", gimp:
 
 interface KindRules {
   /**
-   * It has a Resolve project of its own: linked to the one open on its first message, kept in an edit history, and
-   * changed by its threads. A setup project only reads in Resolve, in a project it visits.
+   * It has a Resolve project of its own: linked when the project is added, in a folder made for it, kept in an edit
+   * history, and changed by its threads. A setup project only reads in Resolve, in a project it visits.
    */
   ownsResolveProject: boolean;
   /**

@@ -98,7 +98,7 @@ The defaults work for a standard install. To change where things go, create `~/L
 | Key | Default |
 |---|---|
 | `projectsDir` | `~/LinkerEdit/projects`, where new projects get their folders |
-| `workspaceDir` | `~/LinkerEdit/workspace`, the working folder from before projects; it becomes your first project |
+| `workspaceDir` | `~/LinkerEdit/workspace`, the working folder from before projects; if you have one, it becomes your first project |
 | `previewDir` | `~/LinkerEdit/previews`, where preview renders go |
 | `resolveMcp` | found in Resolve's install folder: the path of Resolve's `ResolveMCP` program, for an install Linker-Edit doesn't find |
 | `port` | `4317` |
@@ -198,7 +198,7 @@ Resolve has one project open at a time, so Linker-Edit follows it:
 Resolve doesn't have to be running when you send a message. When the task needs it, Claude, Codex or Antigravity starts it on the edit computer with `start_resolve`, waits until it's ready (up to a few minutes), and opens the thread's project. Closing Linker-Edit leaves Resolve running.
 
 - With another project open, the same questions are asked as when you send a message.
-- A Blackmagic Cloud project, or a project not linked to Resolve yet, you open in Resolve yourself after it has started.
+- A Blackmagic Cloud project you open in Resolve yourself after it has started. A project with no Resolve project has none to open: link one in **Project settings**, or add the Resolve project with **Add project**, which gives it a folder of its own.
 - A setup thread has no project of its own, so it only starts Resolve, to list the projects in its library.
 - If you stop the turn, Resolve still finishes starting.
 
@@ -218,7 +218,7 @@ Every project but one from **Folder** gets a folder of its own, named after it, 
 
 Folder fields list the folders as you type, like T3 Code's **Add project**. Use ↑/↓ to choose a folder, and Enter or Tab to open it. Enter with no folder chosen picks the path you typed. Project folders are marked **Linker-Edit project**. The folders listed are on the project's computer, even when you use it from another one. For a project on the computer in front of you, **Browse…** in the desktop app also opens the system's folder dialog.
 
-A project with no Resolve project yet links itself to the one open in Resolve with its first message. To link it to another one later, open that one in Resolve and use **Project settings**. Projects stay linked when you rename them in Resolve.
+A Resolve project gets its project folder when you add it, and a message never links a project to whatever Resolve has open. When Resolve has a project open that isn't in Linker-Edit yet, the chat says so and offers **Add …**, which goes on to its location like the sidebar's. To link a project to another Resolve project later, such as one you imported again, open that one in Resolve and use **Project settings**. Projects stay linked when you rename them in Resolve.
 
 A file field, such as the GIMP file a graphic starts from, works the same, and also lists the files it takes.
 

@@ -970,6 +970,17 @@
                     {action === "ask" ? "Ask for it" : "Take over"}
                   </button>
                 {/if}
+                {#if app.blocked.addOpen && active && app.resolve.state === "connected"}
+                  {@const machineId = active.id}
+                  <button
+                    type="button"
+                    class="flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs transition-colors hover:bg-accent"
+                    onclick={() => (dialog = { kind: "add", open: machineId })}
+                  >
+                    <Plus class="size-3.5 shrink-0" />
+                    <span class="max-w-40 truncate">Add {app.resolve.project}</span>
+                  </button>
+                {/if}
               </div>
             {/if}
             {#if app.reopen && !app.blocked}

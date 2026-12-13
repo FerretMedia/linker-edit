@@ -24,7 +24,7 @@ function write(file: string) {
 
 function setup(options: Partial<AppOptions> = {}) {
   const library = createLibrary({ store: memoryLibraryStore(), cacheDir: temp("cache"), probe });
-  const store = memoryProjectStore([{ project: { ...workspaceProject, name: "Doc" } }]);
+  const store = memoryProjectStore([{ project: { ...workspaceProject, name: "Doc", link: { kind: "local", name: "Doc", projectId: "doc-id" } } }]);
   let release!: () => void;
   const turnEnds = new Promise<void>((resolve) => (release = resolve));
   let started!: () => void;
