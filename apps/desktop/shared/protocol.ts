@@ -925,6 +925,8 @@ export type ClientMessage =
   | { type: "remove_project"; projectId: string }
   /** Saves the project open in Resolve, then opens this one. */
   | { type: "open_in_resolve"; projectId: string }
+  /** Exports the project from Resolve to <its name>.drp in its folder, in place of the last export. */
+  | { type: "export_project"; projectId: string }
   /** A project on Google Drive that another device edits: ask it for the project, or take over from one gone a day. */
   | { type: "resolve_handoff"; projectId: string; action: "ask" | "take_over" }
   /** A graphic project for the video's YouTube thumbnail, with stills of its main timeline from Resolve, and its agent at work. */

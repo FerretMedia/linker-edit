@@ -2394,6 +2394,57 @@ describe("app projects", () => {
     });
   });
 
+  it("exports a project into its folder in place of the last export, keeps that one when an export fails, and leaves a cloud project to Resolve", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-export-"));
+    const resolve = resolveWith(connected("Interview", "int-id"));
+    const exported: string[] = [];
+    let held: ReturnType<typeof gate> | null = gate();
+    let fail = false;
+    const resolveProjects: AppOptions["resolveProjects"] = {
+      library: async () => ({ database: null, databases: [], projects: [] }),
+      open: neverCreates,
+      relinkMedia: neverCreates,
+      create: neverCreates,
+      start: async () => false,
+      exportProject: async (link, _local, file) => {
+        await held?.opened;
+        exported.push(link.name);
+        fs.writeFileSync(file, `version ${exported.length}`);
+        if (fail) throw new Error("Resolve couldn't export the project.");
+      },
+    };
+    const store = memoryProjectStore([
+      { project: linked("Interview", "int-id", { dir }) },
+      { project: linked("Pitch", "pitch-id", { link: { kind: "cloud", name: "Pitch", projectId: "pitch-id" } }) },
+    ]);
+    const { app, client, send } = setupWith({ store, checkResolve: resolve.checkResolve, resolveProjects });
+    await app.refreshResolve();
+    const drp = () => fs.readFileSync(path.join(dir, "Interview.drp"), "utf8");
+
+    // Resolve does one thing at a time: nothing else starts while it exports.
+    send({ type: "export_project", projectId: "interview" });
+    expect(client.state.blocked).not.toBeNull();
+    send({ type: "export_project", projectId: "interview" });
+    expect(client.toasts).toHaveLength(1);
+    held.open();
+    held = null;
+    await client.until((state) => client.toasts.length === 2 && state.blocked === null);
+    expect(drp()).toBe("version 1");
+
+    send({ type: "export_project", projectId: "interview" });
+    await client.until(() => client.toasts.length === 3);
+    expect(drp()).toBe("version 2");
+
+    fail = true;
+    send({ type: "export_project", projectId: "interview" });
+    await client.until(() => client.toasts.length === 4);
+    expect(drp()).toBe("version 2");
+
+    send({ type: "export_project", projectId: "pitch" });
+    await client.until(() => client.toasts.length === 5);
+    expect(exported).toEqual(["Interview", "Interview", "Interview"]);
+  });
+
   it("renames, archives, unarchives and deletes threads", async () => {
     const store = memoryProjectStore([
       { project: { ...workspaceProject }, threads: [savedThread({ items: [{ id: "1", kind: "user", text: "cut it" }] })] },
@@ -2553,6 +2604,10 @@ describe("app projects", () => {
       send({ type: "send", text: "trim the intro" });
       await client.until(() => client.refused.length > 0);
       expect(client.toasts.at(-1)).toContain("is editing this project");
+      const toasts = client.toasts.length;
+      send({ type: "export_project", projectId: "doc" });
+      await client.until(() => client.toasts.length > toasts);
+      expect(client.toasts.at(-1)).toContain("is editing this project");
       send({ type: "resolve_handoff", projectId: "doc", action: "ask" });
       await client.until(() => client.toasts.includes('Asked Jane\'s iPad to hand "Doc" over.'));
       expect(lockOnDrive()).toMatchObject({ holder: ipad, wanted: { computerId: "rig" } });
@@ -2566,6 +2621,9 @@ describe("app projects", () => {
       await pass();
       await client.until(() => client.toasts.includes('Jane\'s iPad handed "Doc" over. Open it in Resolve to edit it here.'));
       expect(client.state.blocked).toMatchObject({ message: expect.stringContaining("Another device changed this project"), canOpen: true });
+      send({ type: "export_project", projectId: "doc" });
+      await client.until(() => client.toasts.at(-1)!.includes("Another device changed this project"));
+      expect(fs.existsSync(path.join(dir, "Doc.drp"))).toBe(false);
 
       send({ type: "open_in_resolve", projectId: "doc" });
       await client.until((state) => state.opening === null && state.blocked === null);

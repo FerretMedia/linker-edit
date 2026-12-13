@@ -67,7 +67,7 @@ export type Action =
  * Never synced: each computer's own state and Linker-Edit's half-written files. .git: see the plan's open questions.
  * The Resolve lock is read and written on Drive itself (drive/handoff.ts): two computers' copies must never merge.
  */
-const NOT_SYNCED = [".git/", ".linker-edit/threads/", ".linker-edit/local.json", ".linker-edit/drive-", "linker-edit.json.tmp", "resolve/lock.json"];
+const NOT_SYNCED = [".git/", ".linker-edit/threads/", ".linker-edit/local.json", ".linker-edit/drive-", ".linker-edit/export.drp", "linker-edit.json.tmp", "resolve/lock.json"];
 
 export const excluded = (file: string) => file === ".git" || NOT_SYNCED.some((prefix) => file.startsWith(prefix));
 
