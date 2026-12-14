@@ -6,7 +6,8 @@ Each release ships Linker-Edit two ways:
 - **The npm package** `linker-edit`, which users run with `npx linker-edit@latest`, or `@nightly`.
 - **The web UI** on its own, `Linker-Edit-<version>-web.tar.gz` with its `.sha256`, packed from `apps/desktop/build` by the Linux build. People's own web addresses (`apps/web`) download it from the newest stable release each time they deploy.
 
-Both are built from `apps/desktop`, the app's npm workspace.
+Both are built from `apps/desktop`, the app's npm workspace. A release also ships the MCP servers people use without
+Linker-Edit, `gimp-mcp` and `figma-mcp`, built from `packages/`: see [The MCP servers' mirrors](#the-mcp-servers-mirrors).
 
 ## Channels
 
@@ -30,6 +31,7 @@ The workflow picks the version, runs CI, then:
 1. Builds the installers from the commit the workflow ran on, each on its own platform: the agents' programs ship inside the app, and npm installs only the current platform's. Nothing is tagged yet, so a run that fails leaves the releases as they were.
 2. Once every installer has built, deletes the day's earlier nightly and its tag if there is one, then tags the commit and creates the GitHub release with them and notes generated from the merged PRs, since the previous stable release for a stable one. The `latest*.yml` (stable) or `nightly*.yml` files are what installed apps check for updates; the two Mac builds' lists are merged into one.
 3. Builds and publishes the npm package with provenance, from `apps/desktop` (`npm publish -w apps/desktop`), under the channel's npm tag. Its `prepack` copies the root's README, LICENSE and NOTICE into the package. While the repository is private this step is skipped: npm refuses provenance from a private repository.
+4. Builds each MCP server with the release's version and pushes it to its mirror, unless what it runs is the same as the mirror's.
 
 The app's `package.json` stays at `0.0.0`; the version is only stamped into what's built. Running apps check 15 seconds after they start and then every hour (desktop), or once a day (npm, for its channel's tag), and show the update in the sidebar.
 
@@ -66,6 +68,28 @@ Releases build unsigned for now: Windows shows SmartScreen on first launch, and 
 | --- | --- |
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | The code signing certificate (`.p12`, base64) and its password. A Developer ID Application certificate on macOS, or an Authenticode one on Windows. |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Notarizing the Mac app, so macOS opens it without asking. |
+
+## The MCP servers' mirrors
+
+`gimp-mcp` and `figma-mcp` each have a repository of their own, [FerretMedia/gimp-mcp](https://github.com/FerretMedia/gimp-mcp)
+and [FerretMedia/figma-mcp](https://github.com/FerretMedia/figma-mcp), that people install from with
+`npx -y github:FerretMedia/<name>`. A mirror holds the package's build: `dist/`, its README, the LICENSE, and a
+`package.json` with nothing to build or install, so `npx` runs it as it comes. The packages' own `package.json` stay at
+`0.0.0`, like the app's; the release stamps its version into the mirror's.
+
+The mirrors are read-only: issues, pull requests, the wiki, projects and discussions are off, and their README sends
+changes here. Only the Release workflow writes to them, with each mirror's own deploy key, kept here as the secret
+`MIRROR_KEY_<NAME>`, like `MIRROR_KEY_GIMP_MCP`. Never push to a mirror by hand.
+
+To mirror another package, whose `npm run build` writes everything it runs to `dist/`:
+
+1. Create the repository with a README, and turn off what the others have off:
+   `gh repo create FerretMedia/<name> --public --add-readme --disable-issues --disable-wiki`, then
+   `gh api -X PATCH repos/FerretMedia/<name> -F has_projects=false -F has_discussions=false -F has_pull_requests=false`.
+2. Make a key pair (`ssh-keygen -t ed25519 -N "" -f key`), add its public half as a deploy key that can write
+   (`gh repo deploy-key add key.pub --repo FerretMedia/<name> --allow-write`), store the private half as the secret
+   (`gh secret set MIRROR_KEY_<NAME> --repo FerretMedia/linker-edit < key`), and delete both files.
+3. Add the package and its secret to the `mirror` job's matrix in `.github/workflows/release.yml`.
 
 ## One-time npm setup
 

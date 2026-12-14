@@ -212,3 +212,58 @@ jobs:
         env:
           # Only needed until trusted publishing is set up on npmjs.com; see RELEASING.md.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # The MCP servers people use without Linker-Edit go, built, to read-only repositories of their own, which they install
+  # with npx -y github:FerretMedia/<name>. Each pushes with its repository's deploy key, a secret here: see RELEASING.md.
+  mirror:
+    name: Mirror ${{ matrix.package }}
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: gimp-mcp
+            key: MIRROR_KEY_GIMP_MCP
+          - package: figma-mcp
+            key: MIRROR_KEY_FIGMA_MCP
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PACKAGE: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@v5
+        with:
+          repository: FerretMedia/${{ matrix.package }}
+          ssh-key: ${{ secrets[matrix.key] }}
+          path: mirror
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      # The build needs none of the install scripts, which fetch Electron and ffmpeg for the app.
+      - run: npm ci --ignore-scripts
+      - run: npm version "$VERSION" --no-git-tag-version --no-workspaces-update -w "$PACKAGE"
+      - run: npm run build -w "$PACKAGE"
+      # What npx installs: the bundle and what it reads, the README, the license, and a package.json with nothing to
+      # build or install.
+      - name: Put the build in the mirror
+        run: |
+          find mirror -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R "$PACKAGE/dist" "$PACKAGE/README.md" LICENSE mirror/
+          node -e 'const { devDependencies, scripts, exports, ...kept } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify(kept, null, 2))' "$PACKAGE/package.json" > mirror/package.json
+      # A new version alone is no change: the mirror moves when what it runs does.
+      - name: Push it
+        working-directory: mirror
+        run: |
+          git add -A
+          if git diff --cached --quiet -- . ':(exclude)package.json'; then
+            echo "FerretMedia/${{ matrix.package }} has this build already."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Linker-Edit $VERSION" -m "Built from https://github.com/FerretMedia/linker-edit/commit/$GITHUB_SHA"
+          git push origin HEAD:main
