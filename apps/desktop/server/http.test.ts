@@ -9,7 +9,7 @@ import * as zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { createApp } from "./app.ts";
-import { createFigmaBridge } from "./figma/bridge.ts";
+import { createFigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import { memoryLibraryStore } from "./library/folders.ts";
 import { createLibrary } from "./library/library.ts";

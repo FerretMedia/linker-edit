@@ -1,0 +1,40 @@
+{
+  "name": "@linker-edit/figma-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Make and change graphics in Figma from Claude Code, Codex, T3 Code or any MCP client.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FerretMedia/linker-edit.git",
+    "directory": "packages/figma-mcp"
+  },
+  "bin": {
+    "figma-mcp": "dist/figma-mcp.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./*": "./src/*"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "rolldown -c",
+    "test": "vitest run",
+    "typecheck": "tsc -p . && tsc -p src/plugin"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.143.0",
+    "@linker-edit/gimp-mcp": "*",
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
+    "rolldown": "^1.2.16",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0",
+    "ws": "^8.22.1"
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIGMA_TOOLS } from "../../server/figma/tools.ts";
+import { FIGMA_TOOLS } from "@linker-edit/figma-mcp/tools.ts";
 import { GRAPHIC_TOOLS } from "@linker-edit/gimp-mcp/tools.ts";
 import { LINKER_ACCOUNT_MCP_NAME } from "../../server/rules.ts";
 import { briefRequest, GRAPHIC_TOOLS as GRAPHIC_TOOL_NAMES, isGraphicTool, isResolveTool, lineDiff, toolLabel, toolSummary } from "./labels.ts";

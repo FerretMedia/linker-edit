@@ -58,7 +58,7 @@ const refusal = (promise: Promise<unknown>) =>
 describe("Blackmagic Cloud", () => {
   it("is never used by Linker-Edit's code", () => {
     const app = path.join(import.meta.dirname, "..", "..");
-    const roots = ["server", "shared", "src", "desktop", "scripts", "e2e", "figma-plugin", "../../packages"].map((dir) => path.join(app, dir));
+    const roots = ["server", "shared", "src", "desktop", "scripts", "e2e", "../../packages"].map((dir) => path.join(app, dir));
     const files = roots
       .flatMap((root) => fs.readdirSync(root, { recursive: true, encoding: "utf8" }).map((file) => path.join(root, file)))
       .filter((file) => /\.(ts|py|svelte|mjs|cjs)$/.test(file) && !/node_modules|\.test\.ts$/.test(file) && file !== path.join(app, "server", "policy.ts"));

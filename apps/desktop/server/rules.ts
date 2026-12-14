@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { figmaFileUrl } from "../shared/figma.ts";
+import { figmaFileUrl } from "@linker-edit/figma-mcp/protocol.ts";
 import type { FigmaLink } from "../shared/protocol.ts";
 
 /** Resolve's own MCP server (Blackmagic Design's ResolveMCP); its tools appear to agents as mcp__resolve__<tool>. */

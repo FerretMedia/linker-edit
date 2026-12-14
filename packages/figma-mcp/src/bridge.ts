@@ -1,16 +1,19 @@
-// The Figma files Linker-Edit's plugin runs in, each on a WebSocket of its own at /figma. A plugin proves this server
+// The Figma files the plugin runs in, each on a WebSocket of its own at /figma. A plugin proves this server
 // wrote it with the token in its ui.html, then says which file it's in. A call goes to a file by its id and waits for
 // the answer; the plugin stopping, or taking too long, ends it with an error that says what to do.
 import { timingSafeEqual } from "node:crypto";
 import type * as http from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { FigmaHello, FigmaOp, FigmaReply, FigmaRequest } from "../../shared/figma.ts";
+import type { FigmaHello, FigmaOp, FigmaReply, FigmaRequest } from "./protocol.ts";
 
 export type FigmaFile = FigmaHello["hello"];
 
-/** What the user does to connect a file. */
-export const RUN_PLUGIN = "run Linker-Edit's plugin in it (in Figma desktop: Plugins, Development, Linker-Edit)";
+/** What the user does to connect a file, by the plugin's name. */
+const runPlugin = (name: string) => `run ${name}'s plugin in it (in Figma desktop: Plugins, Development, ${name})`;
+
+/** What the user does to connect a file to Linker-Edit. */
+export const RUN_PLUGIN = runPlugin("Linker-Edit");
 
 /** The close code for a file's older connection when another window of the same file connects. */
 export const REPLACED = 4000;
@@ -28,6 +31,8 @@ export interface FigmaBridge {
 
 export interface FigmaBridgeOptions {
   token: string;
+  /** The plugin's name in Figma, for what the bridge tells the agent: Linker-Edit's by default. */
+  name?: string;
   callMs?: number;
   /** How long a new connection has to say which file it's in. */
   helloMs?: number;
@@ -56,7 +61,8 @@ function tokenOf(req: http.IncomingMessage): string {
   }
 }
 
-export function createFigmaBridge({ token, callMs = 60_000, helloMs = 10_000 }: FigmaBridgeOptions): FigmaBridge {
+export function createFigmaBridge({ token, name = "Linker-Edit", callMs = 60_000, helloMs = 10_000 }: FigmaBridgeOptions): FigmaBridge {
+  const run = runPlugin(name);
   const sockets = new WebSocketServer({ noServer: true });
   const connections = new Map<string, Connection>();
   const listeners: (() => void)[] = [];
@@ -99,7 +105,7 @@ export function createFigmaBridge({ token, callMs = 60_000, helloMs = 10_000 }: 
     socket.on("close", () => {
       clearTimeout(silent);
       if (!connection) return;
-      const reason = `The Figma file "${connection.file.name}" stopped Linker-Edit's plugin before it answered. Open the file in Figma and ${RUN_PLUGIN} again.`;
+      const reason = `The Figma file "${connection.file.name}" stopped ${name}'s plugin before it answered. Open the file in Figma and ${run} again.`;
       for (const { reject } of connection.pending.values()) reject(new Error(reason));
       connection.pending.clear();
       if (connections.get(connection.file.file) === connection) {
@@ -123,7 +129,7 @@ export function createFigmaBridge({ token, callMs = 60_000, helloMs = 10_000 }: 
     onChange: (listener) => void listeners.push(listener),
     call<T>(file: string, op: FigmaOp, args: Record<string, unknown> = {}) {
       const connection = connections.get(file);
-      if (!connection) return Promise.reject(new Error(`The project's Figma file isn't connected. Open it in Figma and ${RUN_PLUGIN}.`));
+      if (!connection) return Promise.reject(new Error(`The project's Figma file isn't connected. Open it in Figma and ${run}.`));
       const id = nextId++;
       return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => {

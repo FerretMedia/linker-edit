@@ -1,4 +1,4 @@
-// What Linker-Edit's Figma plugin and the server say to each other on /figma: one JSON object per WebSocket message.
+// What the Figma plugin and its server say to each other on /figma: one JSON object per WebSocket message.
 // The plugin's code.ts imports only types from here, which leave nothing behind when its types are stripped.
 
 /** What the plugin can do in its file: the graphic tools by the GIMP tools' names, and figma_run. */

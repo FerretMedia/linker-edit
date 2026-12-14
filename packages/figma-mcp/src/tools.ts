@@ -1,12 +1,12 @@
-// The agents' graphic tools in a Figma file, by the GIMP tools' names, run by Linker-Edit's plugin in the user's Figma.
+// The agents' graphic tools in a Figma file, by the GIMP tools' names, run by the plugin in the user's Figma.
 // A graphic is a frame on the file's current page. The file lives in Figma, so the project folder keeps only what the
 // tools make from it: renders/<graphic>.png to look at, exports/<file>.<ext> to upload.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { GRAPHIC_PRESETS, type GraphicPreset } from "../../shared/protocol.ts";
-import type { FigmaOp } from "../../shared/figma.ts";
+import { GRAPHIC_PRESETS, type GraphicPreset } from "@linker-edit/gimp-mcp/presets.ts";
 import { below, color, COLOR, inputFile, outputFile, plainName, px, runTool, shown, size, type Property, type Tool } from "@linker-edit/gimp-mcp/tools.ts";
 import type { FigmaBridge } from "./bridge.ts";
+import type { FigmaOp } from "./protocol.ts";
 
 /** A project's Figma file, as its tools see it. */
 export interface FigmaContext {

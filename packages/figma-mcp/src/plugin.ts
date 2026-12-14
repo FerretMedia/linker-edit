@@ -1,21 +1,29 @@
-// Linker-Edit's Figma plugin as Figma imports it: a folder with manifest.json, code.js and ui.html, written with this
-// server's port and a token only this computer knows. The user imports it once in Figma desktop (Plugins, Development,
+// The Figma plugin as Figma imports it: a folder with manifest.json, code.js and ui.html, written with this server's
+// name, port and a token only this computer knows. The user imports it once in Figma desktop (Plugins, Development,
 // Import plugin from manifest). Figma reads the folder each time the plugin starts, so a new release or port takes
 // effect at the next start.
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import * as path from "node:path";
-import { APP_ROOT } from "../config.ts";
 
-const SOURCE = path.join(APP_ROOT, "figma-plugin");
+// Next to this file in the source, and next to the bundle in a build: each build copies it there.
+const SOURCE = path.join(import.meta.dirname, "plugin");
 const TOKEN_FILE = "token";
 
-function figmaManifest(port: number) {
-  const linkerEdit = [`ws://localhost:${port}`];
+/** Who the plugin connects to, as Figma lists it: Linker-Edit, or figma-mcp on its own. */
+export interface FigmaPluginName {
+  name: string;
+  id: string;
+}
+
+export const LINKER_EDIT_PLUGIN: FigmaPluginName = { name: "Linker-Edit", id: "linker-edit" };
+
+function figmaManifest(port: number, { name, id }: FigmaPluginName) {
+  const server = [`ws://localhost:${port}`];
   return {
-    name: "Linker-Edit",
-    id: "linker-edit",
+    name,
+    id,
     api: "1.0.0",
     main: "code.js",
     ui: "ui.html",
@@ -24,9 +32,9 @@ function figmaManifest(port: number) {
     // figma.fileKey, so Linker-Edit can open the file: Figma gives it to plugins in development that ask for this.
     enablePrivatePluginApi: true,
     networkAccess: {
-      allowedDomains: linkerEdit,
-      devAllowedDomains: linkerEdit,
-      reasoning: "Connects to the Linker-Edit app on this computer, which sends its agent's changes to this file.",
+      allowedDomains: server,
+      devAllowedDomains: server,
+      reasoning: `Connects to ${name} on this computer, which sends its agent's changes to this file.`,
     },
   };
 }
@@ -46,16 +54,17 @@ function tokenIn(dir: string): string {
 }
 
 /** Writes the plugin into dir for this server, leaving files that are already right as they are; its token. */
-export function writeFigmaPlugin(dir: string, { port, version }: { port: number; version: string }): string {
+export function writeFigmaPlugin(dir: string, { port, version, plugin = LINKER_EDIT_PLUGIN }: { port: number; version: string; plugin?: FigmaPluginName }): string {
   fs.mkdirSync(dir, { recursive: true });
   const token = tokenIn(dir);
   const ui = fs
     .readFileSync(path.join(SOURCE, "ui.html"), "utf8")
     .replace("__PORT__", String(port))
     .replace("__TOKEN__", JSON.stringify(token))
-    .replace("__VERSION__", JSON.stringify(version));
+    .replace("__VERSION__", JSON.stringify(version))
+    .replace("__NAME__", JSON.stringify(plugin.name));
   const files: Record<string, string> = {
-    "manifest.json": `${JSON.stringify(figmaManifest(port), null, 2)}\n`,
+    "manifest.json": `${JSON.stringify(figmaManifest(port, plugin), null, 2)}\n`,
     "code.js": stripTypeScriptTypes(fs.readFileSync(path.join(SOURCE, "code.ts"), "utf8")),
     "ui.html": ui,
   };
