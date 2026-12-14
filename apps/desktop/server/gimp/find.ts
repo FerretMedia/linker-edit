@@ -17,7 +17,7 @@ interface Install {
   app: string[];
 }
 
-/** Where GIMP 3 installs itself. The macOS paths are untested. */
+/** Where GIMP 3 installs itself, and on Linux the distribution's package, on PATH. The macOS paths are untested. */
 function installs(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): Install[] {
   if (platform === "win32") {
     const roots = [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs"), env.ProgramFiles, env["ProgramFiles(x86)"]];
@@ -37,7 +37,13 @@ function installs(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: strin
         app: [path.join(bin, "gimp"), path.join(bin, "gimp-3")],
       }));
   }
-  return [];
+  return (env.PATH ?? "")
+    .split(path.delimiter)
+    .filter(Boolean)
+    .map((bin) => ({
+      console: [path.join(bin, "gimp-console-3"), path.join(bin, "gimp-console")],
+      app: [path.join(bin, "gimp-3"), path.join(bin, "gimp")],
+    }));
 }
 
 /** The version `gimp-console --version` prints, or null when it doesn't run. */

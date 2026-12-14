@@ -65,6 +65,15 @@ describe("findGimp", () => {
     expect(status).toEqual({ state: "found", console: consoleFile, app, version: "3.2.8" });
   });
 
+  it("finds the distribution's GIMP on PATH on Linux", async () => {
+    const elsewhere = folder();
+    const bin = folder();
+    const consoleFile = touch(bin, "gimp-console-3");
+    const app = touch(bin, "gimp-3");
+    const status = await findGimp({ platform: "linux", env: { PATH: [elsewhere, bin].join(path.delimiter) }, home: folder(), version: version("3.2.8") });
+    expect(status).toEqual({ state: "found", console: consoleFile, app, version: "3.2.8" });
+  });
+
   it("links to gimp.org when there is no GIMP", async () => {
     const empty = { LOCALAPPDATA: folder(), ProgramFiles: folder() };
     expect(await findGimp({ platform: "win32", env: empty, version: version("3.2.8") })).toEqual({ state: "not_installed", download: "https://www.gimp.org/downloads/" });
