@@ -238,6 +238,7 @@ A project can be a **graphic** instead of a video: a YouTube thumbnail, a social
 - **History** lists a version of the graphics after each turn that changed them, and one for what you saved in GIMP before the next turn, each with its render. **Restore** puts a version back as a new version, so restoring the one before it undoes the restore. It waits while the agent works. The versions are Git commits of `graphics/` and `renders/` in the project's folder.
 - In a graphic project, the status at the bottom of the sidebar is GIMP's instead of Resolve's, with a link to gimp.org when it isn't installed. Click it to look for GIMP again.
 - In Supervised mode each change to a graphic shows Allow/Deny.
+- **Without Linker-Edit**, Claude Code, Codex, T3 Code or another AI app can use the same GIMP tools through `gimp-mcp`, an MCP server of their own that works in a folder of graphics. [FerretMedia/gimp-mcp](https://github.com/FerretMedia/gimp-mcp) says how to install it.
 
 ### Templates
 
@@ -268,6 +269,7 @@ A project can be a **graphic design**: a thumbnail, a social post or a banner th
 - The agent has the graphic tools of a GIMP project, on frames of the file's current page: it reads the layers, changes text, puts photos into `{photo}` slots, adds text and shapes, renders to look at its work, and exports PNG or JPG to the project's `exports/`. For the rest of Figma, such as components, variables, auto layout and other pages, it runs a short plugin script (`figma_run`). Each change is a step of Figma's own undo, and Figma's version history keeps the file's versions.
 - **The Graphic panel** shows the agent's latest render, from `renders/`. **Open in Figma** opens the file when Figma gave the plugin its address.
 - The status at the bottom of the sidebar says whether the plugin runs in the project's file; click it for Settings → Figma. A graphic design thread never waits for Resolve, and in Supervised mode each change, `figma_run` included, shows Allow/Deny.
+- **Without Linker-Edit**, Claude Code, Codex, T3 Code or another AI app can use the same Figma tools through `figma-mcp`, an MCP server of their own with a plugin of its own. [FerretMedia/figma-mcp](https://github.com/FerretMedia/figma-mcp) says how to install it.
 
 ## Edit history
 
