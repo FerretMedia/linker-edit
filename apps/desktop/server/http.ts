@@ -9,7 +9,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type Computer, type Hello, type LinkedComputer } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { answer } from "./control.ts";
-import type { FigmaBridge } from "./figma/bridge.ts";
+import type { FigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
 import type { LinkerService } from "./linker.ts";
 import type { GoogleAuth } from "./drive/auth.ts";
 import type { ConnectService } from "./connect/connect.ts";

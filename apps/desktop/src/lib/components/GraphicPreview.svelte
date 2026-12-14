@@ -3,7 +3,7 @@
   // Figma to finish it by hand. In a project that changes a template itself, also the template's earlier versions, to put
   // one back.
   import ExternalLink from "@lucide/svelte/icons/external-link";
-  import { figmaFileUrl } from "#shared/figma.ts";
+  import { figmaFileUrl } from "@linker-edit/figma-mcp/protocol.ts";
   import type { WorksIn } from "#shared/project-kind.ts";
   import type { FigmaLink, GimpStatus, GraphicView } from "#shared/protocol.ts";
   import GimpOutdatedNote from "#lib/components/GimpOutdatedNote.svelte";

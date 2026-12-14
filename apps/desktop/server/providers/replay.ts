@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createInterface } from "node:readline";
-import { FIGMA_TOOLS } from "../figma/tools.ts";
+import { FIGMA_TOOLS } from "@linker-edit/figma-mcp/tools.ts";
 import { isGraphicTool } from "@linker-edit/gimp-mcp/tools.ts";
 import { LINKER_MCP_NAME } from "../rules.ts";
 import type { RunQuery } from "./claude.ts";

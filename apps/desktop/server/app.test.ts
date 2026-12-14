@@ -33,8 +33,8 @@ import type {
 import { createApp, type App, type AppOptions } from "./app.ts";
 import { answer } from "./control.ts";
 import type { AgentScope } from "./agents/commands.ts";
-import { createFigmaBridge } from "./figma/bridge.ts";
-import { connectFakePlugin } from "./figma/fakePlugin.ts";
+import { createFigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
+import { connectFakePlugin } from "@linker-edit/figma-mcp/fakePlugin.ts";
 import { GIMP_DOWNLOAD_URL } from "@linker-edit/gimp-mcp/find.ts";
 import type { Gimp } from "@linker-edit/gimp-mcp/gimp.ts";
 import type { GraphicProject } from "@linker-edit/gimp-mcp/tools.ts";

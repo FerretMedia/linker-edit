@@ -6,9 +6,13 @@
       "ignore": ["docs/**"]
     },
     "apps/desktop": {
-      "entry": ["scripts/*.ts", "figma-plugin/code.ts", "e2e/*.ts", "server/resolve/fixtures/*.mjs"],
-      "project": ["server/**/*.ts", "shared/**/*.ts", "src/**/*.{ts,svelte}", "desktop/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts", "figma-plugin/*.ts"],
+      "entry": ["scripts/*.ts", "e2e/*.ts", "server/resolve/fixtures/*.mjs"],
+      "project": ["server/**/*.ts", "shared/**/*.ts", "src/**/*.{ts,svelte}", "desktop/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts"],
       "ignoreDependencies": ["tailwindcss"]
+    },
+    "packages/figma-mcp": {
+      "entry": ["src/server.ts", "src/plugin/code.ts"],
+      "project": ["src/**/*.ts"]
     },
     "packages/gimp-mcp": {
       "entry": ["src/server.ts", "src/fakeBridge.ts"],

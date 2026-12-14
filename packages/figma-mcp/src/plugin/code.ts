@@ -1,11 +1,11 @@
-// Linker-Edit's Figma plugin, running in the file the user started it in. Its hidden UI (ui.html) holds the WebSocket to
-// Linker-Edit on this computer and passes each request here, where it runs with Figma's plugin API. A graphic is a
+// The Figma plugin, running in the file the user started it in. Its hidden UI (ui.html) holds the WebSocket to its
+// server on this computer (Linker-Edit, or figma-mcp) and passes each request here, where it runs with Figma's plugin API. A graphic is a
 // frame on the current page, or in a section on it, found by its name; positions are in pixels from its top left.
 // Requests run one at a time, and each one is a step of the file's undo.
 //
 // The server writes this file as code.js with its types stripped, so it uses only syntax that strips away, and the
 // JavaScript Figma's sandbox runs (ES2020).
-import type { FigmaHello, FigmaOp, FigmaReply, FigmaRequest } from "../shared/figma.ts";
+import type { FigmaHello, FigmaOp, FigmaReply, FigmaRequest } from "../protocol.ts";
 
 type Args = Record<string, unknown>;
 type Box = { width: number; height: number };
@@ -465,7 +465,7 @@ const ops: { [op in FigmaOp]: (args: never) => Promise<unknown> } = {
 };
 
 async function answer({ id, op, args }: FigmaRequest): Promise<FigmaReply> {
-  if (!Object.prototype.hasOwnProperty.call(ops, op)) return { id, error: `This Linker-Edit plugin can't do ${op}. Run the plugin again from Linker-Edit's own folder.` };
+  if (!Object.prototype.hasOwnProperty.call(ops, op)) return { id, error: `This copy of the plugin can't do ${op}. Import the plugin again from its folder, then run it.` };
   try {
     const ok = await (ops[op] as (args: Args) => Promise<unknown>)(args);
     figma.commitUndo();

@@ -1,8 +1,8 @@
-// A stand-in for Linker-Edit's plugin in Figma, for tests: it opens /figma as the plugin's window does, says hello for
+// A stand-in for the plugin in Figma, for tests: it opens /figma as the plugin's window does, says hello for
 // its file, and answers ops on a small file of its own, or as a test's answer says.
 import { once } from "node:events";
 import { WebSocket } from "ws";
-import type { FigmaHello, FigmaReply, FigmaRequest } from "../../shared/figma.ts";
+import type { FigmaHello, FigmaReply, FigmaRequest } from "./protocol.ts";
 
 interface Layer {
   name: string;

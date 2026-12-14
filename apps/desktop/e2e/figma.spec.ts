@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { connectFakePlugin, type FakePlugin } from "../server/figma/fakePlugin.ts";
+import { connectFakePlugin, type FakePlugin } from "@linker-edit/figma-mcp/fakePlugin.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server a recorded design turn; the server writes the Figma plugin, with the token a

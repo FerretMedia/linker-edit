@@ -10,9 +10,9 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
-import { createFigmaBridge } from "../server/figma/bridge.ts";
-import { writeFigmaPlugin } from "../server/figma/plugin.ts";
-import { runFigmaTool } from "../server/figma/tools.ts";
+import { createFigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
+import { writeFigmaPlugin } from "@linker-edit/figma-mcp/plugin.ts";
+import { runFigmaTool } from "@linker-edit/figma-mcp/tools.ts";
 
 const PORT = Number(process.env.LINKER_EDIT_FIGMA_PORT ?? 4391);
 const WAIT_MS = 5 * 60_000;

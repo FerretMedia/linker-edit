@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
 import { isBriefTool } from "../collections/tools.ts";
-import { FIGMA_TOOLS } from "../figma/tools.ts";
+import { FIGMA_TOOLS } from "@linker-edit/figma-mcp/tools.ts";
 import { GRAPHIC_TOOLS } from "@linker-edit/gimp-mcp/tools.ts";
 import { findResolveTool, RESOLVE_TOOLS } from "../resolve/tools.ts";
 

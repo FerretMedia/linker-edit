@@ -13,7 +13,7 @@ describe("the Figma plugin's folder", () => {
     const token = writeFigmaPlugin(dir, { port: 4380, version: "1.2.3" });
     expect(token).toMatch(/^[0-9a-f]{48}$/);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ main: "code.js", ui: "ui.html", editorType: ["figma"], documentAccess: "dynamic-page" });
+    expect(manifest).toMatchObject({ name: "Linker-Edit", id: "linker-edit", main: "code.js", ui: "ui.html", editorType: ["figma"], documentAccess: "dynamic-page" });
     expect(manifest.networkAccess).toMatchObject({ allowedDomains: ["ws://localhost:4380"], devAllowedDomains: ["ws://localhost:4380"] });
 
     // Figma runs code.js as a script: no types, imports or exports may be left.
@@ -23,7 +23,7 @@ describe("the Figma plugin's folder", () => {
     const ui = fs.readFileSync(path.join(dir, "ui.html"), "utf8");
     expect(ui).toContain(`"ws://localhost:" + 4380 + "/figma?token=" + "${token}"`);
     expect(ui).toContain('const VERSION = "1.2.3"');
-    expect(ui).not.toMatch(/__(PORT|TOKEN|VERSION)__/);
+    expect(ui).not.toMatch(/__(PORT|TOKEN|VERSION|NAME)__/);
 
     const written = fs.statSync(path.join(dir, "code.js")).mtimeMs;
     expect(writeFigmaPlugin(dir, { port: 4381, version: "1.2.3" })).toBe(token);
