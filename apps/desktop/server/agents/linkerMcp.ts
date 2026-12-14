@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { parseProjectKind, PROJECT_KINDS, type WorksIn } from "../../shared/project-kind.ts";
 import { BRIEF_TOOLS, isBriefTool } from "../collections/tools.ts";
 import { FIGMA_TOOLS } from "../figma/tools.ts";
-import { GRAPHIC_TOOLS, isGraphicTool } from "../gimp/tools.ts";
+import { GRAPHIC_TOOLS, isGraphicTool } from "@linker-edit/gimp-mcp/tools.ts";
 import { isLibraryTool, LIBRARY_SEARCH, LIBRARY_TOOLS } from "../library/tools.ts";
 import { isStudyTool, STUDY_TOOLS } from "../study/study.ts";
 import { READ_SKILL, READ_SKILL_TOOL } from "../skills/skills.ts";

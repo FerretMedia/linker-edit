@@ -5,7 +5,8 @@ import { Readable } from "node:stream";
 import { afterAll, describe, expect, it } from "vitest";
 import { createCollections } from "../collections/collections.ts";
 import { fileCollectionStore } from "../collections/store.ts";
-import { addTemplate, findTemplate, listTemplates, removeTemplate, templateCache, thumbnailTemplate, type TemplateRoot } from "./templates.ts";
+import { findTemplate, templateCache } from "@linker-edit/gimp-mcp/templates.ts";
+import { addTemplate, listTemplates, removeTemplate, thumbnailTemplate, type TemplateRoot } from "./templates.ts";
 
 const dirs: string[] = [];
 afterAll(() => {

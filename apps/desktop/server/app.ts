@@ -102,12 +102,13 @@ import type { UsageService } from "./usage/summary.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { RUN_PLUGIN, type FigmaBridge, type FigmaFile } from "./figma/bridge.ts";
 import { FIGMA_TOOLS, latestRender, runFigmaTool } from "./figma/tools.ts";
-import type { Gimp } from "./gimp/gimp.ts";
-import { GIMP_DOWNLOAD_URL } from "./gimp/find.ts";
-import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "./gimp/tools.ts";
+import type { Gimp } from "@linker-edit/gimp-mcp/gimp.ts";
+import { GIMP_DOWNLOAD_URL } from "@linker-edit/gimp-mcp/find.ts";
+import { copyGraphic, existingGraphic, GRAPHIC_TOOLS, latestGraphic, notAGimpFile, renderFile, type GraphicProject } from "@linker-edit/gimp-mcp/tools.ts";
 import { createTemplatePreviews } from "./templates/previews.ts";
 import { backupTemplate, restoreTemplate, templateBackups } from "./templates/backups.ts";
-import { addTemplate, findTemplate, listTemplates, removeTemplate, templatesIn, thumbnailTemplate, type TemplateRoot } from "./templates/templates.ts";
+import { findTemplate, templatesIn } from "@linker-edit/gimp-mcp/templates.ts";
+import { addTemplate, listTemplates, removeTemplate, thumbnailTemplate, type TemplateRoot } from "./templates/templates.ts";
 
 export interface AppOptions {
   version: string;

@@ -1,5 +1,5 @@
 import type { ApprovalMode } from "../shared/protocol.ts";
-import { GRAPHIC_TOOLS } from "./gimp/tools.ts";
+import { GRAPHIC_TOOLS } from "@linker-edit/gimp-mcp/tools.ts";
 import { LIBRARY_IMPORT } from "./library/tools.ts";
 import { findResolveTool } from "./resolve/tools.ts";
 import { LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "./rules.ts";

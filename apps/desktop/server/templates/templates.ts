@@ -6,23 +6,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { templateCache, templatesIn, type Template, type TemplateFolder } from "@linker-edit/gimp-mcp/templates.ts";
 import { stackTemplates } from "../../shared/templates.ts";
 
 /** A folder of templates, and whose they are. */
-export interface TemplateRoot {
+export interface TemplateRoot extends TemplateFolder {
   /** The brand, sub-brand or series; null for Your own. */
   collectionId: string | null;
-  /** As in 'Series "Podcast"'. */
-  label: string;
-  dir: string;
-}
-
-/** A template: a GIMP file in a templates folder, named after it. */
-export interface Template {
-  /** Its file name without .xcf. */
-  name: string;
-  file: string;
-  root: TemplateRoot;
 }
 
 /** Big enough for a GIMP file full of photos; it keeps a mistaken drop from filling the disk. */
@@ -30,27 +20,8 @@ const MAX_TEMPLATE_BYTES = 1024 ** 3;
 
 const XCF = /\.xcf$/i;
 
-/** The templates in one folder, by name. Files starting with a dot, such as an upload still coming in, aren't. */
-export function templatesIn(root: TemplateRoot): Template[] {
-  try {
-    return fs
-      .readdirSync(root.dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && XCF.test(entry.name) && !entry.name.startsWith("."))
-      .map((entry) => ({ name: entry.name.slice(0, -".xcf".length), file: path.join(root.dir, entry.name), root }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  } catch {
-    return [];
-  }
-}
-
 /** A project's templates: every folder's, the most general first, where a later one of the same name wins. */
 export const listTemplates = (roots: TemplateRoot[]): Template[] => stackTemplates(roots.map(templatesIn));
-
-/** A template by name, in any case, with or without .xcf. */
-export function findTemplate(templates: readonly Template[], name: string): Template | undefined {
-  const wanted = name.trim().replace(XCF, "").toLowerCase();
-  return templates.find((template) => template.name.toLowerCase() === wanted);
-}
 
 /**
  * The template a video's thumbnail starts from: one with "thumbnail" in its name, from the most specific folder that
@@ -112,10 +83,4 @@ export function removeTemplate(dir: string, name: string) {
   if (typeof plain !== "string") return;
   fs.rmSync(path.join(dir, `${plain}.xcf`), { force: true });
   for (const kept of templateCache({ name: plain, file: path.join(dir, `${plain}.xcf`) })) fs.rmSync(kept, { force: true });
-}
-
-/** Where a template's preview and what GIMP said about it are kept: in .previews/ next to it. */
-export function templateCache(template: Pick<Template, "name" | "file">): [png: string, json: string] {
-  const dir = path.join(path.dirname(template.file), ".previews");
-  return [path.join(dir, `${template.name}.png`), path.join(dir, `${template.name}.json`)];
 }

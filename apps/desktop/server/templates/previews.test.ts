@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { fakeBridge, gimpLabel, pngSize, realGimp, requests } from "../gimp/testing.ts";
-import { runGraphicTool } from "../gimp/tools.ts";
-import { createGimpWorker, type BridgeCommand } from "../gimp/worker.ts";
-import { cachedInfo, createTemplatePreviews, renderInfo, type RenderPreview } from "./previews.ts";
-import type { Template } from "./templates.ts";
+import { cachedInfo, renderInfo, type RenderPreview, type Template } from "@linker-edit/gimp-mcp/templates.ts";
+import { fakeBridge, gimpLabel, pngSize, realGimp, requests } from "@linker-edit/gimp-mcp/testing.ts";
+import { runGraphicTool } from "@linker-edit/gimp-mcp/tools.ts";
+import { createGimpWorker, type BridgeCommand } from "@linker-edit/gimp-mcp/worker.ts";
+import { createTemplatePreviews } from "./previews.ts";
 
 const dirs: string[] = [];
 const workers: { close(): void }[] = [];
@@ -32,7 +32,7 @@ function template(name: string, graphic: object): Template {
   const dir = tempDir();
   const file = path.join(dir, `${name}.xcf`);
   fs.writeFileSync(file, JSON.stringify(graphic));
-  return { name, file, root: { collectionId: null, label: "Your own", dir } };
+  return { name, file, root: { label: "Your own", dir } };
 }
 
 const THUMBNAIL = {
@@ -123,7 +123,7 @@ describe.skipIf(!realGimp)(`a template's preview in ${gimpLabel}`, { timeout: 12
     fs.copyFileSync(path.join(projectDir, "graphics", "made.xcf"), file);
     const before = fs.readFileSync(file);
 
-    const info = await renderInfo({ name: "Thumbnail", file, root: { collectionId: null, label: "Your own", dir } }, render);
+    const info = await renderInfo({ name: "Thumbnail", file, root: { label: "Your own", dir } }, render);
     expect(info).toMatchObject({ width: 1280, height: 720 });
     expect(info.layers.map(({ name, kind, text }) => ({ name, kind, text }))).toEqual([
       { name: "{title}", kind: "text", text: "OLD TITLE" },

@@ -1,7 +1,12 @@
+import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "rolldown";
 import pkg from "./package.json" with { type: "json" };
 
 const external = Object.keys(pkg.dependencies).map((name) => new RegExp(`^${name}(/|$)`));
+
+// The GIMP worker runs bridge.py from next to the bundle it's in.
+const bridge = { name: "bridge", writeBundle: () => fs.copyFileSync(fileURLToPath(import.meta.resolve("@linker-edit/gimp-mcp/bridge.py")), "dist/bridge.py") };
 
 // Node won't strip TypeScript types inside node_modules, so the npm package runs these bundles.
 export default defineConfig([
@@ -9,6 +14,7 @@ export default defineConfig([
     input: "server/cli.ts",
     platform: "node",
     external,
+    plugins: [bridge],
     output: { file: "dist/linker-edit.js", format: "esm", codeSplitting: false },
   },
   // The desktop window, which Electron runs.

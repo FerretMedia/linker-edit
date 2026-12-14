@@ -130,6 +130,7 @@ The repository is an npm workspaces monorepo. Run `npm install` and the `npm run
 - `apps/ipad`: the native iPad app (SwiftUI), a remote for the desktop app on your edit computer. It isn't released yet; see [its README](apps/ipad/README.md). It builds only on macOS, so pull requests that change it are built and tested on GitHub's Mac runners.
 - `packages/`: libraries the apps share, each a workspace with its own `package.json`.
   - `packages/drp` (`@linker-edit/drp`): reads and patches DaVinci Resolve `.drp` project and `.drt` timeline files without Resolve. See [its README](packages/drp/README.md).
+  - `packages/gimp-mcp` (`@linker-edit/gimp-mcp`): the GIMP graphic tools the app's graphic projects use, and `gimp-mcp`, the same tools as an MCP server of their own. See [its README](packages/gimp-mcp/README.md).
 - `docs/`: plans.
 
 ## How approvals work

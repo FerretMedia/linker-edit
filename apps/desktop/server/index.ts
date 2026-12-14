@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { releaseName } from "#shared/release-name.ts";
 import type { DesktopToServer } from "#shared/protocol.ts";
 import { PROJECT_KINDS, type WorksIn } from "#shared/project-kind.ts";
@@ -15,7 +16,7 @@ import { createResolveHandoff } from "./drive/handoff.ts";
 import { createDriveSync } from "./drive/sync/service.ts";
 import { createFigmaBridge, type FigmaBridge } from "./figma/bridge.ts";
 import { writeFigmaPlugin } from "./figma/plugin.ts";
-import { createGimp } from "./gimp/gimp.ts";
+import { createGimp } from "@linker-edit/gimp-mcp/gimp.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import { createHistory, readResolveSnapshot } from "./history/history.ts";
 import { createServer } from "./http.ts";
@@ -75,7 +76,7 @@ const gimp = createGimp(
   fakeGimp
     ? {
         find: async () => ({ state: "found", console: process.execPath, app: process.execPath, version: "stand-in" }),
-        command: () => ({ file: process.execPath, args: [path.join(APP_ROOT, "server", "gimp", "fakeBridge.ts")], env: { LINKER_EDIT_FAKE_GIMP_LOG: fakeGimp } }),
+        command: () => ({ file: process.execPath, args: [fileURLToPath(import.meta.resolve("@linker-edit/gimp-mcp/fakeBridge.ts"))], env: { LINKER_EDIT_FAKE_GIMP_LOG: fakeGimp } }),
       }
     : {},
 );

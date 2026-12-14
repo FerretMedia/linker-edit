@@ -7,7 +7,7 @@ const LINKER_PREFIX = "mcp__linker__";
 /** Linker's own tools, as server/rules.ts names their server. */
 const LINKER_ACCOUNT_PREFIX = "mcp__linker_cool__";
 const NOT_RESOLVE = new Set(["transcribe", "study_media", "compare_cut", "find_retakes", "save_brief", "add_lesson", "save_example", "read_skill"]);
-/** Linker-Edit's tools that work in GIMP or Figma, as server/gimp/tools.ts and server/figma/tools.ts name them. */
+/** Linker-Edit's tools that work in GIMP or Figma, as @linker-edit/gimp-mcp's tools.ts and server/figma/tools.ts name them. */
 export const GRAPHIC_TOOLS = new Set([
   "graphic_new",
   "graphic_layers",

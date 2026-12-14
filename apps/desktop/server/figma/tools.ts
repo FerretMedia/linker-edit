@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { GRAPHIC_PRESETS, type GraphicPreset } from "../../shared/protocol.ts";
 import type { FigmaOp } from "../../shared/figma.ts";
-import { below, color, COLOR, inputFile, outputFile, plainName, px, runTool, shown, size, type Property, type Tool } from "../gimp/tools.ts";
+import { below, color, COLOR, inputFile, outputFile, plainName, px, runTool, shown, size, type Property, type Tool } from "@linker-edit/gimp-mcp/tools.ts";
 import type { FigmaBridge } from "./bridge.ts";
 
 /** A project's Figma file, as its tools see it. */

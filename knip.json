@@ -10,6 +10,10 @@
       "project": ["server/**/*.ts", "shared/**/*.ts", "src/**/*.{ts,svelte}", "desktop/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts", "figma-plugin/*.ts"],
       "ignoreDependencies": ["tailwindcss"]
     },
+    "packages/gimp-mcp": {
+      "entry": ["src/server.ts", "src/fakeBridge.ts"],
+      "project": ["src/**/*.ts"]
+    },
     "packages/drp": {
       "project": ["src/**/*.ts", "test/**/*.ts"]
     }

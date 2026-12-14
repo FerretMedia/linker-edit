@@ -3,9 +3,8 @@
 // Every tool that changes a graphic saves it before it answers, so the user's own GIMP always opens the latest.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { GRAPHIC_PRESETS, type GraphicPreset } from "../../shared/protocol.ts";
-import { cachedInfo, renderInfo } from "../templates/previews.ts";
-import { findTemplate, type Template } from "../templates/templates.ts";
+import { GRAPHIC_PRESETS, type GraphicPreset } from "./presets.ts";
+import { cachedInfo, findTemplate, renderInfo, type Template } from "./templates.ts";
 import type { BridgeArgs, BridgeOp, GimpWorker } from "./worker.ts";
 
 export interface Property {
@@ -38,8 +37,10 @@ export interface GraphicPlace {
 
 /** A graphic project, as its tools see it. */
 export interface GraphicProject extends GraphicPlace {
-  /** The templates a graphic here starts from: Your own and its brand's, sub-brand's and series', stacked. */
+  /** The templates a graphic here starts from: in Linker-Edit, Your own and its brand's, sub-brand's and series', stacked. */
   templates: readonly Template[];
+  /** What list_templates tells the agent when there are none: where the user adds them. Linker-Edit's Brands page by default. */
+  noTemplates?: string;
 }
 
 export interface GraphicContext extends GraphicProject {
@@ -379,7 +380,7 @@ const tools: GraphicTool[] = [
       "The templates a graphic here can start from: the user's own and those of this project's brand, sub-brand and series; of two with the same name, the more specific one is listed. Each with its size, its layers (text layers with their words and font; image layers named like {photo} are slots for place_image) and a preview PNG, shown to you for the first 8. Start a graphic from one with graphic_new and template set to its name.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true, destructiveHint: false },
-    run: async (_input, { templates, gimp }) => {
+    run: async (_input, { templates, gimp, noTemplates = "The user adds GIMP files to theirs on Linker-Edit's Brands page." }) => {
       const listed: Record<string, unknown>[] = [];
       const images: string[] = [];
       for (const template of templates) {
@@ -392,7 +393,7 @@ const tools: GraphicTool[] = [
           listed.push({ ...about, error: `GIMP couldn't open it: ${error instanceof Error ? error.message : String(error)}` });
         }
       }
-      if (!listed.length) return { result: { templates: [], note: "There are no templates yet. The user adds GIMP files to theirs on Linker-Edit's Brands page." } };
+      if (!listed.length) return { result: { templates: [], note: `There are no templates yet. ${noTemplates}` } };
       return { result: { templates: listed }, images };
     },
   },

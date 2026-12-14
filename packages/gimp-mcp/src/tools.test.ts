@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeBridge, gimpLabel, killProcess, pngPixel, pngSize, realGimp, requests } from "./testing.ts";
+import { templatesIn } from "./templates.ts";
 import { copyGraphic, GRAPHIC_TOOLS, latestGraphic, renderFile, runGraphicTool, type GraphicContext } from "./tools.ts";
 import { createGimpWorker, type BridgeCommand } from "./worker.ts";
-import { listTemplates } from "../templates/templates.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -143,13 +143,9 @@ describe("graphic tools on a stand-in bridge", () => {
     const put = (dir: string, name: string, text: string) => {
       fs.writeFileSync(path.join(dir, `${name}.xcf`), JSON.stringify({ width: 1280, height: 720, layers: [{ name: "{title}", kind: "text", x: 0, y: 0, width: 600, height: 100, text }] }));
     };
-    put(own, "Thumbnail", "YOURS");
     put(own, "Story", "STORY");
     put(series, "Thumbnail", "SERIES");
-    const templates = listTemplates([
-      { collectionId: null, label: "Your own", dir: own },
-      { collectionId: "weekly", label: 'Series "Weekly"', dir: series },
-    ]);
+    const templates = [...templatesIn({ label: "Your own", dir: own }), ...templatesIn({ label: 'Series "Weekly"', dir: series })];
     const context: GraphicContext = { ...state.context, templates };
 
     const listed = await runGraphicTool("list_templates", {}, context);

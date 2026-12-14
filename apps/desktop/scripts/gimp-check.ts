@@ -6,9 +6,9 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { findGimp } from "../server/gimp/find.ts";
-import { runGraphicTool } from "../server/gimp/tools.ts";
-import { createGimpWorker, gimpBridgeCommand, type GimpWorker } from "../server/gimp/worker.ts";
+import { findGimp } from "@linker-edit/gimp-mcp/find.ts";
+import { runGraphicTool } from "@linker-edit/gimp-mcp/tools.ts";
+import { createGimpWorker, gimpBridgeCommand, type GimpWorker } from "@linker-edit/gimp-mcp/worker.ts";
 
 const TITLE = "I TRIED A GIMP MCP FOR A WEEK AND THIS HAPPENED";
 const BOX = { width: 640, height: 300 };
