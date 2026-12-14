@@ -1,11 +1,13 @@
 // GIMP on this computer, for graphic projects: whether it's installed, the one worker every project's graphic tools
 // run in, and opening a graphic in the user's own GIMP.
 import { spawn } from "node:child_process";
-import type { GimpStatus } from "../../shared/protocol.ts";
-import type { RenderPreview } from "../templates/previews.ts";
 import { findGimp, GIMP_DOWNLOAD_URL, type FoundGimp } from "./find.ts";
+import type { RenderPreview } from "./templates.ts";
 import { runGraphicTool, type GraphicProject } from "./tools.ts";
 import { createGimpWorker, gimpBridgeCommand, type BridgeCommand, type GimpWorker } from "./worker.ts";
+
+/** GIMP on this computer: still being looked for, or what the look found. */
+export type GimpStatus = { state: "checking" } | FoundGimp;
 
 export interface Gimp {
   status(): GimpStatus;

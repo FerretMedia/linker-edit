@@ -17,7 +17,7 @@ import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
 import { createSessions } from "./connect/sessions.ts";
 import { byteRange, createServer, isAllowedOrigin, staticFile, subprotocolSession, type ConnectRoutes } from "./http.ts";
 import type { RemoteGate } from "./remote.ts";
-import { renderInfo } from "./templates/previews.ts";
+import { renderInfo } from "@linker-edit/gimp-mcp/templates.ts";
 
 describe("isAllowedOrigin", () => {
   it.each([

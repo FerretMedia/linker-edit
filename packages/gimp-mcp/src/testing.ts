@@ -1,15 +1,18 @@
 // Bridges for the graphic tools' tests, with and without GIMP.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as zlib from "node:zlib";
-import { PYTHON } from "../resolve/testing.ts";
 import { findGimp } from "./find.ts";
 import { BRIDGE_SCRIPT, gimpBridgeCommand, type BridgeCommand, type BridgeRequest } from "./worker.ts";
 
 const FAKE_BRIDGE = fileURLToPath(new URL("./fakeBridge.ts", import.meta.url));
+const PYTHON = process.platform === "win32" ? "python" : "python3";
+
+/** Whether this computer has the Python bridgeWithoutGimp runs bridge.py in. */
+export const hasPython = spawnSync(PYTHON, ["--version"], { stdio: "ignore" }).status === 0;
 
 /** fakeBridge.ts, which logs every request it gets to `log`. */
 export function fakeBridge(log: string): BridgeCommand {

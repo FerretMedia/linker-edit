@@ -4,13 +4,26 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { GimpStatus } from "../../shared/protocol.ts";
 
 export const GIMP_DOWNLOAD_URL = "https://www.gimp.org/downloads/";
 const MIN_VERSION = [3, 2] as const;
 
 /** What a look for GIMP finds. */
-export type FoundGimp = Exclude<GimpStatus, { state: "checking" }>;
+export type FoundGimp =
+  | {
+      state: "found";
+      /** gimp-console, which the graphic tools run in. */
+      console: string;
+      /** The GIMP app, for opening a graphic in the user's own GIMP. */
+      app: string;
+      version: string;
+    }
+  | {
+      state: "not_installed";
+      download: string;
+      /** A GIMP older than 3.2 is installed, which can't run the graphic tools. */
+      tooOld?: string;
+    };
 
 interface Install {
   console: string[];

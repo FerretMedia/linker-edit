@@ -8,9 +8,9 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
-import { APP_ROOT } from "../config.ts";
 
-export const BRIDGE_SCRIPT = path.join(APP_ROOT, "server", "gimp", "bridge.py");
+// Next to this file in the source, and next to the bundle in a build: each build copies it there.
+export const BRIDGE_SCRIPT = path.join(import.meta.dirname, "bridge.py");
 
 export type BridgeOp =
   | "open"

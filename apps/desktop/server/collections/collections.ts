@@ -15,7 +15,7 @@ import {
 import { folderName } from "../../shared/folder-name.ts";
 import { COLLECTION_LABEL, parentWords } from "../../shared/collection-labels.ts";
 import { expandHome } from "../folders.ts";
-import { graphicNames } from "../gimp/tools.ts";
+import { graphicNames } from "@linker-edit/gimp-mcp/tools.ts";
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import type { ProjectCollection, SavedProject } from "../projects/store.ts";
 import { randomUUID } from "node:crypto";

@@ -4,8 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { hasPython } from "../resolve/testing.ts";
-import { bridgeWithoutGimp, fakeBridge, gimpLabel, killProcess, realGimp, requests } from "./testing.ts";
+import { bridgeWithoutGimp, fakeBridge, gimpLabel, hasPython, killProcess, realGimp, requests } from "./testing.ts";
 import { createGimpWorker, launchBridge, type BridgeCommand, type BridgeOp, type GimpWorker } from "./worker.ts";
 
 const dirs: string[] = [];

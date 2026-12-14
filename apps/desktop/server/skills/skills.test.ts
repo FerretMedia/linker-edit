@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BRIEF_TOOLS } from "../collections/tools.ts";
 import { APP_ROOT } from "../config.ts";
-import { GRAPHIC_TOOLS } from "../gimp/tools.ts";
+import { GRAPHIC_TOOLS } from "@linker-edit/gimp-mcp/tools.ts";
 import { LIBRARY_TOOLS } from "../library/tools.ts";
 import { STOCK_NAMES } from "../resolve/designs.ts";
 import { RESOLVE_TOOLS } from "../resolve/tools.ts";
