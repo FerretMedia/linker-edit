@@ -7,7 +7,7 @@ Each release ships Linker-Edit two ways:
 - **The web UI** on its own, `Linker-Edit-<version>-web.tar.gz` with its `.sha256`, packed from `apps/desktop/build` by the Linux build. People's own web addresses (`apps/web`) download it from the newest stable release each time they deploy.
 
 Both are built from `apps/desktop`, the app's npm workspace. A release also ships the MCP servers people use without
-Linker-Edit, `gimp-mcp` and `figma-mcp`, built from `packages/`: see [The MCP servers' mirrors](#the-mcp-servers-mirrors).
+Linker-Edit, `gimp-mcp`, `figma-mcp` and `resolve-mcp`, built from `packages/`: see [The MCP servers' mirrors](#the-mcp-servers-mirrors).
 
 ## Channels
 
@@ -46,7 +46,7 @@ The app's `package.json` stays at `0.0.0`; the version is only stamped into what
 
 Before a release that changes any of this, run the update smoke test (see the README's Testing section). CI runs it on Linux, Windows and macOS.
 
-Before a release that changes how Linker-Edit drives Resolve (`apps/desktop/server/resolve/`), run `npm run test:resolve`, which checks each tool in the real Resolve Studio on this computer, and `npm run test:live` against a scratch project.
+Before a release that changes how Linker-Edit drives Resolve (`packages/resolve-mcp/` or `apps/desktop/server/resolve/`), run `npm run test:resolve`, which checks each tool in the real Resolve Studio on this computer, and `npm run test:live` against a scratch project.
 
 ## Building an installer locally
 
@@ -71,8 +71,9 @@ Releases build unsigned for now: Windows shows SmartScreen on first launch, and 
 
 ## The MCP servers' mirrors
 
-`gimp-mcp` and `figma-mcp` each have a repository of their own, [FerretMedia/gimp-mcp](https://github.com/FerretMedia/gimp-mcp)
-and [FerretMedia/figma-mcp](https://github.com/FerretMedia/figma-mcp), that people install from with
+`gimp-mcp`, `figma-mcp` and `resolve-mcp` each have a repository of their own,
+[FerretMedia/gimp-mcp](https://github.com/FerretMedia/gimp-mcp), [FerretMedia/figma-mcp](https://github.com/FerretMedia/figma-mcp)
+and [FerretMedia/resolve-mcp](https://github.com/FerretMedia/resolve-mcp), that people install from with
 `npx -y github:FerretMedia/<name>`. A mirror holds the package's build: `dist/`, its README, the LICENSE, and a
 `package.json` with nothing to build or install, so `npx` runs it as it comes. The packages' own `package.json` stay at
 `0.0.0`, like the app's; the release stamps its version into the mirror's.

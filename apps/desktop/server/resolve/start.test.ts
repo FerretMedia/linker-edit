@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createBootGuard } from "./boot.ts";
-import type { ResolveProcesses } from "./program.ts";
+import { createBootGuard } from "@linker-edit/resolve-mcp/boot.ts";
+import type { ResolveProcesses } from "@linker-edit/resolve-mcp/program.ts";
 import { startResolve } from "./start.ts";
-import { fakeConnection } from "./testing.ts";
+import { fakeConnection } from "@linker-edit/resolve-mcp/testing.ts";
 
 const MINUTE = 60_000;
 

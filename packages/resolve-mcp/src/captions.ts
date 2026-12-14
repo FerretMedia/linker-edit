@@ -1,7 +1,6 @@
 // Captions are Resolve's own subtitles, and with a design also Fusion titles timed by the words as they are said: the
 // words of each clip on a timeline, matched to the subtitles' text and grouped into what is on screen at once.
 // Corrections fix the words Resolve heard wrong on the subtitle track itself.
-import type { Word as SourceWord } from "../transcribe/whisper.ts";
 
 /** A word on the timeline, in seconds from the timeline's first frame. */
 export interface Word {
@@ -9,6 +8,9 @@ export interface Word {
   start: number;
   end: number;
 }
+
+/** A word of a transcript, in seconds from the start of its media file. */
+type SourceWord = Word;
 
 /** The words of one clip. A caption never runs past its end: that is a cut. */
 export interface Speech {

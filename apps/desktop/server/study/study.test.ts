@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseSilences } from "../resolve/media.ts";
+import { parseSilences } from "@linker-edit/resolve-mcp/media.ts";
 import { findFfmpeg } from "../transcribe/tools.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { buildSegments, parseVadSegments, type Transcript, type WhisperJson } from "../transcribe/whisper.ts";
@@ -12,7 +12,6 @@ import {
   type Cut,
   findCuts,
   measureVideo,
-  parseLoudness,
   parseShots,
   parseSound,
   parseVideoInfo,
@@ -21,6 +20,7 @@ import {
   STUDY_VERSION,
   type Study,
 } from "./measure.ts";
+import { parseLoudness } from "@linker-edit/resolve-mcp/loudness.ts";
 import { findRetakes } from "./retakes.ts";
 import { createStudy, cutsAgainstSpeech, speechOf, videoFiles } from "./study.ts";
 

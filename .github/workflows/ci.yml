@@ -102,7 +102,7 @@ jobs:
           echo "$tools" | grep -q '"transcribe"'
           echo "$tools" | grep -q '"create_timeline"'
           # The Resolve scripts ship in the package, where the server reads them.
-          test -f node_modules/linker-edit/server/resolve/scripts/tool_add_clips.py
+          test -f node_modules/linker-edit/dist/scripts/tool_add_clips.py
           test -f node_modules/linker-edit/dist/bridge.py
           test -f node_modules/linker-edit/dist/plugin/code.ts
           # No display here for the app window, so it uses the browser path.
@@ -111,14 +111,16 @@ jobs:
           curl --silent --fail --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:4390/ | grep -q "<html" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
           kill "$server"
           cat "$RUNNER_TEMP/server.log"
-      # gimp-mcp and figma-mcp run from their bundles, with what they read next to them.
-      - name: Start gimp-mcp and figma-mcp
+      # The MCP servers run from their bundles, with what they read next to them. Each lists its tools without its app.
+      - name: Start gimp-mcp, figma-mcp and resolve-mcp
         run: |
-          npm run build -w packages/gimp-mcp -w packages/figma-mcp
+          npm run build -w packages/gimp-mcp -w packages/figma-mcp -w packages/resolve-mcp
           test -f packages/gimp-mcp/dist/bridge.py
           test -f packages/figma-mcp/dist/plugin/code.ts
+          test -f packages/resolve-mcp/dist/scripts/tool_add_clips.py
           echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node packages/gimp-mcp/dist/gimp-mcp.js | grep -q '"graphic_new"'
           echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | HOME="$RUNNER_TEMP" node packages/figma-mcp/dist/figma-mcp.js | grep -q '"figma_run"'
+          echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node packages/resolve-mcp/dist/resolve-mcp.js | grep -q '"create_timeline"'
 
   # Builds the Linux desktop app the way releases do and starts it, so a missing file or a helper process
   # that can't run inside the app is caught before a release. Release builds the installers for every platform.
@@ -145,7 +147,7 @@ jobs:
           EOF
           # Agents start the "linker" MCP server with the app's own binary, run as Node.
           echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ELECTRON_RUN_AS_NODE=1 "$app" release/linux-unpacked/resources/app/dist/linker-mcp.js | grep -q '"create_timeline"'
-          test -f release/linux-unpacked/resources/app/server/resolve/scripts/tool_add_clips.py
+          test -f release/linux-unpacked/resources/app/dist/scripts/tool_add_clips.py
           test -f release/linux-unpacked/resources/app/dist/bridge.py
           test -f release/linux-unpacked/resources/app/dist/plugin/code.ts
           # No setuid sandbox helper in an unpacked build, and no display without xvfb.

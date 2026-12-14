@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decideToolCall, DELETION_DECLINED, FORBIDDEN_SCRIPT, isDeletion, isResolveWrite, needsApproval } from "./policy.ts";
-import { RESOLVE_TOOLS } from "./resolve/tools.ts";
+import { RESOLVE_TOOLS } from "@linker-edit/resolve-mcp/tools.ts";
 
 describe("needsApproval", () => {
   it.each([

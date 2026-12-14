@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ResolveError } from "../resolve/connection.ts";
-import { fakeConnection } from "../resolve/testing.ts";
+import { ResolveError } from "@linker-edit/resolve-mcp/connection.ts";
+import { fakeConnection } from "@linker-edit/resolve-mcp/testing.ts";
 import { createPreviewRenderer, type PreviewEvent } from "./preview.ts";
 
 const timeline = { id: "t1", name: "AI - Cut" };

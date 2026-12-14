@@ -12,7 +12,7 @@ import { GRAPHIC_TOOLS, isGraphicTool } from "@linker-edit/gimp-mcp/tools.ts";
 import { isLibraryTool, LIBRARY_SEARCH, LIBRARY_TOOLS } from "../library/tools.ts";
 import { isStudyTool, STUDY_TOOLS } from "../study/study.ts";
 import { READ_SKILL, READ_SKILL_TOOL } from "../skills/skills.ts";
-import { CORE_TOOLS, RESOLVE_TOOLS } from "../resolve/tools.ts";
+import { CORE_TOOLS, RESOLVE_TOOLS } from "@linker-edit/resolve-mcp/tools.ts";
 import { postApi } from "./api.ts";
 
 const TRANSCRIBE = {

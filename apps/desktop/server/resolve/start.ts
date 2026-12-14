@@ -1,8 +1,8 @@
 // Starts DaVinci Resolve and waits until it answers scripts. The connection doesn't connect while Resolve boots
 // (boot.ts); ResolveMCP's launch_resolve does, so this doesn't use it.
-import { ResolveError, type ResolveConnection } from "./connection.ts";
-import { MISSING_RESOLVE_MCP } from "./locate.ts";
-import { launchResolve, resolveProcesses, type ResolveProcesses } from "./program.ts";
+import { ResolveError, type ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
+import { MISSING_RESOLVE_MCP } from "@linker-edit/resolve-mcp/locate.ts";
+import { launchResolve, resolveProcesses, type ResolveProcesses } from "@linker-edit/resolve-mcp/program.ts";
 
 const POLL_MS = 1000;
 const START_TIMEOUT_MS = 3 * 60_000;

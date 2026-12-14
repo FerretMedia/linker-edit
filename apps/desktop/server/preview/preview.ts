@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ResolveConnection } from "../resolve/connection.ts";
-import { shrinkImage } from "../resolve/media.ts";
-import { renderTimeline } from "../resolve/render.ts";
+import type { ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
+import { shrinkImage } from "@linker-edit/resolve-mcp/media.ts";
+import { renderTimeline } from "@linker-edit/resolve-mcp/render.ts";
 
 /** What a render reports as it goes. */
 export type PreviewEvent =

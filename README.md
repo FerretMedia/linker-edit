@@ -132,6 +132,7 @@ The repository is an npm workspaces monorepo. Run `npm install` and the `npm run
   - `packages/drp` (`@linker-edit/drp`): reads and patches DaVinci Resolve `.drp` project and `.drt` timeline files without Resolve. See [its README](packages/drp/README.md).
   - `packages/figma-mcp` (`@linker-edit/figma-mcp`): the Figma tools and plugin the app's graphic design projects use, and `figma-mcp`, the same tools as an MCP server of their own. See [its README](packages/figma-mcp/README.md).
   - `packages/gimp-mcp` (`@linker-edit/gimp-mcp`): the GIMP graphic tools the app's graphic projects use, and `gimp-mcp`, the same tools as an MCP server of their own. See [its README](packages/gimp-mcp/README.md).
+  - `packages/resolve-mcp` (`@linker-edit/resolve-mcp`): the connection to Resolve, the Resolve tools and the Python scripts they run in Resolve, which the app bundles, and `resolve-mcp`, the same tools as an MCP server of their own. See [its README](packages/resolve-mcp/README.md).
 - `docs/`: plans.
 
 ## How approvals work
@@ -493,6 +494,8 @@ A message Linker-Edit refuses, for example while another thread works in Resolve
 - **Claude Code:** `claude mcp add --transport http linker-edit http://127.0.0.1:4317/mcp`
 - **Codex:** `codex mcp add linker-edit --url http://127.0.0.1:4317/mcp`
 
+**Without Linker-Edit**, Claude Code, Codex, T3 Code or another AI app can edit the project open in Resolve with the same Resolve tools through `resolve-mcp`, an MCP server of their own. It has no approvals or edit history: it backs the project up before its first change instead. [FerretMedia/resolve-mcp](https://github.com/FerretMedia/resolve-mcp) says how to install it.
+
 ## Sign in with Linker
 
 Optional. Press **Sign in with Linker** at the bottom of the sidebar and sign in with your [Linker](https://linker.cool) account in your browser. The sidebar then shows who you are and your plan. Nothing else changes yet: this is the start of working on your Linker projects from Linker-Edit (see [docs/linker-plan.md](docs/linker-plan.md)).
@@ -519,7 +522,7 @@ Linker-Edit is getting a Google Drive sync of its own, so each of your computers
 ## Testing
 
 - `npm run check`: the lint (`npm run lint`, [oxlint](https://oxc.rs) with type information), unused files, exports and dependencies (`npm run knip`, [knip](https://knip.dev)), the typecheck and the unit tests, what CI runs on Linux and Windows. Run it before you push.
-- `npm test`: unit tests. Free and offline. With Python installed, they also run every Resolve script (`apps/desktop/server/resolve/scripts`) against a stand-in Resolve, and the frame and silence tools against media made with ffmpeg.
+- `npm test`: unit tests. Free and offline. With Python installed, they also run every Resolve script (`packages/resolve-mcp/src/scripts`) against a stand-in Resolve, and the frame and silence tools against media made with ffmpeg.
 - `npm run test:e2e`: drives the built app in a browser (`npx playwright install chromium` once). Claude is replaced by a recorded turn, so it costs nothing.
 - `LINKER_EDIT_REPLAY=server/providers/fixtures/claude-turn.jsonl npm run dev`: the same replay, for UI work without spending tokens.
 - `npm run record-fixture -- <claude|codex> <out.jsonl> "<prompt>"`: records a real turn on the cheapest models, for new provider tests.

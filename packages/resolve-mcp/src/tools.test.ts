@@ -4,17 +4,12 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import ffmpegStatic from "ffmpeg-static";
 import { describe, expect, it } from "vitest";
-import type { TimelineStudy } from "../study/timeline.ts";
-import { findFfmpeg } from "../transcribe/tools.ts";
 import { ResolveError } from "./connection.ts";
-import { parseSilences } from "./media.ts";
+import { ffmpegOnPath, parseSilences } from "./media.ts";
 import { runResolveTool, type ToolContext } from "./run.ts";
-import { mainTimelineStills } from "./stills.ts";
-import { hasPython, pythonConnection } from "./testing.ts";
-import { recordOrigin } from "./versions.ts";
-
-const FAKE = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "DaVinciResolveScript.py"), "utf8");
+import { FAKE_RESOLVE_MODULE, hasPython, pythonConnection } from "./testing.ts";
 
 const STATE = {
   project: {
@@ -43,10 +38,10 @@ function setup(state: object = STATE) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-tools-"));
   const stateFile = path.join(dir, "state.json");
   fs.writeFileSync(stateFile, JSON.stringify(state));
-  const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
+  const connection = pythonConnection(FAKE_RESOLVE_MODULE, { FAKE_RESOLVE: stateFile });
   const project = path.join(dir, "project");
   fs.mkdirSync(project);
-  const context: ToolContext = { dir: project, framesRoot: path.join(dir, "frames"), pollMs: 1, stuckMs: 0, titlesDir: path.join(dir, "Titles") };
+  const context: ToolContext = { dir: project, framesRoot: path.join(dir, "frames"), pollMs: 1, stuckMs: 0, titlesDir: path.join(dir, "Titles"), ...(ffmpeg ? { ffmpeg: () => ffmpeg! } : {}) };
   const calls = () =>
     fs.existsSync(`${stateFile}.log`)
       ? fs.readFileSync(`${stateFile}.log`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown[])
@@ -86,11 +81,14 @@ function compOf(dir: string, id: string): Comp {
 /** Calls that build a Fusion graph, left out to read how a title was placed. */
 const BUILDING = new Set(["AddTool", "AddModifier", "SetInput", "ConnectInput", "SetKeyFrames", "SetExpression", "Execute"]);
 
-let ffmpeg: string | null = null;
+// The ffmpeg Linker-Edit ships, else the one on the PATH. Without either the media tests are skipped. ffmpeg-static is
+// CommonJS, typed as if it weren't: what it exports is the path, null where it has no ffmpeg.
+const shipped = ffmpegStatic as unknown as string | null;
+let ffmpeg: string | null = shipped && fs.existsSync(shipped) ? shipped : null;
 try {
-  ffmpeg = findFfmpeg();
+  ffmpeg ??= ffmpegOnPath();
 } catch {
-  // Without ffmpeg the media tests are skipped.
+  // None on the PATH either.
 }
 
 describe("parseSilences", () => {
@@ -138,53 +136,6 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     expect(await refusal(tool("import_timeline", { path: "missing.otio", name: "X" }))).toMatch(/There is no file missing\.otio/);
   });
 
-  it("studies how any timeline is cut, reading it once and changing nothing", async () => {
-    // At 25 fps: a 0.2 s pause and then 2 s taken out of one take, the third clip's sound starting 0.4 s early, a title.
-    const take = (id: string, start: number, end: number, from: number, linked: string) => ({ id, name: "m1.mov", start, end, source_start: from, source_end: from + end - start, media: "m1", linked: [linked] });
-    const state = {
-      ...STATE,
-      project: {
-        ...STATE.project,
-        timelines: [
-          {
-            id: "t1",
-            name: "Edit",
-            video: [[{ ...take("v1", 90000, 90100, 0, "a1"), color: "Orange" }, take("v2", 90100, 90200, 105, "a2"), take("v3", 90200, 90300, 255, "a3")], [{ id: "t", name: "Text+", start: 90000, end: 90050, title: true }]],
-            audio: [[take("a1", 90000, 90100, 0, "v1"), take("a2", 90100, 90190, 105, "v2"), take("a3", 90190, 90300, 245, "v3")]],
-          },
-        ],
-      },
-      media: { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: "D:/m1.mov", props: { FPS: 25, Frames: 1500, Type: "Video + Audio" } }] },
-    };
-    const { tool, calls } = setup(state);
-    const { json } = await tool<TimelineStudy>("study_timeline", { timeline: "Edit" });
-    expect(json.timeline).toMatchObject({ name: "Edit", seconds: 12 });
-    // What needs the reader's media, source frames and linked items to arrive as the study expects them.
-    expect(json.jump_cuts.examples).toEqual([
-      { at: 4, removed: 0.2 },
-      { at: 8, removed: 2 },
-    ]);
-    expect(json.audio.j_and_l_cuts).toMatchObject({ j: 1, l: 0 });
-    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types/);
-    expect(calls()).toEqual([]);
-
-    // Resolve reads tracks as on or off only on the timeline it has open, and every one as off on another: the study
-    // opens "Edit" to read them, then the timeline that was open again.
-    const [edit] = state.project.timelines;
-    const elsewhere = setup({
-      ...state,
-      project: { ...state.project, current: "AI - Cut", timelines: [{ ...edit!, tracks_off: ["video 2"] }, { id: "t2", name: "AI - Cut", video: [[]], audio: [[]] }] },
-    });
-    const study = (await elsewhere.tool<TimelineStudy>("study_timeline", { timeline: "Edit" })).json;
-    // The title on V2, which is off, isn't counted.
-    expect(study.timeline).toMatchObject({ video_clips: 3, audio_clips: 3 });
-    expect(study.disabled.tracks_off).toEqual(["V2"]);
-    expect(elsewhere.calls()).toEqual([
-      ["SetCurrentTimeline", "Edit"],
-      ["SetCurrentTimeline", "AI - Cut"],
-    ]);
-  });
-
   it("shows timeline frames as small JPEGs, leaving the playhead alone", async () => {
     const { tool, calls } = setup();
     const result = await tool<{ frames: { frame: number; ok: boolean; file: string }[] }>("view_frames", { timeline: "AI - Cut", frames: [90000, 90030] });
@@ -202,48 +153,6 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       ["ExportFrame", "AI - Cut", 0, { outputType: "file", maxDimension: 640, quality: 90 }],
       ["ExportFrame", "AI - Cut", 30, { outputType: "file", maxDimension: 640, quality: 90 }],
     ]);
-  });
-
-  it("takes stills spread over the main timeline for a thumbnail, and puts the timeline and playhead back", async () => {
-    const { connection, project, dir, calls } = setup({ ...STATE, project: { ...STATE.project, current: "AI - Cut" } });
-    recordOrigin(project, "t2", { id: "t1", name: "Edit" });
-    const stills = path.join(dir, "stills");
-    fs.mkdirSync(stills);
-    // "AI - Cut" is open, a new version of the main timeline "Edit".
-    const taken = await mainTimelineStills(connection, project, stills, 6);
-    expect(taken.timeline).toBe("Edit");
-    expect(taken.files.map((file) => path.relative(stills, file))).toEqual(["frame-0-90004.jpg", "frame-1-90012.jpg", "frame-2-90020.jpg", "frame-3-90029.jpg", "frame-4-90037.jpg", "frame-5-90045.jpg"]);
-    for (const file of taken.files) expect(fs.statSync(file).size).toBeGreaterThan(0);
-    // Edit is 50 frames from 90000 at 25 fps: the middle of each sixth, big enough for a thumbnail, and nothing moved.
-    expect(calls().filter((call) => call[0] === "ExportFrame")).toEqual(
-      [4, 12, 20, 29, 37, 45].map((offset) => ["ExportFrame", "Edit", offset, { outputType: "file", maxDimension: 1920, quality: 90 }]),
-    );
-    expect(calls().filter((call) => call[0] === "SetCurrentTimecode" || call[0] === "SetCurrentTimeline")).toEqual([]);
-  });
-
-  it("takes a thumbnail's stills at the playhead on a Resolve without ExportFrame, and puts the timeline and playhead back", async () => {
-    const { connection, project, dir, calls } = setup({ ...STATE, resolve_before_21_1_2: true, project: { ...STATE.project, current: "AI - Cut" } });
-    recordOrigin(project, "t2", { id: "t1", name: "Edit" });
-    const stills = path.join(dir, "stills");
-    fs.mkdirSync(stills);
-    const taken = await mainTimelineStills(connection, project, stills, 6);
-    expect(taken.files.map((file) => path.relative(stills, file))).toEqual(["frame-0-90004.png", "frame-1-90012.png", "frame-2-90020.png", "frame-3-90029.png", "frame-4-90037.png", "frame-5-90045.png"]);
-    // The middle of each sixth, then the playhead back where it was.
-    expect(calls().filter((call) => call[0] === "SetCurrentTimecode").map((call) => call[2])).toEqual([
-      "01:00:00:04",
-      "01:00:00:12",
-      "01:00:00:20",
-      "01:00:01:04",
-      "01:00:01:12",
-      "01:00:01:20",
-      "01:00:00:00",
-    ]);
-    expect(calls().filter((call) => call[0] === "SetCurrentTimeline")).toEqual([
-      ["SetCurrentTimeline", "Edit"],
-      ["SetCurrentTimeline", "AI - Cut"],
-    ]);
-    // With the main timeline open, its stills are its own.
-    expect((await mainTimelineStills(setup().connection, project, stills, 1)).timeline).toBe("Edit");
   });
 
   it.skipIf(!ffmpeg)("shows moments of a media file, and finds its silences", async () => {

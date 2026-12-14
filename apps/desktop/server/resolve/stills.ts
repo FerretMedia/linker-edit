@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ResolveConnection } from "./connection.ts";
+import type { ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
 import { readOrigins } from "./versions.ts";
 
 /**

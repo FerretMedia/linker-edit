@@ -1,18 +1,20 @@
 // Linker-Edit's Resolve scripts, run in this computer's Python against a stand-in Resolve
-// (fixtures/DaVinciResolveScript.py), the way Resolve's run_script runs them.
+// (resolve-mcp's fixtures/DaVinciResolveScript.py), the way Resolve's run_script runs them.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { ResolveError } from "@linker-edit/resolve-mcp/connection.ts";
+import { FAKE_RESOLVE_MODULE, hasPython, PYTHON, pythonConnection, RESOLVE_IS_UP } from "@linker-edit/resolve-mcp/testing.ts";
+import { APP_TOOLS, RESOLVE_TOOLS } from "@linker-edit/resolve-mcp/tools.ts";
 import { readResolveSnapshot } from "../history/history.ts";
-import { ResolveError } from "./connection.ts";
 import { createResolveProjects } from "../resolveProjects.ts";
-import { hasPython, PYTHON, pythonConnection, RESOLVE_IS_UP } from "./testing.ts";
-import { NODE_TOOLS } from "./run.ts";
-import { APP_TOOLS, RESOLVE_TOOLS } from "./tools.ts";
+import type { TimelineStudy } from "../study/timeline.ts";
+import { NODE_TOOLS, runResolveTool } from "./runTool.ts";
 
-const FAKE = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "DaVinciResolveScript.py"), "utf8");
+const SCRIPTS = path.dirname(fileURLToPath(import.meta.resolve("@linker-edit/resolve-mcp/scripts/common.py")));
 
 const clip = (start: number, end: number, id: string, media = "m1") => ({ id, name: `${media}.mov`, start, end, source_start: 100, source_end: 100 + end - start, media });
 
@@ -37,7 +39,7 @@ function resolve(state: object = STATE) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-scripts-"));
   const file = path.join(dir, "state.json");
   fs.writeFileSync(file, JSON.stringify(state));
-  const connection = pythonConnection(FAKE, { FAKE_RESOLVE: file });
+  const connection = pythonConnection(FAKE_RESOLVE_MODULE, { FAKE_RESOLVE: file });
   const calls = () =>
     fs.existsSync(`${file}.log`)
       ? fs.readFileSync(`${file}.log`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown[])
@@ -72,7 +74,7 @@ describe("Blackmagic Cloud", () => {
 describe.skipIf(!hasPython)("Resolve scripts", () => {
   it("has a script or a Node handler for every tool", () => {
     for (const tool of RESOLVE_TOOLS) {
-      const script = fs.existsSync(path.join(import.meta.dirname, "scripts", `tool_${tool.name}.py`));
+      const script = fs.existsSync(path.join(SCRIPTS, `tool_${tool.name}.py`));
       expect(script || NODE_TOOLS.has(tool.name) || APP_TOOLS.has(tool.name), tool.name).toBe(true);
     }
   });
@@ -149,6 +151,57 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     // Before 21.1, the properties come from GetProperty.
     const older = await resolve({ ...detailed, resolve_before_21_1: true }).tool<Read>("get_timeline", { properties: true, track_type: "video", track: 1 });
     expect(older.video[0]!.items[0]).toEqual({ ...clip(90000, 90050, "i1"), properties: { ZoomX: 1.2 }, linked: ["i3"], color: "Orange" });
+  });
+
+  it("studies how any timeline is cut, reading it once and changing nothing", async () => {
+    // At 25 fps: a 0.2 s pause and then 2 s taken out of one take, the third clip's sound starting 0.4 s early, a title.
+    const take = (id: string, start: number, end: number, from: number, linked: string) => ({ id, name: "m1.mov", start, end, source_start: from, source_end: from + end - start, media: "m1", linked: [linked] });
+    const state = {
+      ...STATE,
+      project: {
+        ...STATE.project,
+        timelines: [
+          {
+            id: "t1",
+            name: "Edit",
+            video: [[{ ...take("v1", 90000, 90100, 0, "a1"), color: "Orange" }, take("v2", 90100, 90200, 105, "a2"), take("v3", 90200, 90300, 255, "a3")], [{ id: "t", name: "Text+", start: 90000, end: 90050, title: true }]],
+            audio: [[take("a1", 90000, 90100, 0, "v1"), take("a2", 90100, 90190, 105, "v2"), take("a3", 90190, 90300, 245, "v3")]],
+          },
+        ],
+      },
+      media: { name: "Master", clips: [{ id: "m1", name: "m1.mov", path: "D:/m1.mov", props: { FPS: 25, Frames: 1500, Type: "Video + Audio" } }] },
+    };
+    const studied = async (from: object) => {
+      const { connection, calls } = resolve(from);
+      const { text } = await runResolveTool(connection, "study_timeline", { timeline: "Edit" }, { dir: os.tmpdir() });
+      return { json: JSON.parse(text) as TimelineStudy, calls };
+    };
+    const { json, calls } = await studied(state);
+    expect(json.timeline).toMatchObject({ name: "Edit", seconds: 12 });
+    // What needs the reader's media, source frames and linked items to arrive as the study expects them.
+    expect(json.jump_cuts.examples).toEqual([
+      { at: 4, removed: 0.2 },
+      { at: 8, removed: 2 },
+    ]);
+    expect(json.audio.j_and_l_cuts).toMatchObject({ j: 1, l: 0 });
+    expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types/);
+    expect(calls()).toEqual([]);
+
+    // Resolve reads tracks as on or off only on the timeline it has open, and every one as off on another: the study
+    // opens "Edit" to read them, then the timeline that was open again.
+    const [edit] = state.project.timelines;
+    const elsewhere = await studied({
+      ...state,
+      project: { ...state.project, current: "AI - Cut", timelines: [{ ...edit!, tracks_off: ["video 2"] }, { id: "t2", name: "AI - Cut", video: [[]], audio: [[]] }] },
+    });
+    const study = elsewhere.json;
+    // The title on V2, which is off, isn't counted.
+    expect(study.timeline).toMatchObject({ video_clips: 3, audio_clips: 3 });
+    expect(study.disabled.tracks_off).toEqual(["V2"]);
+    expect(elsewhere.calls()).toEqual([
+      ["SetCurrentTimeline", "Edit"],
+      ["SetCurrentTimeline", "AI - Cut"],
+    ]);
   });
 
   it("relinks only the clips whose files aren't on this computer to the project's folder, and names those still offline", async () => {
@@ -412,7 +465,7 @@ RATES = [{"timelineFrameRate": r} for r in ("23.976", "24", "25", "29.97", "29.9
 RATES.append({"timelineFrameRate": "29.97", "timelineDropFrameTimecode": "1"})
 print(json.dumps({json.dumps(s): found for s in RATES if (found := failures(s))}))
 `;
-    const common = fs.readFileSync(path.join(import.meta.dirname, "scripts", "common.py"), "utf8");
+    const common = fs.readFileSync(path.join(SCRIPTS, "common.py"), "utf8");
     const run = spawnSync(PYTHON, ["-"], { input: `${common}\n${check}`, encoding: "utf8" });
     expect(run.stderr).toBe("");
     expect(JSON.parse(run.stdout)).toEqual({});

@@ -6,7 +6,7 @@
       "ignore": ["docs/**"]
     },
     "apps/desktop": {
-      "entry": ["scripts/*.ts", "e2e/*.ts", "server/resolve/fixtures/*.mjs"],
+      "entry": ["scripts/*.ts", "e2e/*.ts"],
       "project": ["server/**/*.ts", "shared/**/*.ts", "src/**/*.{ts,svelte}", "desktop/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts"],
       "ignoreDependencies": ["tailwindcss"]
     },
@@ -16,6 +16,10 @@
     },
     "packages/gimp-mcp": {
       "entry": ["src/server.ts", "src/fakeBridge.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/resolve-mcp": {
+      "entry": ["src/server.ts", "src/fixtures/*.mjs"],
       "project": ["src/**/*.ts"]
     },
     "packages/drp": {

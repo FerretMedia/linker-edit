@@ -1,12 +1,11 @@
 // Linker-Edit's one connection to Resolve: Resolve's own MCP server (ResolveMCP), started as a child
 // process and spoken to over stdio. Everything Linker-Edit does in Resolve is a Python script from
-// server/resolve/scripts run through its run_script tool: the status check, history saves, previews,
+// scripts/ run through its run_script tool: the status check, history saves, previews,
 // opening projects and the agents' Resolve tools. Calls go one at a time, in order.
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
-import { APP_ROOT } from "../config.ts";
 import { createBootGuard, type BootOptions } from "./boot.ts";
 import { MISSING_RESOLVE_MCP } from "./locate.ts";
 
@@ -33,12 +32,13 @@ export interface ResolveConnection {
   readonly command: string | null;
   /** Calls one of ResolveMCP's tools and returns its text. */
   callTool(name: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<string>;
-  /** Runs server/resolve/scripts/<name>.py with `ARGS` set to args, and returns its `result`. */
+  /** Runs scripts/<name>.py with `ARGS` set to args, and returns its `result`. */
   runScript<T>(name: string, args?: unknown, timeoutSeconds?: number): Promise<T>;
   close(): void;
 }
 
-const SCRIPTS_DIR = path.join(APP_ROOT, "server", "resolve", "scripts");
+// Next to this file, and next to each bundle it's built into.
+const SCRIPTS_DIR = path.join(import.meta.dirname, "scripts");
 const scriptCache = new Map<string, string>();
 
 function scriptFile(name: string): string {

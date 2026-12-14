@@ -1,29 +1,32 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { shortenText } from "../providers/shorten.ts";
-import { findFfmpeg } from "../transcribe/tools.ts";
-import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import { ResolveError, type ResolveConnection } from "./connection.ts";
-import { channelPeaks, findSilences, framesDir, mediaFrame, shrinkImage, soundChannel } from "./media.ts";
-import { readSavedTimeline } from "../history/history.ts";
+import { normalizeLoudness, type LoudnessTarget } from "./loudness.ts";
+import { channelPeaks, ffmpegOnPath, findSilences, framesDir, mediaFrame, shrinkImage, soundChannel } from "./media.ts";
 import { enlargement, frameClip, inputSizing, MIDDLE, parseResolution, SHAPES, type Point, type Shape } from "./reframe.ts";
 import { renderTimeline } from "./render.ts";
 import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, saveDesign, savedDesigns, STOCK, STOCK_NAMES, type TextDesign } from "./designs.ts";
 import { captionLimits, compileCaption, compileTitle, librarySetting } from "./fusion.ts";
 import { build, checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
-import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip } from "./captions.ts";
+import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip, type Word } from "./captions.ts";
+import { shortenText } from "./shorten.ts";
 import { findResolveTool } from "./tools.ts";
-import { recordOrigin, type TimelineRef } from "./versions.ts";
-import { analyzeTimeline } from "../study/timeline.ts";
-import { normalizeLoudness, type LoudnessTarget } from "../study/measure.ts";
+
+interface TimelineRef {
+  id: string;
+  name: string;
+}
+
+/** What a transcriber made of one media file: its words in seconds from the file's start, or what went wrong. */
+type Transcribed = { file: string; transcript: { language: string; segments: { words: Word[] }[] } } | { file: string; error: string };
 
 export interface ToolContext {
   /** The project's working folder, for exports and renders. */
   dir: string;
   /** Where frames for view_frames go; temporary. */
   framesRoot?: string;
-  /** The ffmpeg to use; found when left out. */
+  /** The ffmpeg to use; the one on the PATH when left out. */
   ffmpeg?: () => string;
   /** How often long jobs are checked on. */
   pollMs?: number;
@@ -34,7 +37,9 @@ export interface ToolContext {
   /** Resolve's folder for Edit page titles, where saved designs go; this computer's when left out. */
   titlesDir?: string;
   /** The app's transcriber, for captions in a design; they can't follow the words without it. */
-  transcribe?: (files: string[], language?: string) => Promise<TranscriptResult[]>;
+  transcribe?: (files: string[], language?: string) => Promise<Transcribed[]>;
+  /** Hears of each new timeline that is a new version of another, so the user can make it the main one later. */
+  newVersion?: (id: string, of: TimelineRef) => void;
 }
 
 export interface ToolResult {
@@ -44,7 +49,7 @@ export interface ToolResult {
 }
 
 type Input = Record<string, unknown>;
-type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
+export type Handler = (connection: ResolveConnection, input: Input, context: ToolContext) => Promise<unknown>;
 
 const MAX_FRAMES = 12;
 // Captions placed per script, so a long video's stay inside the time Resolve gives a script: each is built from
@@ -59,7 +64,7 @@ const numbers = (value: unknown) => (Array.isArray(value) ? value.filter((item):
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "timeline";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? findFfmpeg)();
+const ffmpegOf = (context: ToolContext) => (context.ffmpeg ?? ffmpegOnPath)();
 
 /** What get_timeline returns, as far as captions read it. */
 interface TimelineRead {
@@ -305,14 +310,10 @@ async function smartReframe(connection: ResolveConnection, timeline: string, ite
 
 /** Tools that do part or all of their work in Node, around Resolve's scripts. */
 const HANDLERS: Record<string, Handler> = {
-  // Reads the timeline as get_timeline does, with every clip's details, and works the numbers out here.
   // Resolve's Python can't load unicodedata, so the search goes in both of Unicode's spellings of an accented letter.
   async list_media(connection, input) {
     const search = text(input.search);
     return connection.runScript("tool_list_media", { ...input, ...(search ? { search: [...new Set([search.normalize("NFC"), search.normalize("NFD")])] } : {}) }, 30);
-  },
-  async study_timeline(connection, input) {
-    return analyzeTimeline(await connection.runScript("tool_get_timeline", { timeline: input.timeline, properties: true }, 60));
   },
   // A mic plugged into one side of a camera plays on one side only: says which clips' files have sound on one channel.
   async add_clips(connection, input, context) {
@@ -339,108 +340,17 @@ const HANDLERS: Record<string, Handler> = {
     if (oneChannel.length === 0) return result;
     return { ...result, one_channel: oneChannel, note: "These clips' sound is on one channel only, so it plays on one side. set_clip_properties with their item_ids and audio_channel plays it on both." };
   },
-    // Both remember what the new timeline is a version of, so the user can make it the main one later.
+  // Both say what the new timeline is a version of, so the user can make it the main one later.
   async duplicate_timeline(connection, input, context) {
     const result = await connection.runScript<{ id: string; copied_from: TimelineRef }>("tool_duplicate_timeline", input, 30);
-    recordOrigin(context.dir, result.id, result.copied_from);
+    context.newVersion?.(result.id, result.copied_from);
     return result;
   },
 
   async create_timeline(connection, input, context) {
     const result = await connection.runScript<{ id: string; replaces?: TimelineRef }>("tool_create_timeline", input, 30);
-    if (result.replaces) recordOrigin(context.dir, result.id, result.replaces);
+    if (result.replaces) context.newVersion?.(result.id, result.replaces);
     return result;
-  },
-
-  async restore_timeline(connection, input, context) {
-    const commit = text(input.commit);
-    const ref = text(input.timeline);
-    if (!commit || !ref) throw new Error("Pass the save's commit and the timeline's id or exact name in that save.");
-    const saved = await readSavedTimeline(context.dir, commit.trim(), ref);
-    if (!saved) {
-      throw new Error(`The save ${commit} has no timeline "${ref}". git log -- resolve lists the saves, and git show --stat <commit> their timelines.`);
-    }
-    const { metadata, cuts, audio, markers } = saved.timeline;
-
-    // The saved timeline, if it's still there: the restored one is a new version of it.
-    const existing = await connection.runScript<{ id: string }[]>("tool_list_timelines", {}, 30);
-    const original = existing.some((timeline) => timeline.id === metadata.id) ? metadata.id : null;
-    const created = (await HANDLERS.create_timeline!(
-      connection,
-      {
-        name: `${metadata.name} (restored ${commit.trim().slice(0, 7)})`,
-        width: metadata.width,
-        height: metadata.height,
-        frame_rate: metadata.frame_rate,
-        start_timecode: metadata.start_timecode,
-        ...(original ? { replaces: original } : {}),
-      },
-      context,
-    )) as { id: string; name: string };
-
-    const rows = [...cuts.map((clip) => ({ clip, type: "video" as const })), ...audio.map((clip) => ({ clip, type: "audio" as const }))];
-    const placeable = rows.filter(({ clip }) => clip.media);
-    const leftOut = rows.filter(({ clip }) => !clip.media).map(({ clip, type }) => `${clip.name} (${type} track ${clip.track}, a title or generator)`);
-    type Added = { id: string; type: string | null; track: number | null; start: number | null };
-    const added: Added[] = [];
-    const key = (type: string | null, track: number | null, start: number | null) => `${type}:${track}:${start}`;
-    // A few hundred clips per script, so a long timeline stays inside Resolve's 60 seconds.
-    for (let at = 0; at < placeable.length; at += 200) {
-      const chunk = placeable.slice(at, at + 200);
-      try {
-        const result = await connection.runScript<{ added: Added[] }>(
-          "tool_add_clips",
-          {
-            timeline: created.id,
-            clips: chunk.map(({ clip, type }) => ({
-              media: clip.media,
-              source_start: clip.source_start,
-              source_end: clip.source_end,
-              start: clip.start,
-              track: clip.track,
-              type,
-            })),
-          },
-          60,
-        );
-        added.push(...result.added);
-      } catch (error) {
-        if (!(error instanceof ResolveError && error.kind === "refused")) throw error;
-      }
-    }
-    const placed = new Map(added.map((item) => [key(item.type, item.track, item.start), item.id]));
-    const missing = placeable
-      .filter(({ clip, type }) => !placed.has(key(type, clip.track, clip.start)))
-      .map(({ clip, type }) => `${clip.name} (${type} track ${clip.track} at frame ${clip.start}: its media isn't in the media pool any more)`);
-
-    // Clip properties and disabled clips, one call per distinct set of values.
-    const groups = new Map<string, { properties: Record<string, unknown>; enabled?: boolean; ids: string[] }>();
-    for (const { clip, type } of placeable) {
-      const id = placed.get(key(type, clip.track, clip.start));
-      if (!id || (!clip.properties && clip.enabled !== false)) continue;
-      const change = { properties: clip.properties ?? {}, ...(clip.enabled === false ? { enabled: false } : {}) };
-      const group = groups.get(JSON.stringify(change)) ?? { ...change, ids: [] };
-      group.ids.push(id);
-      groups.set(JSON.stringify(change), group);
-    }
-    const refused: string[] = [];
-    for (const { ids, ...change } of groups.values()) {
-      const result = await connection.runScript<{ refused?: string[] }>("tool_set_clip_properties", { timeline: created.id, item_ids: ids, ...change }, 30);
-      refused.push(...(result.refused ?? []));
-    }
-    if (markers.length) await connection.runScript("tool_add_markers", { timeline: created.id, markers }, 30);
-
-    return {
-      timeline: created.name,
-      id: created.id,
-      replaces: original,
-      clips: { saved: rows.length, placed: added.length },
-      properties_set: [...groups.values()].reduce((sum, group) => sum + group.ids.length, 0),
-      markers: markers.length,
-      ...(leftOut.length || missing.length ? { left_out: [...leftOut, ...missing] } : {}),
-      ...(refused.length ? { refused_properties: refused } : {}),
-      note: "Color grades, effects, titles and generators aren't in the edit history, so they aren't restored. Read the timeline back with get_timeline.",
-    };
   },
 
   async add_animated_title(connection, input, context) {
@@ -913,11 +823,14 @@ function loudnessTarget(value: unknown): LoudnessTarget | null {
 /** Tools whose work starts in Node rather than in a tool_<name>.py script of their own. */
 export const NODE_TOOLS = new Set(Object.keys(HANDLERS));
 
-/** Runs one of Linker-Edit's Resolve tools. Its result is compact JSON, shortened when long. */
-export async function runResolveTool(connection: ResolveConnection, name: string, input: Input, context: ToolContext): Promise<ToolResult> {
+/**
+ * Runs one of Linker-Edit's Resolve tools, or the handler in `own` of that name: the app's, for the tools that need its
+ * edit history or study. Its result is compact JSON, shortened when long.
+ */
+export async function runResolveTool(connection: ResolveConnection, name: string, input: Input, context: ToolContext, own: Record<string, Handler> = {}): Promise<ToolResult> {
   const tool = findResolveTool(name);
   if (!tool) throw new Error(`There is no Resolve tool called ${name}.`);
-  const handler = HANDLERS[name];
+  const handler = own[name] ?? HANDLERS[name];
   const output = handler ? await handler(connection, input, context) : await connection.runScript(`tool_${name}`, input, tool.timeout ?? 30);
   const withImages = output && typeof output === "object" && "images" in output && "result" in output ? (output as { result: unknown; images: string[] }) : null;
   const json = JSON.stringify(withImages ? withImages.result : output);

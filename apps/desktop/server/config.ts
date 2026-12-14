@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GoogleClient } from "./drive/auth.ts";
-import { findResolveMcp } from "./resolve/locate.ts";
+import { findResolveMcp } from "@linker-edit/resolve-mcp/locate.ts";
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 

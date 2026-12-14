@@ -3,7 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { hasPython } from "../server/resolve/testing.ts";
+import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server a stand-in GIMP that logs each call here, and a recorded graphic turn.
