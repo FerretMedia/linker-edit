@@ -215,9 +215,10 @@ jobs:
 
   # The MCP servers people use without Linker-Edit go, built, to read-only repositories of their own, which they install
   # with npx -y github:FerretMedia/<name>. Each pushes with its repository's deploy key, a secret here: see RELEASING.md.
+  # Beside publish, not after it: none of this comes from npm, so a failed npm publish doesn't hold it back.
   mirror:
     name: Mirror ${{ matrix.package }}
-    needs: [version, publish]
+    needs: [version, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
