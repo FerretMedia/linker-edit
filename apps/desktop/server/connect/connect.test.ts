@@ -6,9 +6,11 @@ import type { LinkedComputer, LinkerAccount } from "../../shared/protocol.ts";
 import type { LinkerService } from "../linker.ts";
 import type { StartTunnel, TunnelEvent } from "./cloudflared.ts";
 import { createConnect, LIMIT } from "./connect.ts";
-import { createSessions } from "./sessions.ts";
+import { createSessions, SESSION_LIFETIME } from "./sessions.ts";
 
 const APP = "https://app.example";
+/** Not a fixed day: a kept session is used again only while it has time left. */
+const EXPIRES_AT = new Date(Date.now() + SESSION_LIFETIME).toISOString();
 
 /** The Linker account on this computer: Jane, unless signed out. */
 function fakeLinker() {
@@ -59,7 +61,7 @@ function fakeRelay() {
     }
     if (url.origin.startsWith("https://edit-") && url.pathname === "/api/connect/native") {
       const { code } = JSON.parse(String(init?.body)) as { code: string };
-      return code === "one-time" ? json({ session: "s-office", expiresAt: "2026-12-16T10:00:00.000Z" }) : json({ error: "Ran out." }, 401);
+      return code === "one-time" ? json({ session: "s-office", expiresAt: EXPIRES_AT }) : json({ error: "Ran out." }, 401);
     }
     const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
     if (auth !== "Bearer token-jane") return json({ error: "unauthorized" }, 401);
@@ -292,7 +294,7 @@ describe("Linker Connect", () => {
     // This computer's server passing the window's requests on signs in the way the iPad app does.
     expect(await connect.sessionOn("https://edit-0000000000000002.linker.example")).toEqual({
       session: "s-office",
-      expiresAt: "2026-12-16T10:00:00.000Z",
+      expiresAt: EXPIRES_AT,
     });
     expect(relay.calls.slice(-2)).toEqual([
       "POST https://edit-0000000000000002.linker.example/api/connect/session",
