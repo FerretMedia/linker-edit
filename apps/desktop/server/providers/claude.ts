@@ -8,7 +8,7 @@ import { CLAUDE_DISALLOWED_RESOLVE_TOOLS, decideToolCall, DELETION_DECLINED, isD
 import { EDITING_RULES, LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NAME } from "../rules.ts";
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import { linkerAccountMcpCommand, linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
-import { shortenToolOutput } from "./shorten.ts";
+import { shortenToolOutput } from "@linker-edit/resolve-mcp/shorten.ts";
 import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
 
 function toolResultText(content: unknown): string {

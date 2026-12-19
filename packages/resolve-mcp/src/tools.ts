@@ -1,5 +1,5 @@
-// Linker-Edit's own Resolve tools, which agents get in the "linker" MCP server. Each runs a script from
-// server/resolve/scripts through Resolve's own MCP server. Nothing here deletes media, bins or projects or
+// Linker-Edit's own Resolve tools, which agents get in the "linker" MCP server and in resolve-mcp. Each runs a script
+// from scripts/ through Resolve's own MCP server. Nothing here deletes media, bins or projects or
 // opens another project.
 import { DESIGN_SCHEMA, DESIGNS_FOLDER, MOTIONS, STOCK, STOCK_NAMES } from "./designs.ts";
 

@@ -5,8 +5,8 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHistory } from "../history/history.ts";
 import type { RawSnapshot } from "../history/model.ts";
-import { ResolveError, type ResolveConnection } from "./connection.ts";
-import { runResolveTool } from "./run.ts";
+import { ResolveError, type ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
+import { runResolveTool } from "./runTool.ts";
 import { readOrigins } from "./versions.ts";
 
 const item = (id: string, start: number, fields: Record<string, unknown> = {}) => ({

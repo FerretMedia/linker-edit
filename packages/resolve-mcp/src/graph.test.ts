@@ -1,8 +1,6 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { build, checkKeys, parseGraph, serialize, withValues, type FusionGraph } from "./graph.ts";
-import { hasLuajit, readMacro } from "./testing.ts";
+import { hasLuajit, readMacro, unwired } from "./testing.ts";
 
 /** A shape on a background that slides in and pulses, its color in the Inspector. */
 const CARD = {
@@ -40,13 +38,7 @@ const graph = (tools: Record<string, unknown>, output = Object.keys(tools).at(-1
 /** Every connection and published input of a macro has its tool, and its output is a tool's. */
 function expectWhole(setting: string) {
   const macro = readMacro(setting);
-  for (const [name, tool] of Object.entries(macro.tools)) {
-    for (const [input, value] of Object.entries(tool.Inputs ?? {})) {
-      if (value.SourceOp) expect(macro.tools[value.SourceOp], `${name}.${input} reads ${value.SourceOp}`).toBeDefined();
-    }
-  }
-  for (const published of Object.values(macro.group.Inputs)) expect(macro.tools[published.SourceOp!], published.SourceOp).toBeDefined();
-  expect(macro.tools[macro.group.Outputs.MainOutput1!.SourceOp!]).toBeDefined();
+  expect(unwired(macro)).toEqual([]);
   return macro;
 }
 
@@ -301,21 +293,5 @@ describe.skipIf(!hasLuajit)("a graph as a macro", () => {
     const clash: FusionGraph = parsed(graph({ Glow: { type: "SoftGlow", inputs: { Gain: { keys: [[0, 0], [9, 1]] } } }, GlowGain: { type: "Blur" } }, "Glow"));
     expect(() => serialize(clash, "LinkerFusion")).toThrow("Rename the tools whose names make GlowGain");
     expect(() => serialize(parsed(graph({ LinkerFusion: { type: "Blur" } })), "LinkerFusion")).toThrow("make LinkerFusion");
-  });
-});
-
-describe.skipIf(!hasLuajit)("the fusion-animation skill's graphs", () => {
-  const skill = path.join(import.meta.dirname, "..", "..", "skills", "fusion-animation");
-  const cheatSheet = fs.readFileSync(path.join(skill, "tools.md"), "utf8");
-  const graphs = fs
-    .readdirSync(skill)
-    .flatMap((file) => [...fs.readFileSync(path.join(skill, file), "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map((block, i) => [`${file} #${i + 1}`, block[1]!] as const));
-
-  it.each(graphs)("%s is a macro Fusion can read, wired whole, with ids from tools.md", (_, json) => {
-    const got = parseGraph(JSON.parse(json));
-    expectWhole(serialize(got, "LinkerFusion").setting);
-    const listed = (id: string) => new RegExp(`(^|[^\\w.])${id.replace(/\./g, "\\.")}($|[^\\w])`, "m").test(cheatSheet) || id === "MediaIn1";
-    const ids = Object.values(got.tools).flatMap((tool) => [tool.type, ...Object.keys(tool.inputs)]);
-    expect(ids.filter((id) => !listed(id))).toEqual([]);
   });
 });

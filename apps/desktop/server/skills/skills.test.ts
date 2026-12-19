@@ -6,8 +6,10 @@ import { BRIEF_TOOLS } from "../collections/tools.ts";
 import { APP_ROOT } from "../config.ts";
 import { GRAPHIC_TOOLS } from "@linker-edit/gimp-mcp/tools.ts";
 import { LIBRARY_TOOLS } from "../library/tools.ts";
-import { STOCK_NAMES } from "../resolve/designs.ts";
-import { RESOLVE_TOOLS } from "../resolve/tools.ts";
+import { STOCK_NAMES } from "@linker-edit/resolve-mcp/designs.ts";
+import { parseGraph, serialize } from "@linker-edit/resolve-mcp/graph.ts";
+import { hasLuajit, readMacro, unwired } from "@linker-edit/resolve-mcp/testing.ts";
+import { RESOLVE_TOOLS } from "@linker-edit/resolve-mcp/tools.ts";
 import { AUTONOMOUS_RULES } from "../rules.ts";
 import { STUDY_TOOLS } from "../study/study.ts";
 import type { ImportedSkill } from "./import.ts";
@@ -234,5 +236,21 @@ describe("the skills Linker-Edit ships", () => {
           ? skills.some((skill) => skill.name === word && skill.kind === kind)
           : !word.includes("_") || (kind === "graphic" ? graphic : video).has(word);
     expect(named.filter((word) => !exists(word))).toEqual([]);
+  });
+});
+
+describe.skipIf(!hasLuajit)("the fusion-animation skill's graphs", () => {
+  const skill = path.join(APP_ROOT, "skills", "fusion-animation");
+  const cheatSheet = fs.readFileSync(path.join(skill, "tools.md"), "utf8");
+  const graphs = fs
+    .readdirSync(skill)
+    .flatMap((file) => [...fs.readFileSync(path.join(skill, file), "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map((block, i) => [`${file} #${i + 1}`, block[1]!] as const));
+
+  it.each(graphs)("%s is a macro Fusion can read, wired whole, with ids from tools.md", (_, json) => {
+    const got = parseGraph(JSON.parse(json));
+    expect(unwired(readMacro(serialize(got, "LinkerFusion").setting))).toEqual([]);
+    const listed = (id: string) => new RegExp(`(^|[^\\w.])${id.replace(/\./g, "\\.")}($|[^\\w])`, "m").test(cheatSheet) || id === "MediaIn1";
+    const ids = Object.values(got.tools).flatMap((tool) => [tool.type, ...Object.keys(tool.inputs)]);
+    expect(ids.filter((id) => !listed(id))).toEqual([]);
   });
 });

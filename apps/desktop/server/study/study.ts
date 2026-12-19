@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { VIDEO } from "../library/scan.ts";
-import { findSilences } from "../resolve/media.ts";
+import { findSilences } from "@linker-edit/resolve-mcp/media.ts";
 import type { TranscriptResult } from "../transcribe/transcriber.ts";
 import type { Transcript, Word } from "../transcribe/whisper.ts";
 import { compareCut, normalize, tokens } from "./compare.ts";

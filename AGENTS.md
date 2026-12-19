@@ -22,13 +22,13 @@ and fight scope creep: do what was asked, minimally and properly.
 
 An npm workspaces monorepo; run `npm` from the root. `apps/` holds the apps,
 `packages/` shared libraries (`packages/drp` reads and patches .drp/.drt
-files), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
+files; `packages/resolve-mcp` drives Resolve: its tools and the Python they
+run), `docs/` plans. The SwiftUI iPad app (`apps/ipad`) is checked only by
 `ipad.yml` CI on a pushed branch: no Swift here. The app, published to npm as
 `linker-edit`, is `apps/desktop`; paths here are in it:
 
 - `server/`: all state (projects, threads, turns, approvals); `/ws` and `/api`
 - `server/providers`: Claude and Codex sessions, and replaying a recorded turn
-- `server/resolve`: the connection to Resolve, its tools, the Python they run
 - `server/agents`: the `linker` MCP server the agents get
 - `server/history`: the edit history, the Resolve project in Git, per turn
 - `server/projects`: projects, threads, and their link to a Resolve project

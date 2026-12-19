@@ -37,11 +37,12 @@ import { createAntigravityInstaller } from "./providers/antigravity-install.ts";
 import { createAntigravitySession } from "./providers/antigravity.ts";
 import { createClaudeSession } from "./providers/claude.ts";
 import { createCodexSession } from "./providers/codex.ts";
-import { applyTimeline, backupProject } from "./resolve/versions.ts";
+import { backupProject } from "@linker-edit/resolve-mcp/backups.ts";
+import { applyTimeline } from "./resolve/versions.ts";
 import { replayQuery } from "./providers/replay.ts";
 import { createRemoteAccess } from "./remote.ts";
-import { createResolveConnection } from "./resolve/connection.ts";
-import { runResolveTool } from "./resolve/run.ts";
+import { createResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
+import { runResolveTool } from "./resolve/runTool.ts";
 import { mainTimelineStills } from "./resolve/stills.ts";
 import { createResolveProjects } from "./resolveProjects.ts";
 import { checkResolve } from "./resolveStatus.ts";
@@ -102,7 +103,7 @@ const antigravityInstaller = fakeAgents
 // puts a stand-in in its place, with the project in the state file it names.
 const resolve = createResolveConnection(
   process.env.LINKER_EDIT_FAKE_RESOLVE
-    ? { command: process.execPath, args: [path.join(APP_ROOT, "server", "resolve", "fixtures", "fakeResolveMcp.mjs")] }
+    ? { command: process.execPath, args: [fileURLToPath(import.meta.resolve("@linker-edit/resolve-mcp/fixtures/fakeResolveMcp.mjs"))] }
     : { command: config.resolveMcp.command },
 );
 process.on("exit", () => resolve.close());

@@ -1,6 +1,6 @@
 import type { ResolveStatus } from "../shared/protocol.ts";
-import { ResolveError, type ResolveConnection } from "./resolve/connection.ts";
-import { MISSING_RESOLVE_MCP } from "./resolve/locate.ts";
+import { ResolveError, type ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
+import { MISSING_RESOLVE_MCP } from "@linker-edit/resolve-mcp/locate.ts";
 
 const BLOCKED_HINT =
   "Resolve answers but refuses edits while the Project Manager or a dialog, such as an update prompt, is open. Open a project and close the dialog in Resolve, then refresh.";

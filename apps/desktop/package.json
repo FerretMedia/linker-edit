@@ -15,7 +15,6 @@
     "build",
     "dist",
     "desktop/preload.cjs",
-    "server/resolve/scripts/*.py",
     "skills",
     "NOTICE",
     "linker-edit.config.example.json"
@@ -56,6 +55,7 @@
   "devDependencies": {
     "@linker-edit/figma-mcp": "*",
     "@linker-edit/gimp-mcp": "*",
+    "@linker-edit/resolve-mcp": "*",
     "@lucide/svelte": "^1.67.0",
     "@playwright/test": "^1.65.0",
     "@sveltejs/adapter-static": "^4.0.1",

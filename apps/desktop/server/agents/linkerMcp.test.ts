@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { isBriefTool } from "../collections/tools.ts";
 import { FIGMA_TOOLS } from "@linker-edit/figma-mcp/tools.ts";
 import { GRAPHIC_TOOLS } from "@linker-edit/gimp-mcp/tools.ts";
-import { findResolveTool, RESOLVE_TOOLS } from "../resolve/tools.ts";
+import { findResolveTool, RESOLVE_TOOLS } from "@linker-edit/resolve-mcp/tools.ts";
 
 const SERVER = path.join(import.meta.dirname, "linkerMcp.ts");
 const README = path.join(import.meta.dirname, "..", "..", "..", "..", "README.md");

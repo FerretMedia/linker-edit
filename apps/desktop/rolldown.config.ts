@@ -1,11 +1,13 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "rolldown";
 import pkg from "./package.json" with { type: "json" };
 
 const external = Object.keys(pkg.dependencies).map((name) => new RegExp(`^${name}(/|$)`));
 
-// The GIMP worker runs bridge.py, and the Figma plugin is written from its source, from next to the bundle they're in.
+// The GIMP worker runs bridge.py, the Figma plugin is written from its source, and Resolve is sent the Python scripts,
+// from next to the bundle they're in.
 const assets = {
   name: "assets",
   writeBundle() {
@@ -13,6 +15,7 @@ const assets = {
     fs.copyFileSync(from("@linker-edit/gimp-mcp/bridge.py"), "dist/bridge.py");
     fs.mkdirSync("dist/plugin", { recursive: true });
     for (const file of ["code.ts", "ui.html"]) fs.copyFileSync(from(`@linker-edit/figma-mcp/plugin/${file}`), `dist/plugin/${file}`);
+    fs.cpSync(path.dirname(from("@linker-edit/resolve-mcp/scripts/common.py")), "dist/scripts", { recursive: true });
   },
 };
 

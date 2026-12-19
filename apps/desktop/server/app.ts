@@ -92,8 +92,9 @@ import type { OpenedProject, OpenOptions, ResolveProjects } from "./resolveProje
 import { isAutoSettleDays, isFollowUp, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
 import { withFormatWarning } from "./resolve/format.ts";
-import { APP_TOOLS, findResolveTool, refusedInVisit } from "./resolve/tools.ts";
-import { readOrigins, replacedCopyBackup, type Applied } from "./resolve/versions.ts";
+import { APP_TOOLS, findResolveTool, refusedInVisit } from "@linker-edit/resolve-mcp/tools.ts";
+import { replacedCopyBackup } from "@linker-edit/resolve-mcp/backups.ts";
+import { readOrigins, type Applied } from "./resolve/versions.ts";
 import { LINKER_MCP_NAME, PROJECT_NOTES_FILE, readProjectFile, writeProjectFile } from "./rules.ts";
 import type { StorageService } from "./storage/storage.ts";
 import { createThread, DEFAULT_TITLE, type Thread } from "./thread.ts";

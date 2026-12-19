@@ -1,5 +1,5 @@
 // The library inside the app: the page's messages, and the agents' tools against the stand-in Resolve
-// (server/resolve/fixtures/DaVinciResolveScript.py), running Linker-Edit's real scripts.
+// (resolve-mcp's fixtures/DaVinciResolveScript.py), running Linker-Edit's real scripts.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -7,13 +7,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { LibraryView, ResolveStatus, ServerMessage } from "../../shared/protocol.ts";
 import { createApp, type AppOptions } from "../app.ts";
 import { memoryProjectStore, workspaceProject } from "../projects/testing.ts";
-import { runResolveTool } from "../resolve/run.ts";
-import { hasPython, pythonConnection } from "../resolve/testing.ts";
+import { runResolveTool } from "../resolve/runTool.ts";
+import { FAKE_RESOLVE_MODULE, hasPython, pythonConnection } from "@linker-edit/resolve-mcp/testing.ts";
 import { memoryLibraryStore, projectFolders } from "./folders.ts";
 import { createLibrary } from "./library.ts";
 import type { ProbeFile } from "./scan.ts";
 
-const FAKE = fs.readFileSync(path.join(import.meta.dirname, "..", "resolve", "fixtures", "DaVinciResolveScript.py"), "utf8");
 const temp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `linker-edit-library-app-${name}-`));
 const probe: ProbeFile = async () => ({ duration: 30, channels: 2, loudness: -14 });
 
@@ -178,7 +177,7 @@ describe.skipIf(!hasPython)("the library's agent tools with the stand-in Resolve
         media: { name: "Master", clips: [], folders: [{ name: "Music", clips: [{ id: "m-song", name: "Song.wav", path: song, props: { Type: "Audio" } }] }] },
       }),
     );
-    const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
+    const connection = pythonConnection(FAKE_RESOLVE_MODULE, { FAKE_RESOLVE: stateFile });
     const calls = () =>
       fs.existsSync(`${stateFile}.log`) ? fs.readFileSync(`${stateFile}.log`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown[]) : [];
     const backups: string[] = [];
@@ -260,7 +259,7 @@ describe.skipIf(!hasPython)("the library's agent tools with the stand-in Resolve
         media: { name: "Master", clips: [{ id: "m-ete", name: nfc("Été.wav"), path: nfc(ete), props: { Type: "Audio" } }], folders: [] },
       }),
     );
-    const connection = pythonConnection(FAKE, { FAKE_RESOLVE: stateFile });
+    const connection = pythonConnection(FAKE_RESOLVE_MODULE, { FAKE_RESOLVE: stateFile });
     const { app, send, library, turnStarted, endTurn } = setup({
       resolveTools: (tool, input, dir) => runResolveTool(connection, tool, input, { dir }),
       backupProject: async (dir) => path.join(dir, "backups", "1.drp"),

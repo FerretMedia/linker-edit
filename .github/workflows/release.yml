@@ -229,6 +229,8 @@ jobs:
             key: MIRROR_KEY_GIMP_MCP
           - package: figma-mcp
             key: MIRROR_KEY_FIGMA_MCP
+          - package: resolve-mcp
+            key: MIRROR_KEY_RESOLVE_MCP
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PACKAGE: packages/${{ matrix.package }}

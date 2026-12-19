@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ResolveError } from "./resolve/connection.ts";
-import { fakeConnection } from "./resolve/testing.ts";
+import { ResolveError } from "@linker-edit/resolve-mcp/connection.ts";
+import { fakeConnection } from "@linker-edit/resolve-mcp/testing.ts";
 import { checkResolve, statusFromProbe } from "./resolveStatus.ts";
 
 const connected = {

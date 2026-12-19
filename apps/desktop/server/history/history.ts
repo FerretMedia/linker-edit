@@ -8,7 +8,7 @@ import { isGraphicWrite, isResolveWrite } from "../policy.ts";
 import { AGENTS, PROVIDERS } from "../providers/agents.ts";
 import { PROJECT_FILE } from "../projects/store.ts";
 import { PROJECT_NOTES_FILE, SCRIPT_FILE } from "../rules.ts";
-import type { ResolveConnection } from "../resolve/connection.ts";
+import type { ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
 import { describeChanges, timelineStrips } from "./diff.ts";
 import { mediaType, playableTimeline } from "./playable.ts";
 import {

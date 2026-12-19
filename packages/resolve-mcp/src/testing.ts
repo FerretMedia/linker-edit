@@ -2,11 +2,14 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { BootOptions } from "./boot.ts";
 import { parseScriptResult, scriptSource, type ResolveConnection } from "./connection.ts";
-import type { StartOptions } from "./start.ts";
 
 export const PYTHON = process.platform === "win32" ? "python" : "python3";
 export const hasPython = spawnSync(PYTHON, ["--version"]).status === 0;
+
+/** The stand-in DaVinciResolveScript module: a project in the JSON file FAKE_RESOLVE names, and a log of its calls. */
+export const FAKE_RESOLVE_MODULE = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "DaVinciResolveScript.py"), "utf8");
 
 // Plays the part of Resolve's run_script: sets `resolve` and `project` from a stand-in scripting module,
 // runs the script and prints {"result": …} or {"error": traceback}, as Resolve's MCP server answers.
@@ -46,7 +49,7 @@ export function pythonConnection(module: string, env: Record<string, string> = {
   };
 }
 
-export const RESOLVE_IS_UP: StartOptions = { processes: async () => ({ resolve: 900, scriptServer: true }) };
+export const RESOLVE_IS_UP: BootOptions = { processes: async () => ({ resolve: 900, scriptServer: true }) };
 
 export interface FakeResolve {
   /** A ResolveMCP tool other than run_script; returns its text. */
@@ -129,4 +132,14 @@ export function readMacro(setting: string) {
   /** The spline that animates an input. */
   const spline = (tool: string, name: string) => tools[tools[tool]!.Inputs![name]!.SourceOp!]!;
   return { active: file.ActiveTool, group, tools, input, keys, spline };
+}
+
+/** What a macro's connections, published inputs and output read that isn't one of its tools: nothing when it's wired whole. */
+export function unwired({ tools, group }: ReturnType<typeof readMacro>): string[] {
+  const reads = [
+    ...Object.entries(tools).flatMap(([name, tool]) => Object.entries(tool.Inputs ?? {}).flatMap(([input, value]) => (value.SourceOp ? [[`${name}.${input}`, value.SourceOp]] : []))),
+    ...Object.entries(group.Inputs).map(([name, published]) => [`published ${name}`, published.SourceOp]),
+    ["the output", group.Outputs.MainOutput1?.SourceOp],
+  ];
+  return reads.filter(([, tool]) => !tool || !tools[tool]).map(([where, tool]) => `${where} reads ${tool}`);
 }

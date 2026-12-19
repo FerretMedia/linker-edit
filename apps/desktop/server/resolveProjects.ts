@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import type { LocalLink, ResolveDatabase, ResolveLibrary, ResolveLink } from "../shared/protocol.ts";
-import { ResolveError, type ResolveConnection } from "./resolve/connection.ts";
+import { ResolveError, type ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
 import { startResolve, type StartOptions } from "./resolve/start.ts";
 
-// The scripts are server/resolve/scripts/list_projects.py, open_project.py, create_project.py, export_project.py and
+// The scripts are resolve-mcp's scripts/list_projects.py, open_project.py, create_project.py, export_project.py and
 // relink_clips.py.
 
 export interface OpenedProject {

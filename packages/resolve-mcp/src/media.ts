@@ -1,7 +1,16 @@
-// Work on media files that needs no Resolve: silences and frames, with the ffmpeg Linker-Edit ships.
+// Work on media files that needs no Resolve: silences and frames, with ffmpeg.
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+
+export function ffmpegOnPath(): string {
+  const names = process.platform === "win32" ? ["ffmpeg.exe", "ffmpeg"] : ["ffmpeg"];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    const found = dir && names.map((name) => path.join(dir, name)).find((file) => fs.existsSync(file));
+    if (found) return found;
+  }
+  throw new Error("This needs ffmpeg, and there is none on this computer's PATH. Install ffmpeg (https://ffmpeg.org/download.html) so it's on the PATH, then start your agent again.");
+}
 
 function run(ffmpeg: string, args: string[], timeout = 10 * 60_000): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve) => {
