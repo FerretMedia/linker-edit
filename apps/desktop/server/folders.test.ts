@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { browseFolders, expandHome, listRoots } from "./folders.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-folders-"));
@@ -33,6 +33,24 @@ describe("browseFolders", () => {
     ]);
     expect(listing.roots.length).toBeGreaterThan(0);
   });
+
+  it("doesn't wait for a folder on a disk that doesn't answer, such as a network mount, nor ask it again meanwhile", async () => {
+    const stat = fs.promises.stat;
+    let unanswered = 0;
+    vi.spyOn(fs.promises, "stat").mockImplementation(((file: string) => {
+      if (!file.includes("b-roll")) return stat(file);
+      unanswered++;
+      return new Promise(() => {});
+    }) as typeof stat);
+    try {
+      const [{ entries }] = await Promise.all([browseFolders(root), browseFolders(root)]);
+      expect(entries.find(({ name }) => name === "b-roll")).toEqual({ name: "b-roll", isProject: false });
+      expect(entries.find(({ name }) => name === "Promo")).toEqual({ name: "Promo", isProject: true });
+      expect(unanswered).toBe(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 5000);
 
   it("starts in the home folder for an empty path and expands ~", async () => {
     expect((await browseFolders("", root)).dir).toBe(root + path.sep);
