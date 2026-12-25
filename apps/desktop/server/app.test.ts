@@ -3649,3 +3649,96 @@ describe("graphic design projects", () => {
     }
   });
 });
+
+describe("chats in memory", () => {
+  const items = [{ id: "1", kind: "user" as const, text: "cut it" }];
+  const other = savedThread({ id: "thread-2", items: [{ id: "2", kind: "user", text: "grade it" }] });
+
+  function counted(threads: SavedThread[]) {
+    const store = memoryProjectStore([{ project: workspaceProject, threads }]);
+    const reads: string[] = [];
+    const { readItems, saveThread } = store;
+    store.readItems = (project, threadId) => {
+      reads.push(threadId);
+      return readItems(project, threadId);
+    };
+    return { store, reads, saveThread };
+  }
+
+  it("reads a chat when it's opened, and again after a minute without anyone looking at it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, reads } = counted([savedThread({ items }), other]);
+      const { client, send } = setupWith({ store });
+      send({ type: "select_thread", threadId: "thread-1" });
+      reads.length = 0;
+      await vi.advanceTimersByTimeAsync(130_000);
+      send({ type: "select_thread", threadId: "thread-1" });
+      expect(reads).toEqual([]);
+
+      send({ type: "select_thread", threadId: "thread-2" });
+      await vi.advanceTimersByTimeAsync(130_000);
+      reads.length = 0;
+      send({ type: "select_thread", threadId: "thread-1" });
+      expect(reads).toEqual(["thread-1"]);
+      expect(client.state.items).toEqual(items);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a chat while its turn runs or its last save failed, though nobody looks at it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, saveThread } = counted([savedThread({ items }), other]);
+      const hold = gate();
+      const { client, send, allDone } = setupWith({ store }, async (sink) => {
+        sink.upsert({ id: "a1", kind: "assistant", text: "Working" });
+        await hold.opened;
+        sink.upsert({ id: "a1", kind: "assistant", text: "Done" });
+      });
+      send({ type: "select_thread", threadId: "thread-1" });
+      send({ type: "send", text: "tighter" });
+      await client.until((state) => state.items.some((item) => item.id === "a1"));
+      send({ type: "select_thread", threadId: "thread-2" });
+      store.saveThread = () => false;
+      await vi.advanceTimersByTimeAsync(130_000);
+      hold.open();
+      await allDone();
+      await vi.advanceTimersByTimeAsync(130_000);
+      send({ type: "select_thread", threadId: "thread-1" });
+      expect(client.state.items).toMatchObject([{ text: "cut it" }, { text: "tighter" }, { id: "a1", text: "Done" }]);
+
+      // The next save that works has all of it.
+      store.saveThread = saveThread;
+      send({ type: "pin_thread", threadId: "thread-1", pinned: true });
+      expect(store.threads.get("workspace")!.get("thread-1")!.items).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when a chat can't be read, sends nothing in it, and opens it once it can", async () => {
+    const { store } = counted([savedThread({ items }), other]);
+    const { readItems } = store;
+    store.readItems = (project, threadId) => {
+      if (threadId === "thread-1") throw new Error("This chat can't be read");
+      return readItems(project, threadId);
+    };
+    const { app, client, send, prompts } = setupWith({ store });
+    send({ type: "select_thread", threadId: "thread-1" });
+    expect(client.state.items).toMatchObject([{ kind: "notice", tone: "error", text: "This chat can't be read" }]);
+    send({ type: "send", text: "tighter" });
+    await vi.waitFor(() => expect(client.refused).toEqual(["tighter"]));
+    send({ type: "set_provider", provider: "codex" });
+    expect(client.state.provider).toBe("claude");
+    expect(client.toasts).toEqual(["This chat can't be read", "This chat can't be read"]);
+    const read = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_thread", arguments: { threadId: "thread-1" } } };
+    expect(await answer(app.control, read)).toMatchObject({ result: { isError: true } });
+    expect(prompts).toEqual([]);
+
+    store.readItems = readItems;
+    send({ type: "select_thread", threadId: "thread-1" });
+    expect(client.state.items).toEqual(items);
+  });
+});

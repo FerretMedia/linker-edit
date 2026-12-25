@@ -23,6 +23,11 @@ export interface SavedThread extends Omit<ThreadSidebarState, "createdAt">, Mode
   archivedAt: string | null;
 }
 
+/** A thread as the store finds it: items is null while its chat is only in its file. */
+export interface StoredThread extends Omit<SavedThread, "items"> {
+  items: ChatItem[] | null;
+}
+
 export interface SavedProject {
   /** This machine's id for the project; it isn't in the project's own files. */
   id: string;
@@ -71,7 +76,7 @@ export const NEW_THREAD_SIDEBAR: Omit<ThreadSidebarState, "createdAt"> = {
 };
 
 /** A saved thread with every sidebar field set, whatever version of Linker-Edit wrote it. */
-function withSidebarFields(thread: SavedThread): SavedThread {
+function withSidebarFields(thread: StoredThread): StoredThread {
   const loaded = { ...thread };
   for (const key of Object.keys(NEW_THREAD_SIDEBAR) as (keyof typeof NEW_THREAD_SIDEBAR)[]) {
     const value = loaded[key];
@@ -93,20 +98,23 @@ export interface ProjectStore {
   /** This computer's projects folder, where new projects go unless they're given another. */
   root: string;
   /** Every project with its threads, in the order they were added. */
-  load(): { project: SavedProject; threads: SavedThread[] }[];
+  load(): { project: SavedProject; threads: StoredThread[] }[];
   /** A new folder for a new project, in parent, or else in the store's root. */
   create(project: Omit<SavedProject, "id" | "dir" | "icon" | "pinned" | "archived"> & Partial<Pick<SavedProject, "icon">>, parent?: string): SavedProject;
   /**
    * Registers a folder that already has a linker-edit.json, with the threads it has. mirrored says this computer keeps
    * it in sync with its folder on Google Drive; linker-edit.json stays as it is.
    */
-  adopt(dir: string, options?: { mirrored?: boolean }): { project: SavedProject; threads: SavedThread[] };
+  adopt(dir: string, options?: { mirrored?: boolean }): { project: SavedProject; threads: StoredThread[] };
   saveProject(project: SavedProject): void;
   /** The project as its files say now, after another computer's linker-edit.json came down from Drive. */
   reload(project: SavedProject): SavedProject;
   /** Only forgets the project; its folder stays. */
   removeProject(id: string): void;
-  saveThread(project: SavedProject, thread: SavedThread): void;
+  /** Null items keep the chat its file has. False when it couldn't be saved. */
+  saveThread(project: SavedProject, thread: StoredThread): boolean;
+  /** A thread's chat, from its file. Throws when that can't be read. */
+  readItems(project: SavedProject, threadId: string): ChatItem[];
   deleteThread(project: SavedProject, threadId: string): void;
 }
 
@@ -191,6 +199,43 @@ function readJson<T>(file: string): T | null {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
+  }
+}
+
+interface ThreadFile {
+  version?: unknown;
+  thread?: StoredThread;
+}
+
+const ENDS_BYTES = 4096;
+const CHAT_START = '\n    "items": ';
+const CHAT_END = "\n    ]";
+
+/**
+ * A thread file without its chat (null items), from the file's first and last few KB. writeJson puts each of a thread's
+ * fields on a line indented by four, a string can't hold a line break, and every version writes context right after the
+ * chat, so these marks are the chat's own ends. Null for a file laid out in any other way, or with an empty chat.
+ */
+function readThreadEnds(file: string): ThreadFile | null {
+  const fd = fs.openSync(file, "r");
+  try {
+    const { size } = fs.fstatSync(fd);
+    const read = (from: number) => {
+      const buffer = Buffer.alloc(Math.min(ENDS_BYTES, size));
+      return buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, from));
+    };
+    const tailAt = Math.max(0, size - ENDS_BYTES);
+    const head = read(0);
+    const tail = read(tailAt);
+    const start = head.indexOf(`${CHAT_START}[\n`);
+    const end = tail.lastIndexOf(`${CHAT_END},\n    "context": `);
+    if (start === -1 || end === -1 || tailAt + end <= start) return null;
+    return JSON.parse(`${head.toString("utf8", 0, start)}${CHAT_START}null${tail.toString("utf8", end + CHAT_END.length)}`) as ThreadFile;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -335,8 +380,9 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     }
   }
 
-  function readThreads(dir: string): SavedThread[] {
-    const threads: SavedThread[] = [];
+  /** The threads without their chats, which stay in their files until they're opened. */
+  function readThreads(dir: string): StoredThread[] {
+    const threads: StoredThread[] = [];
     const legacy = migrateLegacyChat(dir);
     let names: string[] = [];
     try {
@@ -346,14 +392,33 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     }
     for (const name of names) {
       try {
-        const saved = readJson<{ version?: unknown; thread?: SavedThread }>(path.join(threadsDir(dir), name));
-        if (saved?.version === VERSION && saved.thread) threads.push(withSidebarFields(saved.thread));
+        const file = path.join(threadsDir(dir), name);
+        const inPlace = (saved: ThreadFile | null) => name === `${saved?.thread?.id}.json`;
+        const ends = readThreadEnds(file);
+        const saved = inPlace(ends) ? ends : readJson<ThreadFile>(file);
+        if (saved?.version !== VERSION || !saved.thread) continue;
+        const { items } = saved.thread;
+        // A copy under another name keeps its chat in memory: readItems would find the original's.
+        threads.push(withSidebarFields({ ...saved.thread, items: Array.isArray(items) && (!inPlace(saved) || !items.length) ? items : null }));
       } catch (error) {
         onError(error);
       }
     }
     if (legacy && !threads.some((thread) => thread.id === legacy.id)) threads.push(legacy);
     return threads;
+  }
+
+  function readItems(project: SavedProject, threadId: string): ChatItem[] {
+    const file = threadFile(project.dir, threadId);
+    let saved: ThreadFile | null;
+    try {
+      saved = readJson<ThreadFile>(file);
+    } catch (error) {
+      throw new Error(`This chat can't be read from ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    if (!saved) throw new Error(`This chat's file is gone: ${file}`);
+    if (saved.version !== VERSION || !Array.isArray(saved.thread?.items)) throw new Error(`This chat's file is damaged or from another Linker-Edit version: ${file}`);
+    return saved.thread.items;
   }
 
   function saveProject(project: SavedProject) {
@@ -439,11 +504,15 @@ export function fileProjectStore(options: { root: string; legacyDir: string; onE
     saveThread(project, thread) {
       try {
         prepare(project.dir);
-        writeJson(threadFile(project.dir, thread.id), { version: VERSION, thread });
+        // The chat stays between the fields before it and context: see readThreadEnds.
+        writeJson(threadFile(project.dir, thread.id), { version: VERSION, thread: { ...thread, items: thread.items ?? readItems(project, thread.id) } });
+        return true;
       } catch (error) {
         onError(error);
+        return false;
       }
     },
+    readItems,
     deleteThread(project, threadId) {
       try {
         fs.rmSync(threadFile(project.dir, threadId), { force: true });
