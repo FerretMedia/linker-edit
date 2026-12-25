@@ -27,6 +27,9 @@ const thread = (fields: Partial<SavedThread> = {}): SavedThread => ({
   ...fields,
 });
 
+/** As load() finds it: the chat is still in its file. */
+const listed = (fields: Partial<SavedThread> = {}) => ({ ...thread(fields), items: null });
+
 describe("fileProjectStore", () => {
   it("makes the old workspace the first project, in place, with its chat as the first thread", () => {
     const { legacyDir, root, open } = setup();
@@ -70,8 +73,8 @@ describe("fileProjectStore", () => {
 
     const loaded = open().load();
     expect(loaded).toEqual([
-      { project: a, threads: [thread()] },
-      { project: c, threads: [thread()] },
+      { project: a, threads: [listed()] },
+      { project: c, threads: [listed()] },
     ]);
     expect([b.dir, d.dir].filter((dir) => fs.existsSync(path.join(dir, "linker-edit.json")))).toEqual([b.dir, d.dir]);
   });
@@ -183,7 +186,7 @@ describe("fileProjectStore", () => {
 
     const loaded = open().load();
     expect(loaded.map(({ project }) => project.dir)).toEqual([a.dir]);
-    expect(loaded[0]!.threads).toEqual([thread()]);
+    expect(loaded[0]!.threads).toEqual([listed()]);
     expect(fs.readdirSync(root).filter((name) => name.startsWith("projects.json.bad-"))).toHaveLength(1);
     expect(String(errors[0])).toMatch(/rebuilt from the folders/);
     // The rebuilt list is a good one: the next start reads it as it is.
@@ -196,7 +199,7 @@ describe("fileProjectStore", () => {
     const project = store.create({ name: "Doc", kind: "video", link: null, local: {} });
     store.saveThread(project, thread());
     fs.writeFileSync(path.join(project.dir, ".linker-edit", "threads", "t2.json"), '{"version": 1, "thread": {');
-    expect(open().load()[0]!.threads).toEqual([thread()]);
+    expect(open().load()[0]!.threads).toEqual([listed()]);
     expect(errors).toHaveLength(1);
   });
   it("keeps the sidebar fields: a thread's pin, settle, snooze and read times, a project's icon, pin and archive", () => {
@@ -218,7 +221,7 @@ describe("fileProjectStore", () => {
     store.saveProject({ ...project, icon, pinned: true, archived: true });
 
     const loaded = open().load()[0]!;
-    expect(loaded.threads).toEqual([thread(sidebar)]);
+    expect(loaded.threads).toEqual([listed(sidebar)]);
     expect(loaded.project).toMatchObject({ icon, pinned: true, archived: true });
     // The icon goes with the project; the pin and archive are this machine's.
     expect(JSON.parse(fs.readFileSync(path.join(project.dir, "linker-edit.json"), "utf8"))).toMatchObject({ icon });
@@ -237,5 +240,84 @@ describe("fileProjectStore", () => {
     const loaded = open().load()[0]!;
     expect(loaded.threads).toEqual([{ ...old, ...NEW_THREAD_SIDEBAR }]);
     expect(loaded.project).toMatchObject({ name: "Old", icon: null, pinned: false, archived: false });
+  });
+});
+
+describe("a chat left in its file", () => {
+  // Far over what load reads of a file; its text looks like the marks load looks for.
+  const said = (text: string) => ({ id: text, kind: "user" as const, text: `${text} ✂️\n    ],\n    "context": null` });
+  const items = Array.from({ length: 200 }, (_, i) => said(`message ${i}`));
+
+  function saved(fields: Partial<SavedThread> = {}) {
+    const { open, errors } = setup();
+    const store = open();
+    const project = store.create({ name: "Doc", kind: "video", link: null, local: {} });
+    store.saveThread(project, thread({ items, ...fields }));
+    const dir = path.join(project.dir, ".linker-edit", "threads");
+    const file = path.join(dir, "t1.json");
+    return { open, errors, store, project, dir, file, text: () => fs.readFileSync(file, "utf8"), threads: () => open().load()[0]!.threads };
+  }
+
+  it("lists the thread whole but for its chat, however the file is laid out", () => {
+    const queue = [{ id: "q", text: "x".repeat(10_000) }];
+    for (const fields of [{}, { title: "é✂️".repeat(3000) }, { queue }]) {
+      const { store, project, file, text, threads, errors } = saved(fields);
+      expect(threads()).toEqual([listed(fields)]);
+      expect(store.readItems(project, "t1")).toEqual(items);
+      fs.writeFileSync(file, JSON.stringify(JSON.parse(text())));
+      expect(threads()).toEqual([listed(fields)]);
+      expect(errors).toEqual([]);
+    }
+  });
+
+  it("isn't read at the start, and a damaged one is never written over", () => {
+    const { store, project, file, text, threads, errors } = saved();
+    const damaged = text().replace("message 100", "message \0\n");
+    fs.writeFileSync(file, damaged);
+    // Were load to parse the chat, the thread would be skipped.
+    expect(threads()).toEqual([listed()]);
+    expect(() => store.readItems(project, "t1")).toThrow(/can't be read from .*t1\.json/);
+    expect(store.saveThread(project, listed({ title: "Renamed" }))).toBe(false);
+    expect(text()).toBe(damaged);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("isn't written over after a newer version took the file, or brought back once the file is gone", () => {
+    const { store, project, file, text, threads } = saved();
+    const newer = text().replace('"version": 1', '"version": 2');
+    fs.writeFileSync(file, newer);
+    expect(threads()).toEqual([]);
+    expect(store.saveThread(project, listed())).toBe(false);
+    expect(text()).toBe(newer);
+
+    fs.rmSync(file);
+    expect(() => store.readItems(project, "t1")).toThrow(/gone/);
+    expect(store.saveThread(project, listed())).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("keeps what another Linker-Edit added to it when only the sidebar changes", () => {
+    const { open, store, project, threads } = saved();
+    const more = [...items, said("from the other one")];
+    open().saveThread(project, thread({ items: more }));
+    expect(store.saveThread(project, listed({ pinnedAt: "2026-11-10T09:00:00.000Z" }))).toBe(true);
+    expect(store.readItems(project, "t1")).toEqual(more);
+    expect(threads()).toEqual([listed({ pinnedAt: "2026-11-10T09:00:00.000Z" })]);
+  });
+
+  it("survives a save cut off midway, and skips a file cut short", () => {
+    const { dir, file, text, threads, errors } = saved();
+    fs.writeFileSync(`${file}.tmp`, text().slice(0, 9000));
+    expect(threads()).toEqual([listed()]);
+    fs.writeFileSync(path.join(dir, "t2.json"), text().slice(0, 9000));
+    fs.writeFileSync(path.join(dir, "t3.json"), "");
+    expect(threads()).toEqual([listed()]);
+    expect(errors).toHaveLength(2);
+  });
+
+  it("comes along at the start when the file is a copy under another name", () => {
+    const { dir, file, threads } = saved();
+    fs.renameSync(file, path.join(dir, "t1 (copy).json"));
+    expect(threads()).toEqual([thread({ items })]);
   });
 });

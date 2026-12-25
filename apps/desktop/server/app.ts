@@ -76,7 +76,7 @@ import {
   type ProjectCollection,
   type ProjectStore,
   type SavedProject,
-  type SavedThread,
+  type StoredThread,
 } from "./projects/store.ts";
 import { folderName } from "../shared/folder-name.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
@@ -427,7 +427,7 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
+  function addProject(saved: SavedProject, savedThreads: StoredThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
     const { panels, worksIn } = PROJECT_KINDS[saved.kind];
@@ -447,7 +447,7 @@ export function createApp(options: AppOptions) {
     if (saved.drive && saved.mirrored) options.driveSync?.start(saved.id, saved.dir, saved.drive);
   }
 
-  function addThread(projectId: string, saved: SavedThread): Thread {
+  function addThread(projectId: string, saved: StoredThread): Thread {
     // Held, not looked up: a turn still winding down after its project was removed saves into its folder.
     const project = projects.get(projectId)!;
     const thread = createThread(saved, {
@@ -516,6 +516,7 @@ export function createApp(options: AppOptions) {
         }
       },
       persist: (record) => store.saveThread(project.saved, record),
+      readItems: () => store.readItems(project.saved, saved.id),
       refreshResolve: () => void refreshResolve(),
     });
     threads.set(saved.id, { thread, projectId });
@@ -1159,7 +1160,10 @@ export function createApp(options: AppOptions) {
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
     if (!view) return;
-    const items = view.threadId ? (threads.get(view.threadId)?.thread.items ?? []) : [];
+    const thread = view.threadId ? threads.get(view.threadId)?.thread : undefined;
+    const problem = thread?.chatProblem() ?? null;
+    // Shown, never saved: the file may be readable again later.
+    const items: ChatItem[] = problem === null ? (thread?.items ?? []) : [{ id: "unreadable", kind: "notice", text: problem, tone: "error" }];
     const fields = metaFields(metaFor(view.threadId), new Map());
     sentMeta.set(client, fields);
     client.send(`{"type":"snapshot","state":${jsonObject([...fields, ["items", JSON.stringify(items)]])}}`);
@@ -1410,7 +1414,7 @@ export function createApp(options: AppOptions) {
     sendMeta();
     // The thread the user approved it from learns from the edit, when the project has a brief to learn into.
     const viewed = threads.get(clients.get(client)?.threadId ?? "");
-    const learner = viewed?.projectId === projectId && collections.get(project.saved.collection?.id ?? "") ? viewed.thread : null;
+    const learner = viewed?.projectId === projectId && collections.get(project.saved.collection?.id ?? "") && viewed.thread.chatProblem() === null ? viewed.thread : null;
     let learn: string | null = null;
     try {
       await refreshResolve();
@@ -2832,6 +2836,13 @@ export function createApp(options: AppOptions) {
   settleQuietThreads();
   // Unref'd: it never keeps a server, or a test, from exiting.
   setInterval(() => settleQuietThreads(), 60_000).unref();
+
+  /** Chats that no client shows leave memory; their files have them. */
+  function letChatsGo() {
+    const shown = new Set([...clients.values()].map((view) => view.threadId));
+    for (const [id, { thread }] of threads) if (!shown.has(id)) thread.letGo();
+  }
+  setInterval(letChatsGo, 60_000).unref();
 
   function updateProjectSidebar(projectId: string, changes: ProjectSidebarChanges) {
     const project = projects.get(projectId);
