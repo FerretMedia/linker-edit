@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { connectFakePlugin, type FakePlugin } from "@linker-edit/figma-mcp/fakePlugin.ts";
+import { E2E_DIR, PORTS } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server a recorded design turn; the server writes the Figma plugin, with the token a
 // plugin needs, next to its config.
-const dir = path.join(os.tmpdir(), "linker-edit-e2e");
-const port = 4399;
+const dir = E2E_DIR;
+const port = PORTS.app;
 
 let plugin: FakePlugin | undefined;
 test.afterEach(async () => plugin?.close());

@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_DIR } from "./place.ts";
 
-// playwright.config.ts puts a music folder with Tone.wav at <tmp>/linker-edit-e2e/music.
-const music = path.join(os.tmpdir(), "linker-edit-e2e", "music");
+// playwright.config.ts puts a music folder with Tone.wav at E2E_DIR/music.
+const music = path.join(E2E_DIR, "music");
 
 test("a music folder is added to the library, read, played and starred", async ({ page }) => {
   await page.goto("/");
@@ -58,7 +58,7 @@ test("a music folder is added to the library, read, played and starred", async (
 });
 
 test("an assets folder is sorted into a folder for each kind, checked, then added at once", async ({ page }) => {
-  const assets = path.join(os.tmpdir(), "linker-edit-e2e", "video-editing");
+  const assets = path.join(E2E_DIR, "video-editing");
   await page.goto("/#library");
   await expect(page.getByRole("heading", { name: "Universal library" })).toBeVisible();
 
