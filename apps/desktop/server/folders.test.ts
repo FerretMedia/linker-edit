@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { browseFolders, expandHome, listRoots } from "./folders.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-folders-"));
@@ -39,6 +39,19 @@ describe("browseFolders", () => {
     expect((await browseFolders(`~${path.sep}Promo`, root)).dir).toBe(path.join(root, "Promo") + path.sep);
     expect((await browseFolders("~", root)).home).toBe(root + path.sep);
   });
+
+  it("lists a network folder that's slow to answer without waiting for it", async () => {
+    const stat = fs.promises.stat;
+    const slow = path.join(root, "b-roll", "linker-edit.json");
+    const spy = vi.spyOn(fs.promises, "stat").mockImplementation(((file: fs.PathLike) => (file === slow ? new Promise(() => {}) : stat(file))) as typeof stat);
+    try {
+      const { entries } = await browseFolders(root);
+      expect(entries.find((entry) => entry.name === "b-roll")).toEqual({ name: "b-roll", isProject: false });
+      expect(entries.find((entry) => entry.name === "Promo")).toEqual({ name: "Promo", isProject: true });
+    } finally {
+      spy.mockRestore();
+    }
+  }, 3_000);
 
   it("refuses relative paths and says when a folder is missing or a file", async () => {
     await expect(browseFolders("Promo", root)).rejects.toThrow(/Start the path/);
