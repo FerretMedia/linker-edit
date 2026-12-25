@@ -26,6 +26,7 @@ import type {
   Question,
   ResolveDatabase,
   ResolveLibrary,
+  ResolveLink,
   ResolveStatus,
   ServerMessage,
   VideoBrief,
@@ -35,6 +36,8 @@ import { answer } from "./control.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { createFigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
 import { connectFakePlugin } from "@linker-edit/figma-mcp/fakePlugin.ts";
+import { ResolveError } from "@linker-edit/resolve-mcp/connection.ts";
+import { fakeConnection } from "@linker-edit/resolve-mcp/testing.ts";
 import { GIMP_DOWNLOAD_URL } from "@linker-edit/gimp-mcp/find.ts";
 import type { Gimp } from "@linker-edit/gimp-mcp/gimp.ts";
 import type { GraphicProject } from "@linker-edit/gimp-mcp/tools.ts";
@@ -52,7 +55,7 @@ import { createLinkerRelay } from "./linkerTools.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
-import type { ResolveCheck } from "./resolveStatus.ts";
+import { checkResolve, type ResolveCheck } from "./resolveStatus.ts";
 import { writeBrief } from "./projects/brief.ts";
 import { fileProjectStore, NEW_THREAD_SIDEBAR, type DriveLink, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
@@ -396,7 +399,7 @@ describe("app turns", () => {
     it("goes to Claude, which changes course in the same turn, while the approval it waits on stays", async () => {
       const history = fakeHistory();
       const answers: boolean[] = [];
-      const { client, send, turnDone, prompts, steers, store } = setupWith({ history }, async (sink) => {
+      const { client, send, turnDone, prompts, steers, store } = setupWith({ history, checkResolve: async () => connected(null) }, async (sink) => {
         sink.upsert({ id: "t1", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
         answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" }));
         sink.upsert({ id: "t1", status: "done" });
@@ -2016,6 +2019,86 @@ describe("app projects", () => {
       expect(unlinked.opens).toEqual([]);
       expect(unlinked.results.at(-1)).toMatchObject({ isError: true });
       expect([...other.ran, ...unlinked.ran]).toEqual([]);
+    });
+  });
+
+  describe("a turn that starts while Resolve doesn't answer", () => {
+    const interview = linked("Interview", "int-id");
+    const hung: ResolveStatus = { state: "unreachable", hint: "Resolve didn't answer in time." };
+
+    /** Resolve hangs until answer() ends the look at it; the agent then tries a change through a tool, and as Claude's own script does. */
+    async function hangingResolve(project: SavedProject, before: ResolveStatus) {
+      let look = Promise.resolve(before);
+      const events: string[] = [];
+      const results: { text: string; isError: boolean }[] = [];
+      let call: App["resolveTool"] = () => Promise.reject(new Error("No app yet"));
+      const harness = setupWith(
+        {
+          store: memoryProjectStore([{ project }]),
+          checkResolve: () => look,
+          history: fakeHistory({ record: async (turn) => (events.push(turn ? "agent's save" : "user's save"), null) }),
+          resolveTools: async (tool) => (events.push(tool), { text: tool }),
+          backupProject: async () => (events.push("backup"), "backup.drp"),
+        },
+        async (sink) => {
+          sink.upsert({ id: "w", kind: "tool", name: "mcp__linker__create_timeline", input: {}, status: "running" });
+          results.push(await call("create_timeline", {}));
+          await sink.backup!().then(() => events.push("run_script"), (error: Error) => results.push({ text: error.message, isError: true }));
+        },
+      );
+      call = harness.app.resolveTool;
+      await harness.app.refreshResolve();
+      let answer!: (status: ResolveStatus) => void;
+      look = new Promise((resolve) => (answer = resolve));
+      return { ...harness, answer, events, results };
+    }
+
+    async function stuckScripts(): Promise<ResolveStatus> {
+      const { connection } = fakeConnection({
+        tool: async () => JSON.stringify({ running: true }),
+        script: () => {
+          throw new ResolveError("timeout", "Script timed out after 10s.");
+        },
+      });
+      return checkResolve(connection);
+    }
+
+    it.each([
+      ["hangs", async () => hung],
+      ["is stuck on scripts", stuckScripts],
+    ])("sends the message at once when Resolve %s, and the first change waits for it, after the user's own are saved", async (_name, before) => {
+      const { client, send, turnDone, prompts, answer, events, results } = await hangingResolve(interview, await before());
+      send({ type: "send", text: "cut it" });
+      await client.until((state) => state.items.some((item) => item.kind === "tool"));
+      expect(client.state.items[0]).toMatchObject({ kind: "user", text: "cut it" });
+      expect(prompts).toEqual(["cut it"]);
+      expect([events, results]).toEqual([[], []]);
+      answer(connected("Interview", "int-id"));
+      await turnDone();
+      expect(events).toEqual(["user's save", "backup", "create_timeline", "run_script", "agent's save"]);
+    });
+
+    const at = (type: string, name: string): ResolveDatabase => ({ type, name });
+    const inLibrary = (kind: ResolveLink["kind"], database: ResolveDatabase) => linked("Interview", null, { link: { kind, name: "Interview", projectId: null }, local: { database } });
+    it.each<[string, SavedProject, ResolveStatus, string]>([
+      ["another project open", interview, connected("Promo", "promo-id"), 'Resolve has "Promo" open'],
+      ["another project open, for a folder with none yet", { ...workspaceProject }, connected("Promo", "promo-id"), 'Resolve has "Promo" open'],
+      ["no project open", interview, { state: "blocked", hint: "At the Project Manager." }, "At the Project Manager."],
+      ["Resolve closed", interview, { state: "not_running" }, "Resolve isn't running"],
+      ["still no answer", interview, hung, "didn't answer in time"],
+      ["a local project of the network project's name", inLibrary("network", at("PostgreSQL", "studio")), connected("Interview", "other-id"), 'Resolve has "Interview" open'],
+      ["another network library's project of its name", inLibrary("network", at("PostgreSQL", "studio")), connected("Interview", "other-id", at("PostgreSQL", "archive")), 'Resolve has "Interview" open'],
+      ["a local project of the cloud project's name", inLibrary("cloud", at("Cloud", "team")), connected("Interview", "other-id"), 'Resolve has "Interview" open'],
+    ])("changes nothing when it comes back with %s", async (_name, project, status, why) => {
+      const { client, send, turnDone, answer, events, results } = await hangingResolve(project, hung);
+      send({ type: "send", text: "cut it" });
+      await client.until((state) => state.items.some((item) => item.kind === "tool"));
+      answer(status);
+      await turnDone();
+      expect(results).toEqual(Array(2).fill({ text: expect.stringContaining(why), isError: true }));
+      // Neither a change nor a backup or save of another project; with Resolve connected, the end's save makes its own check.
+      expect(events.filter((event) => event !== "agent's save")).toEqual([]);
+      if (status.state !== "connected") expect(events).toEqual([]);
     });
   });
 

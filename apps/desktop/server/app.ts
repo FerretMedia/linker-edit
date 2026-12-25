@@ -87,7 +87,7 @@ import type { AgentInstaller } from "./providers/antigravity-install.ts";
 import type { ProviderSession } from "./providers/types.ts";
 import type { RemoteAccessService } from "./remote.ts";
 import { createResolveWatch } from "./resolve/watch.ts";
-import type { ResolveCheck } from "./resolveStatus.ts";
+import { gaveNoAnswer, type ResolveCheck } from "./resolveStatus.ts";
 import type { OpenedProject, OpenOptions, ResolveProjects } from "./resolveProjects.ts";
 import { isAutoSettleDays, isFollowUp, parseRoles, type SettingsStore } from "./settings.ts";
 import { AUTO_SETTLE_DAYS, GRAPHIC_PRESETS } from "../shared/protocol.ts";
@@ -642,7 +642,9 @@ export function createApp(options: AppOptions) {
 
   async function checkBeforeTurn(project: ProjectState, ask: Ask | null): Promise<{ refusal: string } | { notice: string | null }> {
     if (!PROJECT_KINDS[project.saved.kind].ownsResolveProject) return { notice: null };
-    await refreshResolve();
+    const look = refreshResolve();
+    // A message doesn't wait on a Resolve that hangs: the turn's first use of it waits for an answer (midTurnRefusal).
+    if (!gaveNoAnswer(resolve)) await look;
     const refusal = projectRefusal(project);
     const { link } = project.saved;
     if (standingOf(project.saved)?.state === "elsewhere") return { refusal: refusal! };
@@ -664,6 +666,8 @@ export function createApp(options: AppOptions) {
     if (resolve.state === "blocked") {
       return `${resolve.hint} If Resolve sits at its Project Manager, start_resolve opens this folder's project.`;
     }
+    // Which project is open isn't known, and Resolve can come back with another one.
+    if (resolve.state === "unreachable") return resolve.hint;
     return projectRefusal(project);
   }
 
