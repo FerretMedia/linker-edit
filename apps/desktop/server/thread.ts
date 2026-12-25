@@ -386,6 +386,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
           if (!signal.aborted) await prompt(turnSession, primed);
         } catch (error) {
           if (!resumed || produced || signal.aborted || !live() || session !== turnSession) throw error;
+          turnSession.close?.();
           session = host.createSession(provider, chosen);
           resumed = false;
           sink.notice(`Couldn't continue the earlier conversation (${message(error)}), so a new one started with a summary of this chat.`);
