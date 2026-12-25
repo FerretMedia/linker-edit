@@ -3,9 +3,9 @@ import { ServerConnection } from "./connection.svelte.ts";
 import { Host } from "./host.ts";
 import {
   activeMachine,
-  cacheMachine,
   diffMachines,
   forgetMachines,
+  machineKeeper,
   parseMachines,
   readCache,
   readSelection,
@@ -27,7 +27,7 @@ export class MachineConnection {
   /** Web mode: it couldn't be reached, or let this browser in; says why when there's a reason to give. */
   unreachable = $state<string | null>(null);
   /** What it had the last time it was connected. */
-  cached = $state<CachedMachine | null>(null);
+  cached = $state.raw<CachedMachine | null>(null);
 
   constructor(machine: Machine, host: Host, cached: CachedMachine | null, options: { reloads?: boolean } = {}) {
     this.machine = machine;
@@ -105,15 +105,20 @@ class Machines {
       if (want && state.threadId !== want) entry.server.send({ type: "select_thread", threadId: want });
     };
     this.list = [...this.list, entry];
-    this.#stops.set(
-      entry.id,
-      $effect.root(() => {
-        $effect(() => {
-          const state = entry.server.state;
-          if (state) cacheMachine(localStorage, entry.id, { name: state.computer, projects: $state.snapshot(state.projects) as ProjectSummary[] });
-        });
-      }),
-    );
+    const { keep, flush } = machineKeeper(localStorage, entry.id);
+    // A reload, a closed window and a phone switching apps all hide the page.
+    document.addEventListener("visibilitychange", flush);
+    const stop = $effect.root(() => {
+      $effect(() => {
+        const state = entry.server.state;
+        if (state) keep({ name: state.computer, projects: state.projects });
+      });
+    });
+    this.#stops.set(entry.id, () => {
+      stop();
+      document.removeEventListener("visibilitychange", flush);
+      flush();
+    });
   }
 
   remove(id: string) {

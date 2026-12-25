@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AppUpdate, ClientMessage, ServerMessage } from "../shared/protocol.ts";
+import { fakeMachine, project, templateState, thread } from "./fake-machine.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // A project of this test's own, so the other specs running alongside don't touch its threads.
@@ -73,6 +74,41 @@ test("a pinned thread is settled out of the inbox, found again, and the project 
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
   await expect(sidebar.getByTestId("sidebar-project-folder").filter({ hasText: "Sidebar" })).toBeVisible();
   await expect(sidebar.getByTestId("sidebar-row-folder").filter({ hasText: "Trailer for the launch" })).toBeVisible();
+});
+
+test("a search with hundreds of matches reaches every one, and a page reloaded at once lists what it had", async ({ page }, testInfo) => {
+  const template = await templateState(String(testInfo.project.use.baseURL));
+  const clips = Array.from({ length: 350 }, (_, index) => thread(`t${index}`, `Clip ${index}`));
+  await fakeMachine(page, "/ws", template, "Studio-PC", [project("promo", "Spring promo", clips)]);
+  await page.goto("/");
+  const sidebar = page.getByRole("navigation", { name: "Threads" });
+  await expect(sidebar.getByTestId("sidebar-row-card").first()).toBeVisible();
+
+  // Drawn as the list is scrolled; a screen reader still hears how many there are.
+  const search = page.getByRole("combobox", { name: "Search threads" });
+  const results = sidebar.getByRole("option");
+  await search.fill("clip");
+  await expect(results.first()).toHaveAttribute("aria-setsize", "350");
+  expect(await results.count()).toBeLessThan(350);
+  await expect(async () => {
+    await results.last().scrollIntoViewIfNeeded();
+    await expect(results).toHaveCount(350, { timeout: 100 });
+  }).toPass();
+
+  // A new search starts over, and Up from the first match goes to the last one.
+  await search.fill("clip ");
+  await expect(results.first()).toHaveAttribute("aria-selected", "true");
+  expect(await results.count()).toBeLessThan(350);
+  await search.press("ArrowUp");
+  await expect(search).toHaveAttribute("aria-activedescendant", "sidebar-thread-search-result-349");
+  await expect(sidebar.locator("#sidebar-thread-search-result-349")).toBeInViewport();
+
+  // The computer doesn't answer after the reload: the list is the one the page kept.
+  await page.reload();
+  await expect(sidebar.getByTestId("sidebar-row-card").first()).toBeVisible();
+  await page.routeWebSocket((url) => url.pathname === "/ws", () => {});
+  await page.reload();
+  await expect(sidebar.getByTestId("sidebar-row-card").filter({ hasText: "Clip 1" }).first()).toBeVisible();
 });
 
 test("the sidebar is resized by dragging its edge, and keeps its width after a reload", async ({ page }) => {
