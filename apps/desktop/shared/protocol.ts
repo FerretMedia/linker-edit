@@ -826,6 +826,8 @@ export interface AppMeta {
 
 export interface AppState extends AppMeta {
   items: ChatItem[];
+  /** How many of the chat's items come before `items`, for clients that asked for its end only (/ws?items=tail). */
+  earlier?: number;
 }
 
 export type ClientMessage =
@@ -885,6 +887,8 @@ export type ClientMessage =
   | { type: "apply_timeline"; projectId: string; timelineId: string }
   | { type: "stop_preview" }
   | { type: "select_thread"; threadId: string }
+  /** The open chat's items before this many: AppState.earlier. Answered with "earlier". */
+  | { type: "load_earlier"; before: number }
   | { type: "new_thread"; projectId: string }
   /** A thread without a project, in this computer's chats. */
   | { type: "new_chat" }
@@ -984,7 +988,10 @@ export type ServerMessage =
   | { type: "meta"; meta: AppMeta }
   /** Only the meta fields that changed, for clients that asked for patches (/ws?meta=patch). */
   | { type: "meta_patch"; meta: Partial<AppMeta> }
-  | { type: "item"; threadId: string; item: ChatItem }
+  /** index: the item's place in the whole chat, for clients that asked for its end only. */
+  | { type: "item"; threadId: string; item: ChatItem; index?: number }
+  /** The items right before the ones a client has, and how many come before these. */
+  | { type: "earlier"; threadId: string; items: ChatItem[]; earlier: number }
   | { type: "history"; projectId: string; entries: HistoryEntry[] }
   /** A project's PROJECT.md: on request, after a save, and after each turn in the project. file is its path. */
   | { type: "project_file"; projectId: string; file: string; text: string }

@@ -13,6 +13,7 @@ import type {
   AgentModel,
   Answers,
   AppState,
+  ChatItem,
   ClientMessage,
   DriveSync,
   FigmaLink,
@@ -81,6 +82,7 @@ function testClient() {
     libraryViews,
     // Like the web UI: every test here also checks that the patches add up to the same state.
     metaPatches: true,
+    tail: true,
     send(data: string) {
       const message = JSON.parse(data) as ServerMessage;
       if (message.type === "history") histories.push(message.entries);
@@ -2808,6 +2810,76 @@ describe("meta broadcasts", () => {
     // Both end with the same state.
     const fold = (messages: ServerMessage[]) => messages.reduce<AppState | null>((state, message) => applyServerMessage(state, message), null);
     expect(fold(patched.messages)).toEqual(fold(full.messages));
+  });
+});
+
+describe("a long chat", () => {
+  /** Three turns of a message and 69 tool calls. */
+  const items = Array.from({ length: 210 }, (_, i): ChatItem =>
+    i % 70 === 0 ? { id: `i${i}`, kind: "user", text: `turn ${i / 70}` } : { id: `i${i}`, kind: "tool", name: "Read", input: {}, status: "done" },
+  );
+  const long = (fields: Partial<SavedThread> = {}) => savedThread({ id: "long", items: structuredClone(items), ...fields });
+
+  /** Folds what it gets as a page does: one that takes a chat's end, or one that gets whole chats. */
+  function viewer(tail: boolean) {
+    const messages: ServerMessage[] = [];
+    let state: AppState | null = null;
+    return {
+      messages,
+      metaPatches: true,
+      tail,
+      send(data: string) {
+        messages.push(JSON.parse(data) as ServerMessage);
+        state = applyServerMessage(state, JSON.parse(data) as ServerMessage);
+      },
+      get state(): AppState {
+        return state!;
+      },
+    };
+  }
+
+  it("goes to the page from its last whole turns, and Show earlier brings the rest as it is by then", async () => {
+    const store = memoryProjectStore([{ project: workspaceProject, threads: [long()] }]);
+    const { app, send, turnDone } = setupWith({ store }, async (sink) => {
+      sink.upsert({ id: "i5", kind: "tool", output: "late" });
+      sink.upsert({ id: "a", kind: "assistant", text: "Done" });
+    });
+    const page = viewer(true);
+    const older = viewer(false);
+    app.connect(page);
+    app.connect(older);
+    expect([page.state.earlier, page.state.items[0]!.id, page.state.items.length]).toEqual([70, "i70", 140]);
+    expect(older.state.items).toEqual(items);
+
+    // A result for a call before the page's part doesn't land at its end.
+    send({ type: "send", text: "go on" });
+    await turnDone();
+    expect(page.state.items).toEqual(older.state.items.slice(70));
+
+    // Asked twice, as when the first answer is slow.
+    app.handleMessage(page, { type: "load_earlier", before: 70 });
+    app.handleMessage(page, { type: "load_earlier", before: 70 });
+    expect(page.state.earlier).toBe(0);
+    expect(page.state.items).toEqual(older.state.items);
+    expect(page.state.items[5]).toMatchObject({ output: "late" });
+    // The older page and the iPad app get the messages they always did.
+    expect(older.state).not.toHaveProperty("earlier");
+    expect(older.messages.filter((message) => "index" in message)).toEqual([]);
+  });
+
+  it("opens at once for a page that comes back to it, and another thread when it's gone or its kind is off", () => {
+    const store = memoryProjectStore([{ project: workspaceProject, threads: [long(), long({ id: "newer", updatedAt: "2027-01-01T00:00:00.000Z" })] }]);
+    const { app, send } = setupWith({ store });
+    const landsOn = (want: string) => {
+      const page = viewer(true);
+      app.connect(page, want)();
+      expect(page.messages.map((message) => message.type)).toEqual(["snapshot"]);
+      return page.state.threadId;
+    };
+    expect(landsOn("long")).toBe("long");
+    expect(landsOn("deleted")).toBe("newer");
+    send({ type: "set_roles", roles: ["manager"] });
+    expect(landsOn("long")).toBeNull();
   });
 });
 
