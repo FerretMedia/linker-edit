@@ -10,7 +10,7 @@ import { changeDesign, designName, DESIGNS_FOLDER, findDesign, fusionTitlesDir, 
 import { captionLimits, compileCaption, compileTitle, librarySetting } from "./fusion.ts";
 import { build, checkKeys, keyFrames, parseGraph, PICTURE, readsPicture, serialize, withValues, type FusionGraph } from "./graph.ts";
 import { clipSpeech, correctText, groupCaptions, subtitleCaptions, type TimelineClip, type Word } from "./captions.ts";
-import { shortenText } from "./shorten.ts";
+import { MAX_LIST_ITEMS, MAX_TOOL_OUTPUT_CHARS, shortenText } from "./shorten.ts";
 import { findResolveTool } from "./tools.ts";
 
 interface TimelineRef {
@@ -310,6 +310,11 @@ async function smartReframe(connection: ResolveConnection, timeline: string, ite
 
 /** Tools that do part or all of their work in Node, around Resolve's scripts. */
 const HANDLERS: Record<string, Handler> = {
+  // Only here, for the agent's own call: what else reads a timeline with this script needs every clip.
+  get_timeline(connection, input) {
+    return connection.runScript("tool_get_timeline", { ...input, shown: { rows: MAX_LIST_ITEMS, chars: MAX_TOOL_OUTPUT_CHARS } }, 30);
+  },
+
   // Resolve's Python can't load unicodedata, so the search goes in both of Unicode's spellings of an accented letter.
   async list_media(connection, input) {
     const search = text(input.search);

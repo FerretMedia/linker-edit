@@ -2,9 +2,12 @@
 // would stay in the agent's context for the rest of the chat, so long results are cut first.
 
 /** About 5,000 tokens. */
-const MAX_TOOL_OUTPUT_CHARS = 20_000;
+export const MAX_TOOL_OUTPUT_CHARS = 20_000;
 
 const ITEM_LIMITS = [50, 20, 10, 5, 2];
+
+/** The most items of one list a shortened result shows. */
+export const MAX_LIST_ITEMS = ITEM_LIMITS[0]!;
 
 /** A JSON result with its long lists capped, or a plain cut when it isn't JSON; null when it fits. */
 export function shortenText(text: string, max = MAX_TOOL_OUTPUT_CHARS): string | null {

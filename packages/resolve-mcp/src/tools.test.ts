@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { ResolveError } from "./connection.ts";
 import { ffmpegOnPath, parseSilences } from "./media.ts";
 import { runResolveTool, type ToolContext } from "./run.ts";
+import { shortenText } from "./shorten.ts";
 import { FAKE_RESOLVE_MODULE, hasPython, pythonConnection } from "./testing.ts";
 
 const STATE = {
@@ -219,6 +220,36 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
     for (const search of ["caf\u00e9", "Cafe\u0301"]) {
       expect((await tool<{ clips: { id: string }[] }>("list_media", { search })).json.clips.map((clip) => clip.id)).toEqual(["m3"]);
     }
+  });
+
+  it("answers get_timeline as if it read every clip, reading those past the reply's cut only for their media", async () => {
+    // 260 clips on V1, the last with media of its own, 20 on A1, 30 subtitles.
+    const row = (kind: string) => (_: unknown, i: number) => ({ id: `${kind}${i}`, name: `Take ${i}`, start: 90000 + 10 * i, end: 90010 + 10 * i, source_start: 0, source_end: 10, media: i === 259 ? "m2" : "m1", enabled: i % 7 > 0 });
+    const tiny = (_: unknown, i: number) => ({ id: "", name: "", start: i % 10, end: i % 10, source_start: 0, source_end: 0 });
+    const rows = (count: number, of: (_: unknown, i: number) => object) => Array.from({ length: count }, of);
+    const timelines = [
+      { id: "t1", name: "Long", video: [rows(260, row("v"))], audio: [rows(20, row("a"))], subtitle: [rows(30, row("s"))] },
+      // Either side of where the shortest rows there can be fill a reply.
+      ...[230, 250, 251].map((count) => ({ id: `t${count}`, name: `${count} clips`, video: [rows(count, tiny)], audio: [] })),
+      ...[500, 540, 541].map((count) => ({ id: `s${count}`, name: `${count} subtitles`, video: [], audio: [], subtitle: [rows(count, tiny)] })),
+    ];
+    const media = { name: "Master", clips: ["m1", "m2"].map((id) => ({ id, name: `${id}.mov`, path: `D:/${id}.mov` })), folders: [] };
+    const { project, connection } = setup({ project: { name: "Doc", id: "doc-id", current: "Long", timelines }, media });
+    type Row = { id: string | null };
+    type Read = { video: { items: Row[] }[]; media: object };
+    const reads: Read[] = [];
+    const runScript = connection.runScript;
+    connection.runScript = async <T>(name: string, args?: unknown) => {
+      const read = await runScript<T>(name, args);
+      reads.push(read as Read);
+      return read;
+    };
+    for (const input of [{}, { properties: true }, { track_type: "video", track: 1 }, { from_frame: 90100, to_frame: 90300 }, ...timelines.slice(1).map(({ name }) => ({ timeline: name }))]) {
+      const full = JSON.stringify(await runScript("tool_get_timeline", input));
+      expect((await runResolveTool(connection, "get_timeline", input, { dir: project })).text, JSON.stringify(input)).toBe(shortenText(full) ?? full);
+    }
+    expect(reads[0]!.video[0]!.items.filter((item) => item.id !== null)).toHaveLength(50);
+    expect(Object.keys(reads[0]!.media)).toEqual(["m1", "m2"]);
   });
 
   it("names, switches and locks tracks, adding missing ones", async () => {
@@ -704,6 +735,12 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(left.links).toEqual({ "Grade.Input": "MediaIn1", "MediaOut1.Input": "Grade" });
     });
 
+    it("finds a clip far down a long timeline", async () => {
+      const video = [Array.from({ length: 300 }, (_, i) => ({ id: `v${i}`, start: 90000 + 25 * i, end: 90025 + 25 * i, media: "m1" }))];
+      const { tool } = setup({ ...STATE, project: { ...STATE.project, timelines: [{ id: "t1", name: "Edit", video, audio: [] }] } });
+      expect((await tool("add_fusion", { graph: punchIn, target: { clip: "v299" } })).json).toMatchObject({ id: "v299", effect: "added" });
+    });
+
     it("says which tools Fusion didn't make and which inputs it doesn't have", async () => {
       const { tool } = setup({ ...STATE, unknown_types: ["Fuse.Glitchy"], lacking: { Transform: ["Sizee"] } });
       const graph = {
@@ -883,6 +920,16 @@ describe.skipIf(!hasPython)("Resolve tools", () => {
       expect(result.json.captions).toEqual(["90005-90038: Hello Ferret.", "90055-90090: And welcome."]);
       expect(result.json.subtitles).toMatch(/^none: Resolve didn't make subtitles from the audio\. These captions come from Linker-Edit's transcript/);
       expect(calls().map((call) => call[0])).not.toContain("SetTrackEnable");
+    });
+
+    it("captions the last clip of a long timeline", async () => {
+      const long = structuredClone(state);
+      // 299 clips of a silence in the talk, then the one with "And welcome."
+      long.project.timelines[1]!.audio = [Array.from({ length: 300 }, (_, i) => ({ id: `a${i}`, start: 90000 + 50 * i, end: 90050 + 50 * i, source_start: i === 299 ? 200 : 300, source_end: i === 299 ? 250 : 350, media: "m1" }))];
+      long.auto_captions = [{ id: "s1", start: 104954, end: 104990, name: "And welcome." }];
+      const { tool } = setup({ ...long, persist: true });
+      const result = await tool<{ captions: string[] }>("add_captions", { timeline: "AI - Talk", design: "clean" }, { transcribe });
+      expect(result.json.captions).toEqual(["104955-104990: And welcome."]);
     });
 
     it("stops waiting for a subtitle job stuck at Initializing: a design's captions come from the transcript", async () => {
