@@ -784,11 +784,13 @@ export function createServer(
         if (sockets.size === 0) bySession.delete(session);
       });
     }
+    const asked = new URL(req.url ?? "/", "http://localhost").searchParams;
     const client = {
       send: (data: string) => socket.send(data),
-      metaPatches: new URL(req.url ?? "/", "http://localhost").searchParams.get("meta") === "patch",
+      metaPatches: asked.get("meta") === "patch",
+      tail: asked.get("items") === "tail",
     };
-    const disconnect = app.connect(client);
+    const disconnect = app.connect(client, asked.get("thread"));
     socket.on("message", (data) => {
       try {
         app.handleMessage(client, JSON.parse(String(data)) as ClientMessage);

@@ -98,11 +98,14 @@ class Machines {
 
   /** Connects a new machine, keeping its projects for when it's offline later. */
   add(entry: MachineConnection) {
+    // The remembered thread goes before the server's pick, only on the open machine (a background machine's pick isn't
+    // shown, so it isn't marked read either).
+    const want = () => (this.selection?.machineId === entry.id ? this.selection.threadId : null);
+    entry.server.wantThread = want;
     entry.server.onConnected = (state) => {
-      // The server picked a thread for this new connection; the remembered one goes first, only on the open machine
-      // (a background machine's pick isn't shown, so it isn't marked read either).
-      const want = this.selection?.machineId === entry.id ? this.selection.threadId : null;
-      if (want && state.threadId !== want) entry.server.send({ type: "select_thread", threadId: want });
+      // A server older than ?thread= picked one itself.
+      const threadId = want();
+      if (threadId && state.threadId !== threadId) entry.server.send({ type: "select_thread", threadId });
     };
     this.list = [...this.list, entry];
     this.#stops.set(

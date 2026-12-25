@@ -31,7 +31,9 @@ export class ServerConnection {
   onRefused: ((threadId: string, text: string) => void) | null = null;
   /** Web mode: checks the session before connecting again, as a browser hides why a socket was refused. */
   beforeReconnect: (() => Promise<void>) | null = null;
-  /** The first snapshot after each connect, when the server has just picked a thread for this page. */
+  /** The thread to open on each connect; null leaves it to the server. */
+  wantThread: (() => string | null) | null = null;
+  /** The first snapshot after each connect. */
   onConnected: ((state: AppState) => void) | null = null;
   readonly host: Host;
   /** Only the page's own server: its restart into a new release brought new page code with it. */
@@ -53,7 +55,8 @@ export class ServerConnection {
 
   connect() {
     if (this.#socket && this.#socket.readyState !== WebSocket.CLOSED) return;
-    const { url, protocols } = this.host.ws("/ws?meta=patch");
+    const thread = this.wantThread?.();
+    const { url, protocols } = this.host.ws(`/ws?meta=patch&items=tail${thread ? `&thread=${encodeURIComponent(thread)}` : ""}`);
     const socket = new WebSocket(url, protocols);
     this.#socket = socket;
     socket.onopen = () => {

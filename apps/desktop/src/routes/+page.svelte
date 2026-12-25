@@ -348,7 +348,8 @@
   });
 
   // A long thread opens with its newest rows, and "Show earlier" adds more: drawing a 1,000-item chat at once held
-  // the window for a quarter of a second. The first row shown stays put while the turn adds rows below it.
+  // the window for a quarter of a second. The first row shown stays put while the turn adds rows below it. The server
+  // sends only a chat's end too (AppState.earlier), so once every row here is shown, it asks for the ones before.
   const ROWS_PAGE = 100;
   let firstRow = $state<{ threadId: string | null; index: number }>({ threadId: null, index: 0 });
   $effect.pre(() => {
@@ -357,24 +358,48 @@
       firstRow = { threadId, index: untrack(() => Math.max(0, rows.length - ROWS_PAGE)) };
     }
   });
-  const shownFrom = $derived(
-    firstRow.threadId === (app?.threadId ?? null) ? Math.min(firstRow.index, rows.length) : Math.max(0, rows.length - ROWS_PAGE),
-  );
+  const shownFrom = $derived.by(() => {
+    // Fewer rows than before can be here after a reconnect.
+    const newest = Math.max(0, rows.length - ROWS_PAGE);
+    return firstRow.threadId === (app?.threadId ?? null) ? Math.min(firstRow.index, newest) : newest;
+  });
   const shownRows = $derived(shownFrom > 0 ? rows.slice(shownFrom) : rows);
 
-  async function showEarlier() {
+  /** Called before rows appear above what's on screen, which stays where it is. */
+  async function keepPlace() {
     if (!scroller) return;
-    // Keeps what's on screen where it is; the earlier rows appear above it.
     const fromBottom = scroller.scrollHeight - scroller.scrollTop;
-    firstRow = { threadId: app?.threadId ?? null, index: Math.max(0, shownFrom - ROWS_PAGE) };
     await tick();
     scroller.scrollTop = scroller.scrollHeight - fromBottom;
   }
 
+  // The items Show earlier asked the server for, until they're here.
+  let asked = $state<{ threadId: string | null; earlier: number } | null>(null);
+  const loadingEarlier = $derived(!!app?.earlier && asked?.threadId === app.threadId && asked.earlier === app.earlier);
+
+  function showEarlier() {
+    const threadId = app?.threadId ?? null;
+    if (shownFrom === 0) asked = { threadId, earlier: app?.earlier ?? 0 };
+    else void keepPlace();
+    firstRow = { threadId, index: Math.max(0, shownFrom - ROWS_PAGE) };
+  }
+
+  $effect(() => {
+    // Asks again after a reconnect.
+    if (loadingEarlier && server.connected && asked) server.send({ type: "load_earlier", before: asked.earlier });
+  });
+
+  let first: { threadId: string | null; earlier: number } = { threadId: null, earlier: 0 };
+  $effect.pre(() => {
+    const next = { threadId: app?.threadId ?? null, earlier: app?.earlier ?? 0 };
+    if (next.threadId === first.threadId && next.earlier < first.earlier) void untrack(keepPlace);
+    first = next;
+  });
+
   const followKey = $derived.by(() => {
     const last = app?.items.at(-1);
     const size = last ? ("text" in last ? last.text.length : last.kind === "tool" ? `${last.status}${last.output?.length}` : "") : "";
-    return `${app?.items.length}:${size}:${app?.approvals.length}:${app?.questions?.length}:${app?.busy}`;
+    return `${(app?.earlier ?? 0) + (app?.items.length ?? 0)}:${size}:${app?.approvals.length}:${app?.questions?.length}:${app?.busy}`;
   });
 
   $effect(() => {
@@ -864,13 +889,14 @@
                 </div>
               {/if}
 
-              {#if shownFrom > 0}
+              {#if shownFrom > 0 || app.earlier}
                 <button
                   type="button"
-                  class="self-center rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  class="self-center rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-50"
+                  disabled={loadingEarlier}
                   onclick={showEarlier}
                 >
-                  Show earlier
+                  {loadingEarlier ? "Loading…" : "Show earlier"}
                 </button>
               {/if}
 
