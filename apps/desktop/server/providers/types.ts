@@ -43,6 +43,8 @@ export interface ProviderSession {
   compact?(sink: TurnSink, signal: AbortSignal): Promise<void>;
   /** The provider's id for this conversation, to continue it after a restart; null before the first turn. */
   resumeId(): string | null;
+  /** Ends what it keeps running between turns, as when its thread is archived or deleted. A later send still works. */
+  close?(): void;
 }
 
 export function truncate(text: string, max = 4000): string {

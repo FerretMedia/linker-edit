@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Answers, ApprovalMode } from "../../shared/protocol.ts";
 import { linkerAccountMcpCommand, linkerMcpCommand } from "../agents/commands.ts";
 import { CONTEXT_OVERFLOW_NOTICE, createClaudeSession, type RunQuery } from "./claude.ts";
+import { AHEAD_MS, endAllAhead, MAX_AHEAD, type StartClaude } from "./claudeAhead.ts";
 import { readFixture, replayQuery } from "./replay.ts";
 import { collectingSink, FIXTURES, testConfig } from "./testing.ts";
 
@@ -401,6 +402,150 @@ describe("Claude session", () => {
       expect(claude.steer!(LOGO, "keep the logo")).toBe(false);
       await compacting;
       expect(calls.map(({ prompt }) => prompt)).toEqual(["one", "/compact"]);
+    });
+  });
+
+  describe("starting Claude Code ahead of the next turn", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      endAllAhead();
+    });
+
+    type Run = (input: AsyncIterator<SDKUserMessage>, options: Options) => AsyncGenerator<SDKMessage>;
+    const answer: Run = async function* (input) {
+      const { uuid } = (await input.next()).value as SDKUserMessage;
+      yield reply("Done.", [uuid!]);
+      yield result([uuid!]);
+    };
+
+    /** A session on a stand-in Claude Code: every process it started, which of them ahead, and the prompts each took. */
+    function claudeCode(run: Run = answer) {
+      const started: { ahead: boolean; options: Options; prompts: string[] }[] = [];
+      const now = { mode: "auto" as ApprovalMode, choice: {} as { model?: string; effort?: string }, rules: "Keep the logo." };
+      const process = (options: Options, ahead: boolean): RunQuery => {
+        const own = { ahead, options, prompts: [] as string[] };
+        started.push(own);
+        return ({ prompt }) => {
+          const input = typeof prompt === "string" ? [{ message: { content: prompt }, uuid: randomUUID() } as SDKUserMessage][Symbol.iterator]() : prompt[Symbol.asyncIterator]();
+          const next = async () => {
+            const message = await input.next();
+            if (!message.done) own.prompts.push(text(message.value));
+            return message as IteratorResult<SDKUserMessage>;
+          };
+          return run({ next }, options);
+        };
+      };
+      const startClaude: StartClaude = async (options) => {
+        const query = process(options, true);
+        return { query: (prompt) => query({ prompt, options }) };
+      };
+      const open = () =>
+        createClaudeSession(testConfig, () => now.mode, { runQuery: (params) => process(params.options, false)(params), startClaude, choice: () => now.choice, rules: () => now.rules });
+      const ended = () => started.map(({ options }) => options.abortController!.signal.aborted);
+      return { claude: open(), open, started, now, ended };
+    }
+
+    it("runs the next turn, and a compaction, on the one that waits, continuing the conversation", async () => {
+      const { claude, started, ended } = claudeCode();
+      const { sink } = collectingSink();
+      await claude.send("one", sink, signal());
+      await claude.send("two", sink, signal());
+      await claude.compact!(sink, signal());
+      expect(started.map(({ ahead, options, prompts }) => [ahead, options.resume, prompts])).toEqual([
+        [false, undefined, ["one"]],
+        [true, "s", ["two"]],
+        [true, "s", ["/compact"]],
+        [true, "s", []],
+      ]);
+      expect(ended()).toEqual([false, false, false, false]);
+    });
+
+    it("asks in the turn that runs on it, and refuses what comes before that turn", async () => {
+      const asks = async ({ canUseTool, hooks }: Options) => [
+        await canUseTool!("Write", { file_path: "a" }, { signal: signal(), toolUseID: "w", requestId: "w" }),
+        await hooks!.PreToolUse![0]!.hooks[0]!({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm a" }, tool_use_id: "b", session_id: "s", transcript_path: "", cwd: "" }, "b", { signal: signal() }),
+      ];
+      const { claude, started, now } = claudeCode(async function* (input, options) {
+        await asks(options);
+        yield* answer(input, options);
+      });
+      now.mode = "ask";
+      const first = collectingSink();
+      const second = collectingSink();
+      await claude.send("one", first.sink, signal());
+      expect(await asks(started[1]!.options)).toMatchObject([{ behavior: "deny" }, { hookSpecificOutput: { permissionDecision: "deny" } }]);
+      await claude.send("two", second.sink, signal());
+      expect(started[1]!.prompts).toEqual(["two"]);
+      expect([first, second].map(({ approvals }) => approvals.map(({ tool }) => tool))).toEqual([
+        ["Write", "Bash"],
+        ["Write", "Bash"],
+      ]);
+    });
+
+    it.each<[string, (now: ReturnType<typeof claudeCode>["now"]) => void, object]>([
+      ["model", (now) => (now.choice = { model: "claude-fable-5-2" }), { model: "claude-fable-5-2" }],
+      ["effort", (now) => (now.choice = { effort: "max" }), { effort: "max" }],
+      ["approval mode", (now) => (now.mode = "ask"), { permissionMode: "default", allowDangerouslySkipPermissions: false }],
+      ["project's rules", (now) => (now.rules = "Lose the logo."), { systemPrompt: { append: "Lose the logo." } }],
+    ])("starts another when the %s changed meanwhile", async (_what, change, options) => {
+      const { claude, started, now, ended } = claudeCode();
+      await claude.send("one", collectingSink().sink, signal());
+      change(now);
+      await claude.send("two", collectingSink().sink, signal());
+      expect(started.map(({ ahead, prompts }) => [ahead, prompts])).toEqual([[false, ["one"]], [true, []], [false, ["two"]], [true, []]]);
+      expect(started[2]!.options).toMatchObject(options);
+      expect(ended()).toEqual([false, true, false, false]);
+    });
+
+    it("runs the whole prompt on another when the one that waits died, but not when it dies during the turn", async () => {
+      let dies: "waiting" | "working" = "waiting";
+      const { claude, started } = claudeCode(async function* (input, options) {
+        if (started.at(-1)!.ahead) {
+          await input.next();
+          if (dies === "working") yield reply("Cutting.");
+          throw new Error("Claude Code stopped");
+        }
+        yield* answer(input, options);
+      });
+      const { sink, items } = collectingSink();
+      await claude.send("one", sink, signal());
+      await claude.send("two", sink, signal());
+      expect(started.map(({ ahead, prompts }) => [ahead, prompts])).toEqual([[false, ["one"]], [true, ["two"]], [false, ["two"]], [true, []]]);
+      expect(items().filter((item) => item.kind === "notice")).toEqual([]);
+
+      dies = "working";
+      await expect(claude.send("three", sink, signal())).rejects.toThrow("Claude Code stopped");
+      expect(started).toHaveLength(4);
+    });
+
+    it("stops with the turn it runs, and starts none after a stop", async () => {
+      const stop = new AbortController();
+      const { claude, started, ended } = claudeCode(async function* (input, options) {
+        yield* answer(input, options);
+        if (started.length === 1) return;
+        stop.abort();
+        throw new Error("aborted");
+      });
+      await claude.send("one", collectingSink().sink, signal());
+      await expect(claude.send("two", collectingSink().sink, stop.signal)).rejects.toThrow("aborted");
+      expect(started.map(({ ahead }) => ahead)).toEqual([false, true]);
+      expect(ended()).toEqual([false, true]);
+    });
+
+    it("ends one that waited too long, the oldest over the limit, and a closed thread's", async () => {
+      vi.useFakeTimers();
+      const { open, started } = claudeCode();
+      const waiting = () => started.filter(({ ahead, options }) => ahead && !options.abortController!.signal.aborted).length;
+      const threads = Array.from({ length: MAX_AHEAD + 1 }, open);
+      for (const thread of threads) await thread.send("one", collectingSink().sink, signal());
+      expect(started[1]!.options.abortController!.signal.aborted).toBe(true);
+      expect(waiting()).toBe(MAX_AHEAD);
+      threads.at(-1)!.close!();
+      expect(waiting()).toBe(MAX_AHEAD - 1);
+      vi.advanceTimersByTime(AHEAD_MS);
+      expect(waiting()).toBe(0);
+      await threads.at(-1)!.send("two", collectingSink().sink, signal());
+      expect(started.at(-2)).toMatchObject({ ahead: false, prompts: ["two"] });
     });
   });
 
