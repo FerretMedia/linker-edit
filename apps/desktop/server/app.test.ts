@@ -1557,7 +1557,7 @@ describe("app restarts", () => {
     const store = memoryProjectStore([
       { project: workspaceProject, threads: [savedThread({ resumeId: "gone", items: [{ id: "1", kind: "user", text: "cut it" }] })] },
     ]);
-    const { client, send, turnDone, resumeIds, prompts } = setupWith(
+    const { client, send, turnDone, resumeIds, prompts, closed } = setupWith(
       { store },
       async () => {
         throw new Error("No conversation found");
@@ -1567,6 +1567,7 @@ describe("app restarts", () => {
     send({ type: "send", text: "shorter" });
     await turnDone();
     expect(resumeIds).toEqual(["gone", undefined]);
+    expect(closed).toEqual(["claude-1"]);
     expect(prompts[0]).toBe("shorter");
     expect(prompts[1]).toMatch(/User: cut it\n<\/earlier_conversation>\n\nshorter$/);
     expect(client.state.items.filter((item) => item.kind === "notice")).toMatchObject([
