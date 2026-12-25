@@ -3,9 +3,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { gitRepo, zip } from "../server/skills/testing.ts";
+import { E2E_DIR } from "./place.ts";
 
-// playwright.config.ts gives the server <tmp>/linker-edit-e2e; your own skills are in its skills folder.
-const dir = path.join(os.tmpdir(), "linker-edit-e2e");
+// playwright.config.ts gives the server E2E_DIR; your own skills are in its skills folder.
+const dir = E2E_DIR;
 const skill = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\n\nHow it's done.\n`;
 
 /**

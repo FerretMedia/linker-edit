@@ -6,8 +6,9 @@
 //   node e2e/fake-google.ts [port]
 import { createHash, randomBytes } from "node:crypto";
 import * as http from "node:http";
+import { PORTS } from "./place.ts";
 
-export const FAKE_GOOGLE_PORT = 4397;
+export const FAKE_GOOGLE_PORT = PORTS.google;
 export const FAKE_GOOGLE_CLIENT = { id: "fake-google-client", secret: "fake-google-secret" };
 export const FAKE_GOOGLE_USER = { permissionId: "07362580457318461234", emailAddress: "jane@drive.example", displayName: "Jane Doe" };
 /** A project on the e2e Drive, with one clip that downloads at E2E_DRIVE_SPEED. */

@@ -2,11 +2,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_DIR } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
-// playwright.config.ts gives the server <tmp>/linker-edit-e2e, signed in at a fake Linker whose orgs are the brands,
+// playwright.config.ts gives the server E2E_DIR, signed in at a fake Linker whose orgs are the brands,
 // and a stand-in GIMP whose GIMP files are JSON and whose renders are a 1×1 PNG.
-const dir = path.join(os.tmpdir(), "linker-edit-e2e");
+const dir = E2E_DIR;
 const brandTemplates = path.join(dir, "collections", "ferret-media", "templates");
 
 /** A GIMP file of the stand-in's, saying whose it is in its title. */

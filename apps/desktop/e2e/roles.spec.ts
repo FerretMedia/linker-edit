@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_DIR, PORTS } from "./place.ts";
 
 // A server of its own: what a computer is for is the whole server's, and turning a role off on the shared one would
 // take projects away from the specs running beside this one.
-const port = 4395;
-const home = path.join(os.tmpdir(), "linker-edit-e2e-roles");
+const port = PORTS.roles;
+const home = `${E2E_DIR}-roles`;
 let server: ChildProcess | undefined;
 
 test.beforeAll(async () => {
