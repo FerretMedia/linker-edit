@@ -72,7 +72,7 @@ describe("offline machines", () => {
     expect(readSelection(local)).toBeNull();
   });
 
-  it("keep the newest of many changes in one write, soon after the first or when the page hides, and none after signing out", () => {
+  it("keep the newest of many changes in one write, or at once on flush, and nothing is written after that", () => {
     vi.useFakeTimers();
     const local = store();
     const setItem = vi.spyOn(local, "setItem");

@@ -76,7 +76,7 @@ test("a pinned thread is settled out of the inbox, found again, and the project 
   await expect(sidebar.getByTestId("sidebar-row-folder").filter({ hasText: "Trailer for the launch" })).toBeVisible();
 });
 
-test("a search with hundreds of matches reaches every one, and a page reloaded at once lists what it had", async ({ page }, testInfo) => {
+test("a search with hundreds of matches reaches every one", async ({ page }, testInfo) => {
   const template = await templateState(String(testInfo.project.use.baseURL));
   const clips = Array.from({ length: 350 }, (_, index) => thread(`t${index}`, `Clip ${index}`));
   await fakeMachine(page, "/ws", template, "Studio-PC", [project("promo", "Spring promo", clips)]);
@@ -102,13 +102,17 @@ test("a search with hundreds of matches reaches every one, and a page reloaded a
   await search.press("ArrowUp");
   await expect(search).toHaveAttribute("aria-activedescendant", "sidebar-thread-search-result-349");
   await expect(sidebar.locator("#sidebar-thread-search-result-349")).toBeInViewport();
+});
 
-  // The computer doesn't answer after the reload: the list is the one the page kept.
-  await page.reload();
-  await expect(sidebar.getByTestId("sidebar-row-card").first()).toBeVisible();
+test("a page reloaded as soon as its threads show lists them again before the computer answers", async ({ page }, testInfo) => {
+  const template = await templateState(String(testInfo.project.use.baseURL));
+  await fakeMachine(page, "/ws", template, "Studio-PC", [project("promo", "Spring promo", [thread("t1", "Cut the teaser")])]);
+  await page.goto("/");
+  const card = page.getByRole("navigation", { name: "Threads" }).getByTestId("sidebar-row-card").filter({ hasText: "Cut the teaser" });
+  await expect(card).toBeVisible();
   await page.routeWebSocket((url) => url.pathname === "/ws", () => {});
   await page.reload();
-  await expect(sidebar.getByTestId("sidebar-row-card").filter({ hasText: "Clip 1" }).first()).toBeVisible();
+  await expect(card).toBeVisible();
 });
 
 test("the sidebar is resized by dragging its edge, and keeps its width after a reload", async ({ page }) => {
