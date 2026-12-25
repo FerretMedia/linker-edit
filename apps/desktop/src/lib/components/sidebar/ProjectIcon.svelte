@@ -7,8 +7,9 @@
   import { deriveProjectIdentity } from "#shared/project-icon.ts";
   import { iconByName, loadLucide } from "#lib/lucideIcons.ts";
   import { colorClass } from "#lib/projectIconColors.ts";
+  import LucideIcon from "./LucideIcon.svelte";
 
-  // Built-in project icons render at once without fetching the full Lucide bundle or flashing FolderCode.
+  // Built-in project icons render at once without fetching the full Lucide set or flashing FolderCode.
   const BUILTIN_ICONS: Record<string, Component<{ class?: string }>> = {
     "message-square-dashed": MessageSquareDashed,
   };
@@ -59,8 +60,8 @@
       {#await loadLucide()}
         <FolderCode class="size-full {color}" />
       {:then lucide}
-        {@const Icon = iconByName(lucide, name) ?? FolderCode}
-        <Icon class="size-full {color}" />
+        {@const node = iconByName(lucide, name)}
+        {#if node}<LucideIcon {node} class="size-full {color}" />{:else}<FolderCode class="size-full {color}" />{/if}
       {/await}
     {/if}
   </span>

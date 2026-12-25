@@ -1,13 +1,15 @@
 <script lang="ts">
   // T3 Code's project icon picker (apps/web/src/components/settings/ProjectIconPickerDialog.tsx; MIT, see NOTICE):
   // a Lucide icon, an emoji or a monogram, and a color.
-  import { untrack, type Component } from "svelte";
+  import { untrack } from "svelte";
+  import type { LucideNode } from "virtual:lucide-nodes";
   import type { ProjectIcon as Icon, ProjectIconColor } from "#shared/protocol.ts";
   import { deriveProjectIdentity, firstEmoji, monogramText } from "#shared/project-icon.ts";
   import { iconByName, iconNames, loadLucide } from "#lib/lucideIcons.ts";
   import { PROJECT_EMOJIS, PROJECT_ICON_COLOR_OPTIONS, POPULAR_PROJECT_ICONS, colorClass } from "#lib/projectIconColors.ts";
   import Dialog from "../Dialog.svelte";
   import Segmented from "../Segmented.svelte";
+  import LucideIcon from "./LucideIcon.svelte";
   import ProjectIcon from "./ProjectIcon.svelte";
 
   let {
@@ -29,12 +31,12 @@
 
   const monogram = $derived(monogramText(letters));
 
-  function filterIcons(lucide: Awaited<ReturnType<typeof loadLucide>>): { name: string; Icon: Component<{ class?: string }> }[] {
+  function filterIcons(lucide: Awaited<ReturnType<typeof loadLucide>>): { name: string; node: LucideNode }[] {
     const normalized = query.trim().toLowerCase().replaceAll(/\s+/g, "-");
     const names = normalized ? iconNames(lucide).filter((name) => name.includes(normalized)).slice(0, 60) : POPULAR_PROJECT_ICONS;
     return names.flatMap((name) => {
-      const Icon = iconByName(lucide, name);
-      return Icon ? [{ name, Icon }] : [];
+      const node = iconByName(lucide, name);
+      return node ? [{ name, node }] : [];
     });
   }
 
@@ -102,11 +104,11 @@
               type="button"
               aria-label={label(icon.name)}
               title={label(icon.name)}
-              aria-pressed={iconName === icon.name}
+              aria-pressed={icon.node === iconByName(lucide, iconName)}
               class="{tile} {colorClass(color)}"
               onclick={() => (iconName = icon.name)}
             >
-              <icon.Icon class="size-5" />
+              <LucideIcon node={icon.node} class="size-5" />
             </button>
           {/each}
         </div>
