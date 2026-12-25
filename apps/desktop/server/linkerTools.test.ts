@@ -27,6 +27,7 @@ const linker: Answer = (message) => ({
 });
 
 function relayWith(answer: Answer, accessToken: () => Promise<string | null> = async () => "token-1") {
+  let unlisted = 0;
   const sent: { url: string; authorization: string | null; message: Message }[] = [];
   const fetch = (async (url: string, init: RequestInit) => {
     const message = JSON.parse(String(init.body)) as Message;
@@ -35,10 +36,10 @@ function relayWith(answer: Answer, accessToken: () => Promise<string | null> = a
     if (reply === "offline") throw new TypeError("fetch failed");
     return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { "content-type": "application/json" } });
   }) as typeof globalThis.fetch;
-  const relay = createLinkerRelay({ accessToken, mcpUrl: "https://mcp.example/mcp", fetch });
+  const relay = createLinkerRelay({ accessToken, mcpUrl: "https://mcp.example/mcp", unlisted: () => unlisted++, fetch });
   const asked: { tool: string; input: unknown }[] = [];
   const ask = (allow: boolean) => async (tool: string, input: unknown) => (asked.push({ tool, input }), allow);
-  return { relay, sent, asked, ask, calls: () => sent.filter(({ message }) => message.method === "tools/call").map(({ message }) => message.params?.name) };
+  return { relay, sent, asked, ask, unlisted: () => unlisted, calls: () => sent.filter(({ message }) => message.method === "tools/call").map(({ message }) => message.params?.name) };
 }
 
 const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2" } } };
@@ -101,11 +102,14 @@ describe("Linker's tools through Linker-Edit", () => {
     expect(instructionsOf(await relay(initialize))).toContain("Sign in with Linker again in Linker-Edit.");
   });
 
-  it("passes Linker's own refusal on when its AI connector is switched off", async () => {
+  it("passes Linker's own refusal on when its AI connector is switched off, and says that it listed no tools", async () => {
     const off = "The AI connector is switched off in Linker’s settings. Switch it on there to use it again.";
-    const { relay } = relayWith(() => ({ status: 403, body: { error: off } }));
+    const { relay, unlisted } = relayWith(() => ({ status: 403, body: { error: off } }));
     expect(instructionsOf(await relay(initialize))).toContain(off);
     expect(await relay(call(3, "get_page"))).toEqual(toolError(3, off));
+    expect(unlisted()).toBe(0);
+    expect(await relay(listTools)).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: [] } });
+    expect(unlisted()).toBe(1);
   });
 
   it("says Linker can't be reached when it's offline or the sign-in can't be refreshed", async () => {

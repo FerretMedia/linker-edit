@@ -179,6 +179,8 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   const choices: ModelChoice[] = [];
   const dirs: string[] = [];
   const scopes: AgentScope[] = [];
+  /** Sessions told to end what they keep running. */
+  const closed: string[] = [];
   const store = (options.store ?? memoryProjectStore([{ project: workspaceProject }])) as S;
   const app = createApp({
     version: "0.0.0",
@@ -220,6 +222,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
             }
           : {}),
         resumeId: () => id,
+        close: () => void closed.push(name),
       };
     },
     checkResolve: options.checkResolve ?? (async () => ({ state: "not_running" })),
@@ -257,7 +260,7 @@ function setupWith<S extends ProjectStore = ReturnType<typeof memoryProjectStore
   /** Every turn is over, including one in a thread the client moved away from or deleted. */
   // Polled: a turn in a thread the client left ends without changing anything this client sees.
   const allDone = () => vi.waitFor(() => expect(app.busy()).toBe(false), { timeout: 5000 });
-  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, steers, choices, dirs, scopes, store };
+  return { app, client, disconnect, send, turnDone, allDone, sessions, resumeIds, prompts, steers, choices, dirs, scopes, closed, store };
 }
 
 const efforts = ["low", "medium", "high", "xhigh", "max"];
@@ -1007,6 +1010,22 @@ describe("app approvals", () => {
     expect(client.state.approvals).toEqual([]);
     await allDone();
     expect(answers).toEqual([false]);
+  });
+});
+
+describe("app sessions between turns", () => {
+  it.each<[string, (threadId: string) => ClientMessage, string[]]>([
+    ["set_provider", () => ({ type: "set_provider", provider: "codex" }), ["claude-1"]],
+    ["archive_thread", (threadId) => ({ type: "archive_thread", threadId, archived: true }), ["claude-1"]],
+    ["delete_thread", (threadId) => ({ type: "delete_thread", threadId }), ["claude-1"]],
+    ["remove_project", () => ({ type: "remove_project", projectId: "workspace" }), ["claude-1"]],
+    ["another model", () => ({ type: "set_provider", provider: "claude", model: "claude-fable-5-2" }), []],
+  ])("on %s, closes the session or keeps it for the next turn", async (_name, message, expected) => {
+    const { client, send, turnDone, closed } = setup(async () => {});
+    send({ type: "send", text: "cut it" });
+    await turnDone();
+    send(message(client.state.threadId!));
+    expect(closed).toEqual(expected);
   });
 });
 
