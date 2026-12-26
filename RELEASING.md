@@ -26,12 +26,12 @@ The seven releases before there were channels, `v2026.11.14` to `v2026.12.06`, w
 
 The **Release** workflow makes a nightly at 03:17 UTC each day, unless `main` hasn't changed since the last one. To make one by hand: GitHub → Actions → **Release** → Run workflow, on `main`, with the channel *nightly*, or *stable* for a stable release. A stable release is one minor version after the newest stable, `0.8.0` → `0.9.0`, unless you type its version, such as `0.8.1` for a fix or `1.0.0`.
 
-The workflow picks the version, runs CI, then:
+The workflow picks the version, then runs CI and the update tests beside step 1. The other steps wait for all of it:
 
 1. Builds the installers from the commit the workflow ran on, each on its own platform: the agents' programs ship inside the app, and npm installs only the current platform's. Nothing is tagged yet, so a run that fails leaves the releases as they were.
-2. Once every installer has built, deletes the day's earlier nightly and its tag if there is one, then tags the commit and creates the GitHub release with them and notes generated from the merged PRs, since the previous stable release for a stable one. The `latest*.yml` (stable) or `nightly*.yml` files are what installed apps check for updates; the two Mac builds' lists are merged into one.
+2. Once the checks passed and every installer has built, deletes the day's earlier nightly and its tag if there is one, then tags the commit and creates the GitHub release with them and notes generated from the merged PRs, since the previous stable release for a stable one. The `latest*.yml` (stable) or `nightly*.yml` files are what installed apps check for updates; the two Mac builds' lists are merged into one.
 3. Builds and publishes the npm package with provenance, from `apps/desktop` (`npm publish -w apps/desktop`), under the channel's npm tag. Its `prepack` copies the root's README, LICENSE and NOTICE into the package. While the repository is private this step is skipped: npm refuses provenance from a private repository.
-4. Builds each MCP server with the release's version and pushes it to its mirror, unless what it runs is the same as the mirror's. This starts once every installer has built, beside steps 2 and 3, so it also happens when npm refuses the package.
+4. Builds each MCP server with the release's version and pushes it to its mirror, unless what it runs is the same as the mirror's. This starts beside steps 2 and 3, so it also happens when npm refuses the package.
 
 The app's `package.json` stays at `0.0.0`; the version is only stamped into what's built. Running apps check 15 seconds after they start and then every hour (desktop), or once a day (npm, for its channel's tag), and show the update in the sidebar.
 
