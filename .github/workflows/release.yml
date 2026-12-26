@@ -80,9 +80,11 @@ jobs:
     uses: ./.github/workflows/updates.yml
 
   # Each installer is built on its own platform: the agents' programs are installed per platform and architecture.
+  # Beside the checks, not after them: this publishes nothing, and the jobs that do wait for both.
   desktop:
     name: Desktop (${{ matrix.name }})
-    needs: [version, ci, updates]
+    needs: version
+    if: needs.version.outputs.skip != 'true'
     strategy:
       fail-fast: true
       matrix:
@@ -150,10 +152,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Nothing is published until every installer has built.
+  # Nothing is published until the checks passed and every installer has built.
   publish:
     name: Publish
-    needs: [version, desktop]
+    needs: [version, ci, updates, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -223,7 +225,7 @@ jobs:
   # Beside publish, not after it: none of this comes from npm, so a failed npm publish doesn't hold it back.
   mirror:
     name: Mirror ${{ matrix.package }}
-    needs: [version, desktop]
+    needs: [version, ci, updates, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
