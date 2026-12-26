@@ -30,14 +30,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
+      - uses: ./.github/actions/setup
       # The tests that read Fusion macros back as Lua, the way Fusion does, need LuaJIT; without it they skip.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y luajit
-      - run: npm ci
       - run: npm run ${{ matrix.run }}
 
   e2e:
@@ -46,11 +42,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup
       - name: Resolve Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
