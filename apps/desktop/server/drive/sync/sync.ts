@@ -11,6 +11,12 @@ import { applyChanges, excluded, planSync, remotePaths, type Action, type BaseFi
  */
 
 export const MANIFEST_FILE = ".linker-edit/drive-manifest.json";
+/**
+ * What the steps of a pass changed since the manifest was last written, a line each: writing all of the manifest for
+ * every file of a big project adds up to gigabytes. Its first line is the md5 of the manifest it belongs to. The next
+ * pass takes it in after a kill.
+ */
+const JOURNAL_FILE = ".linker-edit/drive-manifest.journal";
 /** Downloads arrive here, named by Drive id and md5, until their md5 matches. */
 const DOWNLOADS = ".linker-edit/drive-downloads";
 /**
@@ -37,6 +43,14 @@ interface SyncManifest {
   files: Record<string, BaseFile>;
   /** Uploads under way, by path, so a restart carries on with the same session. */
   uploads: Record<string, PendingUpload>;
+}
+
+/** What a step changes in the manifest: entries to put in, or null for one to take out. */
+interface ManifestChange {
+  files?: Record<string, BaseFile | null>;
+  uploads?: Record<string, PendingUpload | null>;
+  remoteFiles?: Record<string, RemoteTree["files"][string] | null>;
+  remoteFolders?: Record<string, RemoteTree["folders"][string]>;
 }
 
 export interface SyncOptions {
@@ -84,26 +98,53 @@ export async function md5File(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
-function readManifest(file: string): SyncManifest | null {
+const md5Text = (text: string) => createHash("md5").update(text).digest("hex");
+
+function applyChange(manifest: SyncManifest, change: ManifestChange) {
+  const put = <T>(entries: Record<string, T>, changes: Record<string, T | null> = {}) => {
+    for (const [key, entry] of Object.entries(changes)) {
+      if (entry === null) delete entries[key];
+      else entries[key] = entry;
+    }
+  };
+  put(manifest.files, change.files);
+  put(manifest.uploads, change.uploads);
+  put(manifest.remote.files, change.remoteFiles);
+  put(manifest.remote.folders, change.remoteFolders);
+}
+
+/** The manifest, with its journal's changes when a killed pass left one. */
+function readManifest(dir: string): { manifest: SyncManifest; journaled: boolean } | null {
+  let text: string;
+  let manifest: SyncManifest;
   try {
-    const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<SyncManifest> | null;
+    text = fs.readFileSync(path.join(dir, MANIFEST_FILE), "utf8");
+    const saved = JSON.parse(text) as Partial<SyncManifest> | null;
     const ok = saved?.version === 1 && typeof saved.pageToken === "string" && !!saved.remote?.files && !!saved.remote.folders && !!saved.files && !!saved.uploads;
-    return ok ? (saved as SyncManifest) : null;
+    if (!ok) return null;
+    manifest = saved as SyncManifest;
   } catch {
     // Missing or unreadable: the pass starts again from a full look at Drive, which never deletes anything.
     return null;
   }
-}
-
-function writeAtomically(file: string, value: unknown) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value));
-  fs.renameSync(temp, file);
+  const journal = path.join(dir, JOURNAL_FILE);
+  if (!fs.existsSync(journal)) return { manifest, journaled: false };
+  const [of, ...lines] = fs.readFileSync(journal, "utf8").split("\n");
+  if (of !== md5Text(text)) return { manifest, journaled: false };
+  for (const line of lines) {
+    try {
+      applyChange(manifest, JSON.parse(line) as ManifestChange);
+    } catch {
+      // The end, or a line cut short by a full disk.
+      break;
+    }
+  }
+  return { manifest, journaled: true };
 }
 
 export async function syncProject({ drive, dir, folderId, computer, platform = process.platform, onProgress, log = () => {} }: SyncOptions): Promise<SyncResult> {
   const manifestFile = path.join(dir, MANIFEST_FILE);
+  const journalFile = path.join(dir, JOURNAL_FILE);
   const abs = (file: string) => path.join(dir, ...file.split("/"));
   const fits = (file: string) => platform !== "win32" || !WINDOWS_REFUSES.test(file);
   const result: SyncResult = { changed: [], failures: [], skipped: [], unfit: [], remote: { files: {}, folders: {} } };
@@ -114,8 +155,32 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
   });
   if (root.trashed) throw new SyncStopped("The project's folder is in Google Drive's bin. Restore it there to sync again.");
 
-  let manifest = readManifest(manifestFile) ?? (await firstLook());
-  const save = () => writeAtomically(manifestFile, manifest);
+  const saved = readManifest(dir);
+  let manifest = saved?.manifest ?? (await firstLook());
+  /** Broken after a write that failed: a line may be missing, so only a whole manifest will do. */
+  let journal: "none" | "open" | "broken" = "none";
+  if (!saved || saved.journaled) save();
+
+  /** Writes the whole manifest, which the journal then has nothing to add to. */
+  function save() {
+    fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
+    fs.writeFileSync(`${manifestFile}.tmp`, JSON.stringify(manifest));
+    fs.renameSync(`${manifestFile}.tmp`, manifestFile);
+    fs.rmSync(journalFile, { force: true });
+    journal = "none";
+  }
+
+  /** Changes the manifest, here and on disk. */
+  function record(change: ManifestChange) {
+    applyChange(manifest, change);
+    const line = `${JSON.stringify(change)}\n`;
+    const was = journal;
+    journal = "broken";
+    if (was === "broken") return save();
+    if (was === "open") fs.appendFileSync(journalFile, line);
+    else fs.writeFileSync(journalFile, `${md5Text(fs.readFileSync(manifestFile, "utf8"))}\n${line}`);
+    journal = "open";
+  }
 
   async function firstLook(): Promise<SyncManifest> {
     // Taken first: whatever changes while the folders are listed comes in through the feed.
@@ -127,9 +192,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         if (file.mimeType === FOLDER_TYPE) folders.push(file.id);
       }
     }
-    const first: SyncManifest = { version: 1, pageToken, remote: applyChanges({ folders: {}, files: {} }, found, folderId), files: {}, uploads: {} };
-    writeAtomically(manifestFile, first);
-    return first;
+    return { version: 1, pageToken, remote: applyChanges({ folders: {}, files: {} }, found, folderId), files: {}, uploads: {} };
   }
 
   const feed = await drive.changes(manifest.pageToken);
@@ -178,6 +241,12 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
     onProgress?.(done, total);
   }
   log(`${actions.length} ${actions.length === 1 ? "change" : "changes"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  try {
+    if (journal !== "none") save();
+  } catch (error) {
+    // The journal still has it.
+    log(`couldn't write ${MANIFEST_FILE}: ${errorText(error)}`);
+  }
   result.remote = remotePaths(manifest.remote, folderId);
   return result;
 
@@ -244,9 +313,8 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
     const same = await drive.list(`'${parent}' in parents and name = '${quote(name)}' and mimeType = '${FOLDER_TYPE}' and trashed = false`);
     // Every computer takes the lowest id, as remotePaths does.
     const found: DriveFile = same.sort((a, b) => (a.id < b.id ? -1 : 1))[0] ?? (await drive.createFolder(name, parent));
-    manifest.remote.folders[found.id] = { name, parent };
     view.folders[at] = found.id;
-    save();
+    record({ remoteFolders: { [found.id]: { name, parent } } });
     return found.id;
   }
 
@@ -289,15 +357,15 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         }
         if (!sent) {
           const session = await drive.startUpload(action.driveId ? { fileId: action.driveId } : { name: path.posix.basename(file), parent }, was.size);
-          manifest.uploads[file] = { session, md5: was.md5, size: was.size };
-          save();
+          record({ uploads: { [file]: { session, md5: was.md5, size: was.size } } });
           sent = await drive.upload(session, abs(file), { onProgress: progress });
         }
-        delete manifest.uploads[file];
-        manifest.remote.files[sent.id] = { name: sent.name, parent: sent.parents[0] ?? parent, md5: sent.md5!, size: sent.size! };
-        // Drive has other bytes than the scan hashed when the file changed during the upload: hash it again next time.
-        manifest.files[file] = { driveId: sent.id, md5: sent.md5!, size: sent.size!, mtimeMs: sent.md5 === was.md5 ? was.mtimeMs : -1 };
-        save();
+        record({
+          uploads: { [file]: null },
+          remoteFiles: { [sent.id]: { name: sent.name, parent: sent.parents[0] ?? parent, md5: sent.md5!, size: sent.size! } },
+          // Drive has other bytes than the scan hashed when the file changed during the upload: hash it again next time.
+          files: { [file]: { driveId: sent.id, md5: sent.md5!, size: sent.size!, mtimeMs: sent.md5 === was.md5 ? was.mtimeMs : -1 } },
+        });
         return logSpeed("uploaded", file, was.size, since);
       }
       case "download": {
@@ -317,8 +385,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         if (!(await unchangedSinceScan(file))) return skip(file);
         fs.mkdirSync(path.dirname(abs(file)), { recursive: true });
         fs.renameSync(part, abs(file));
-        manifest.files[file] = { driveId: action.driveId, md5: want.md5, size: want.size, mtimeMs: fs.statSync(abs(file)).mtimeMs };
-        save();
+        record({ files: { [file]: { driveId: action.driveId, md5: want.md5, size: want.size, mtimeMs: fs.statSync(abs(file)).mtimeMs } } });
         result.changed.push(file);
         return logSpeed("downloaded", file, want.size - from, since);
       }
@@ -326,9 +393,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         if (!(await unchangedSinceScan(action.from)) || !(await unchangedSinceScan(action.to))) return skip(action.from);
         fs.mkdirSync(path.dirname(abs(action.to)), { recursive: true });
         fs.renameSync(abs(action.from), abs(action.to));
-        manifest.files[action.to] = { ...manifest.files[action.from]!, mtimeMs: fs.statSync(abs(action.to)).mtimeMs };
-        delete manifest.files[action.from];
-        save();
+        record({ files: { [action.from]: null, [action.to]: { ...manifest.files[action.from]!, mtimeMs: fs.statSync(abs(action.to)).mtimeMs } } });
         result.changed.push(action.from, action.to);
         return;
       }
@@ -337,29 +402,24 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         const was = manifest.remote.files[action.driveId]!;
         const parent = await folder(dirOf(action.to));
         const moved = await drive.move(action.driveId, path.posix.basename(action.to), was.parent, parent);
-        manifest.remote.files[action.driveId] = { ...was, name: moved.name, parent };
-        manifest.files[action.to] = { ...manifest.files[action.from]!, mtimeMs: local[action.to]!.mtimeMs };
-        delete manifest.files[action.from];
-        save();
-        return;
+        return record({
+          remoteFiles: { [action.driveId]: { ...was, name: moved.name, parent } },
+          files: { [action.from]: null, [action.to]: { ...manifest.files[action.from]!, mtimeMs: local[action.to]!.mtimeMs } },
+        });
       }
       case "deleteLocal": {
         if (!(await unchangedSinceScan(action.path))) return skip(action.path);
         const binned = abs(`${BIN}/${today()}/${action.path}`);
         fs.mkdirSync(path.dirname(binned), { recursive: true });
         fs.renameSync(abs(action.path), binned);
-        delete manifest.files[action.path];
-        save();
+        record({ files: { [action.path]: null } });
         result.changed.push(action.path);
         return;
       }
       case "deleteRemote": {
         if (!(await unchangedOnDrive(action.driveId))) return skip(action.path);
         await drive.trash(action.driveId);
-        delete manifest.remote.files[action.driveId];
-        delete manifest.files[action.path];
-        save();
-        return;
+        return record({ remoteFiles: { [action.driveId]: null }, files: { [action.path]: null } });
       }
       case "setAside": {
         if (!(await unchangedSinceScan(action.path)) || !(await unchangedSinceScan(action.copy))) return skip(action.path);
@@ -371,11 +431,9 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         return;
       }
       case "agree":
-        manifest.files[action.path] = action.file;
-        return save();
+        return record({ files: { [action.path]: action.file } });
       case "forget":
-        delete manifest.files[action.path];
-        return save();
+        return record({ files: { [action.path]: null } });
     }
   }
 }

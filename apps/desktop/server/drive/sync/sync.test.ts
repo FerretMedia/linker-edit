@@ -155,6 +155,70 @@ describe("Drive sync", () => {
     expect([...google.drive.files.values()].find((file) => file.name === "clip.mov")?.content?.equals(bytes)).toBe(true);
   });
 
+  it("knows after a kill what the pass had done, so later edits are no conflicts", async () => {
+    const journal = ".linker-edit/drive-manifest.journal";
+    /** A pass that stops at its nth request, as a kill does; bury ends it for real. Killed is false when it has no nth. */
+    const killedAt = async (dir: string, nth: number) => {
+      let sent = 0;
+      let bury = () => {};
+      const buried = new Promise<never>((_, reject) => (bury = () => reject(new Error("killed"))));
+      buried.catch(() => {});
+      let stopped = () => {};
+      const stop = new Promise<boolean>((resolve) => (stopped = () => resolve(true)));
+      const drive = createDriveClient({
+        token: async () => "fake-access-test",
+        url,
+        fetch: (input, init) => {
+          if ((sent += 1) < nth) return fetch(input, init);
+          stopped();
+          return buried;
+        },
+      });
+      const pass = syncProject({ drive, dir, folderId, computer: "A" }).then(() => false, () => false);
+      return { killed: await Promise.race([stop, pass]), bury: () => (bury(), pass) };
+    };
+
+    for (let nth = 1, more = true; more; nth += 1) {
+      folderId = google.drive.add({ name: `Reel ${nth}`, parent: "root" }).id;
+      const a = computer("A");
+      const b = computer("B");
+      for (const name of ["changed.txt", "deleted.txt", "moved.txt"]) a.write(name, name);
+      await a.sync();
+      await b.sync();
+      b.write("down/new.txt", "from B");
+      b.write("changed.txt", "changed by B");
+      await b.sync();
+      a.write("up/new.txt", "from A");
+      fs.rmSync(path.join(a.dir, "deleted.txt"));
+      fs.renameSync(path.join(a.dir, "moved.txt"), path.join(a.dir, "up", "moved.txt"));
+
+      const { killed, bury } = await killedAt(a.dir, nth);
+      more = killed;
+      // Killed as it wrote a line.
+      if (nth % 3 === 1 && fs.existsSync(path.join(a.dir, journal))) fs.appendFileSync(path.join(a.dir, journal), '{"files":{"changed.txt":nu');
+      const edited = ["down/new.txt", "changed.txt", "up/new.txt", "up/moved.txt"].filter((name) => fs.existsSync(path.join(a.dir, name)) && a.read(name) !== "changed.txt");
+      for (const name of edited) a.write(name, `${name}, edited after the kill`);
+      expect((await a.sync()).failures).toEqual([]);
+      await b.sync();
+      expect(onDrive()).toEqual(["changed.txt", "down/new.txt", "up/moved.txt", "up/new.txt"]);
+      expect(files(b.dir)).toEqual(files(a.dir));
+      for (const name of edited) expect(b.read(name)).toBe(`${name}, edited after the kill`);
+      expect(fs.existsSync(path.join(a.dir, journal))).toBe(false);
+      await bury();
+    }
+  });
+
+  it("leaves out a journal that belongs to another manifest", async () => {
+    const a = computer("A");
+    a.write("clip.mov", "bytes");
+    await a.sync();
+    a.write(".linker-edit/drive-manifest.journal", `${"0".repeat(32)}\n{"files":{"clip.mov":null},"remoteFiles":{"${[...google.drive.files.values()].at(-1)!.id}":null}}\n`);
+    const mark = requests.length;
+    expect(await a.sync()).toMatchObject({ changed: [], failures: [] });
+    expect(since(mark).filter((request) => request.includes("/upload/"))).toEqual([]);
+    expect(onDrive()).toEqual(["clip.mov"]);
+  });
+
   it("carries on a killed download, and puts it in place only when its md5 matches", async () => {
     const bytes = randomBytes(300_000);
     google.drive.add({ name: "clip.mov", parent: folderId, content: bytes });
