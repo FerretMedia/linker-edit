@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DriveError, FOLDER_TYPE, type DriveChange, type DriveClient, type DriveFile } from "../client.ts";
+import { inParallel, listFolders } from "../tree.ts";
 import { applyChanges, excluded, planSync, remotePaths, type Action, type BaseFile, type LocalFile, type RemoteTree, type RemoteView } from "./plan.ts";
 
 /**
- * One pass of the Drive sync for one project folder: look at both sides, plan, and carry the plan out one step at a
- * time. Each step writes the manifest, so a pass killed anywhere carries on from where it stopped: the next pass
+ * One pass of the Drive sync for one project folder: look at both sides, plan, and carry the plan out step by step,
+ * several transfers at once. Each step is saved, so a pass killed anywhere carries on from where it stopped: the next pass
  * plans again from what is there.
  */
 
@@ -19,6 +20,14 @@ const DOWNLOADS = ".linker-edit/drive-downloads";
  */
 const BIN = ".linker-edit/drive-bin";
 const BIN_DAYS = 30;
+/**
+ * Small files on their way at once: the wait for each is the round trip, not its bytes. Google documents no limit on
+ * writes a second, but rclone's users report about 3, so fewer go up than come down.
+ */
+const DOWNLOADS_AT_ONCE = 8;
+const UPLOADS_AT_ONCE = 3;
+/** Bigger files go one at a time, beside the small ones: sharing the line, or a nearly full disk, helps none of them. */
+const BIG = 4 * 1024 * 1024;
 const today = () => new Date().toISOString().slice(0, 10);
 
 interface PendingUpload {
@@ -121,11 +130,10 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
     // Taken first: whatever changes while the folders are listed comes in through the feed.
     const pageToken = await drive.startPageToken();
     const found: DriveChange[] = [];
-    for (const folders = [folderId]; folders.length > 0; ) {
-      for (const file of await drive.list(`'${folders.pop()}' in parents and trashed = false`)) {
-        found.push({ fileId: file.id, removed: false, file });
-        if (file.mimeType === FOLDER_TYPE) folders.push(file.id);
-      }
+    for (let folders = [folderId]; folders.length > 0; ) {
+      const inside = await listFolders(drive, folders);
+      for (const file of inside) found.push({ fileId: file.id, removed: false, file });
+      folders = inside.flatMap((file) => (file.mimeType === FOLDER_TYPE ? [file.id] : []));
     }
     const first: SyncManifest = { version: 1, pageToken, remote: applyChanges({ folders: {}, files: {} }, found, folderId), files: {}, uploads: {} };
     writeAtomically(manifestFile, first);
@@ -164,19 +172,43 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
   );
   const total = [...bytes.values()].reduce((sum, size) => sum + size, 0);
   let done = 0;
+  /** Folders being made: files going up together may need the same one. */
+  const folders = new Map<string, Promise<string>>();
   onProgress?.(0, total);
   const started = Date.now();
-  for (const action of actions) {
+  /** Downloads that ran out of disk beside others. */
+  const crowded: Action[] = [];
+  const step = async (action: Action, alone = true) => {
     const at = "path" in action ? action.path : action.from;
+    let counted = 0;
+    const progress = (moved: number) => {
+      done += moved - counted;
+      counted = moved;
+      onProgress?.(done, total);
+    };
     try {
-      await run(action, (moved) => onProgress?.(done + moved, total));
+      await run(action, progress);
     } catch (error) {
+      if (!alone && action.kind === "download" && (error as NodeJS.ErrnoException).code === "ENOSPC") {
+        fs.rmSync(partOf(action.driveId), { force: true });
+        crowded.push(action);
+        return progress(0);
+      }
       result.failures.push({ path: at, message: errorText(error) });
       log(`couldn't sync ${at}: ${errorText(error)}`);
     }
-    done += bytes.get(action)!;
-    onProgress?.(done, total);
-  }
+    progress(bytes.get(action)!);
+  };
+  const transfer = async (kind: "download" | "upload", atOnce: number) => {
+    const calls = (big: boolean) => actions.filter((action) => action.kind === kind && bytes.get(action)! > BIG === big).map((action) => () => step(action, big));
+    await Promise.all([inParallel(calls(false), atOnce), inParallel(calls(true), 1)]);
+    // One by one a nearly full disk can hold them: each new version makes room as it replaces the old one.
+    for (const action of crowded.splice(0)) await step(action);
+  };
+  // The planner's order: what moves, goes or makes way first, then what comes down, then what goes up.
+  for (const action of actions) if (action.kind !== "download" && action.kind !== "upload") await step(action);
+  await transfer("download", DOWNLOADS_AT_ONCE);
+  await transfer("upload", UPLOADS_AT_ONCE);
   log(`${actions.length} ${actions.length === 1 ? "change" : "changes"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   result.remote = remotePaths(manifest.remote, folderId);
   return result;
@@ -216,10 +248,18 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
     return found;
   }
 
-  /** Whether a file is still as the scan found it, or still missing. */
-  async function unchangedSinceScan(file: string): Promise<boolean> {
+  /**
+   * Whether a file is still as the scan found it, or still missing. Never waits, so that no other download can take
+   * the name between this answer and a rename: to Windows and macOS, Clip.mov and clip.mov are one file.
+   */
+  function unchangedSinceScan(file: string): boolean {
     const was = local[file];
-    const now = await fs.promises.stat(abs(file)).catch(() => null);
+    let now: fs.Stats | null = null;
+    try {
+      now = fs.statSync(abs(file));
+    } catch {
+      // Missing.
+    }
     return was ? !!now?.isFile() && now.size === was.size && now.mtimeMs === was.mtimeMs : !now;
   }
 
@@ -239,6 +279,12 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
   async function folder(at: string): Promise<string> {
     const known = view.folders[at];
     if (known) return known;
+    const making = folders.get(at) ?? makeFolder(at).finally(() => folders.delete(at));
+    folders.set(at, making);
+    return making;
+  }
+
+  async function makeFolder(at: string): Promise<string> {
     const parent = await folder(dirOf(at));
     const name = path.posix.basename(at);
     const same = await drive.list(`'${parent}' in parents and name = '${quote(name)}' and mimeType = '${FOLDER_TYPE}' and trashed = false`);
@@ -250,10 +296,15 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
     return found.id;
   }
 
+  function partOf(driveId: string): string {
+    return path.join(dir, DOWNLOADS, `${driveId}-${manifest.remote.files[driveId]!.md5}.part`);
+  }
+
   function clearOldDownloads(planned: Action[]) {
-    const wanted = new Set(planned.flatMap((action) => (action.kind === "download" ? [`${action.driveId}-${manifest.remote.files[action.driveId]!.md5}.part`] : [])));
+    const wanted = new Set(planned.flatMap((action) => (action.kind === "download" ? [partOf(action.driveId)] : [])));
     for (const name of fs.existsSync(path.join(dir, DOWNLOADS)) ? fs.readdirSync(path.join(dir, DOWNLOADS)) : []) {
-      if (!wanted.has(name)) fs.rmSync(path.join(dir, DOWNLOADS, name), { force: true });
+      const part = path.join(dir, DOWNLOADS, name);
+      if (!wanted.has(part)) fs.rmSync(part, { force: true });
     }
   }
 
@@ -274,7 +325,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
       case "upload": {
         const file = action.path;
         const was = local[file];
-        if (!was || !(await unchangedSinceScan(file))) return skip(file);
+        if (!was || !unchangedSinceScan(file)) return skip(file);
         if (action.driveId && !(await unchangedOnDrive(action.driveId))) return skip(file);
         const parent = await folder(dirOf(file));
         const since = Date.now();
@@ -303,8 +354,8 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
       case "download": {
         const file = action.path;
         const want = manifest.remote.files[action.driveId]!;
-        if (!(await unchangedSinceScan(file))) return skip(file);
-        const part = path.join(dir, DOWNLOADS, `${action.driveId}-${want.md5}.part`);
+        if (!unchangedSinceScan(file)) return skip(file);
+        const part = partOf(action.driveId);
         fs.mkdirSync(path.dirname(part), { recursive: true });
         const from = fs.existsSync(part) ? Math.min(fs.statSync(part).size, want.size) : 0;
         const since = Date.now();
@@ -314,7 +365,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
           throw new Error("It didn't arrive whole from Google Drive. It downloads again next time.");
         }
         // Changed while it downloaded: the download waits in DOWNLOADS for the next pass.
-        if (!(await unchangedSinceScan(file))) return skip(file);
+        if (!unchangedSinceScan(file)) return skip(file);
         fs.mkdirSync(path.dirname(abs(file)), { recursive: true });
         fs.renameSync(part, abs(file));
         manifest.files[file] = { driveId: action.driveId, md5: want.md5, size: want.size, mtimeMs: fs.statSync(abs(file)).mtimeMs };
@@ -323,7 +374,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         return logSpeed("downloaded", file, want.size - from, since);
       }
       case "moveLocal": {
-        if (!(await unchangedSinceScan(action.from)) || !(await unchangedSinceScan(action.to))) return skip(action.from);
+        if (!unchangedSinceScan(action.from) || !unchangedSinceScan(action.to)) return skip(action.from);
         fs.mkdirSync(path.dirname(abs(action.to)), { recursive: true });
         fs.renameSync(abs(action.from), abs(action.to));
         manifest.files[action.to] = { ...manifest.files[action.from]!, mtimeMs: fs.statSync(abs(action.to)).mtimeMs };
@@ -333,7 +384,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         return;
       }
       case "moveRemote": {
-        if (!(await unchangedSinceScan(action.to)) || !(await unchangedOnDrive(action.driveId))) return skip(action.to);
+        if (!unchangedSinceScan(action.to) || !(await unchangedOnDrive(action.driveId))) return skip(action.to);
         const was = manifest.remote.files[action.driveId]!;
         const parent = await folder(dirOf(action.to));
         const moved = await drive.move(action.driveId, path.posix.basename(action.to), was.parent, parent);
@@ -344,7 +395,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         return;
       }
       case "deleteLocal": {
-        if (!(await unchangedSinceScan(action.path))) return skip(action.path);
+        if (!unchangedSinceScan(action.path)) return skip(action.path);
         const binned = abs(`${BIN}/${today()}/${action.path}`);
         fs.mkdirSync(path.dirname(binned), { recursive: true });
         fs.renameSync(abs(action.path), binned);
@@ -362,7 +413,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
         return;
       }
       case "setAside": {
-        if (!(await unchangedSinceScan(action.path)) || !(await unchangedSinceScan(action.copy))) return skip(action.path);
+        if (!unchangedSinceScan(action.path) || !unchangedSinceScan(action.copy)) return skip(action.path);
         fs.renameSync(abs(action.path), abs(action.copy));
         // The copy uploads from its new name, as the scan found it under the old one.
         local[action.copy] = local[action.path]!;

@@ -14,13 +14,14 @@ let folderId: string;
 /** Every request a client sent: "METHOD url range", with an upload's Content-Range or a download's Range. */
 let requests: string[];
 
-beforeEach(async () => {
-  google = fakeGoogle();
+async function start(options: { latency?: number } = {}) {
+  google = fakeGoogle(options);
   await new Promise<void>((resolve) => google.server.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${(google.server.address() as AddressInfo).port}`;
   folderId = google.drive.add({ name: "Launch reel", parent: "root" }).id;
   requests = [];
-});
+}
+beforeEach(() => start());
 afterEach(() => void google.server.close());
 
 /** A Drive client that records its requests, and may fail one on purpose, the way a killed app stops. */
@@ -199,6 +200,78 @@ describe("Drive sync", () => {
 
     expect(await b.sync()).toMatchObject({ changed: ["clip.mov"], failures: [] });
     expect(fs.readFileSync(path.join(b.dir, "clip.mov")).equals(bytes)).toBe(true);
+  });
+
+  it("moves small files together and big ones one by one, makes each folder once, and counts every byte", async () => {
+    google.server.close();
+    await start({ latency: 20 });
+    const a = computer("A");
+    for (let n = 0; n < 12; n += 1) a.write(`media/day ${n % 2}/still ${n}.jpg`, randomBytes(1000 + n));
+    for (const name of ["one.mov", "two.mov"]) a.write(name, randomBytes(5_000_000));
+    /** The most requests under way at once: for files over 4 MB, and for the others. */
+    const most = { big: 0, small: 0 };
+    const now = { big: 0, small: 0 };
+    const bigIds = () => [...google.drive.files.values()].filter((file) => (file.content?.length ?? 0) > 4_194_304).map((file) => file.id);
+    const watched = () =>
+      createDriveClient({
+        token: async () => "fake-access-test",
+        url,
+        fetch: async (input, init) => {
+          const target = String(input);
+          const size = Number(/\/(\d+)$/.exec(new Headers(init?.headers).get("content-range") ?? "")?.[1] ?? 0);
+          if (!target.includes("alt=media") && !target.includes("/upload/session/")) return fetch(input, init);
+          const kind = size > 4_194_304 || bigIds().some((id) => target.includes(`/${id}?`)) ? "big" : "small";
+          most[kind] = Math.max(most[kind], (now[kind] += 1));
+          return fetch(input, init).finally(() => (now[kind] -= 1));
+        },
+      });
+    const run = async (dir: string) => {
+      const seen: [number, number][] = [];
+      const result = await syncProject({ drive: watched(), dir, folderId, computer: "A", onProgress: (done, total) => seen.push([done, total]) });
+      expect(result.failures).toEqual([]);
+      const total = 10_000_000 + 12_066;
+      expect(seen.at(-1)).toEqual([total, total]);
+      expect(seen.every(([done], at) => at === 0 || done >= seen[at - 1]![0])).toBe(true);
+    };
+
+    await run(a.dir);
+    expect(most).toEqual({ big: 1, small: 3 });
+    expect(google.calls.filter((call) => call === "POST /drive/v3/files")).toHaveLength(3);
+    expect(onDrive()).toHaveLength(14);
+
+    Object.assign(most, { big: 0, small: 0 });
+    const b = computer("B");
+    await run(b.dir);
+    expect(most).toEqual({ big: 1, small: 8 });
+    expect(files(b.dir)).toEqual(files(a.dir));
+  });
+
+  it("brings files in one by one when the disk hasn't room for several at once", async () => {
+    const names = Array.from({ length: 10 }, (_, n) => `still ${n}.jpg`);
+    for (const name of names) google.drive.add({ name, parent: folderId, content: randomBytes(1000) });
+    const a = computer("A");
+    const downloads = path.join(a.dir, ".linker-edit", "drive-downloads");
+    // The disk is full whenever more than one file is on its way.
+    const drive = client();
+    const full = {
+      ...drive,
+      async download(...args: Parameters<typeof drive.download>) {
+        fs.writeFileSync(args[1], "");
+        await drive.get(folderId);
+        if (fs.readdirSync(downloads).length > 1) throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+        return drive.download(...args);
+      },
+    };
+    expect(await a.sync(full)).toMatchObject({ failures: [], skipped: [] });
+    expect(Object.keys(files(a.dir)).sort()).toEqual(names);
+  });
+
+  it("never lets one of two names that are one file to the disk take the other's place", async () => {
+    google.drive.add({ name: "Clip.mov", parent: folderId, content: Buffer.from("upper") });
+    google.drive.add({ name: "clip.mov", parent: folderId, content: Buffer.from("lower") });
+    const a = computer("A");
+    for (let pass = 0; pass < 3; pass += 1) await a.sync();
+    expect([...google.drive.files.values()].flatMap((file) => (file.content ? [file.content.toString()] : [])).sort()).toEqual(["lower", "upper"]);
   });
 
   it("leaves a file on Drive whose name Windows refuses, on Windows, and says so instead of failing", async () => {
