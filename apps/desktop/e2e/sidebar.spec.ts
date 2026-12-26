@@ -95,8 +95,10 @@ test("a search with hundreds of matches reaches every one", async ({ page }, tes
     await expect(results).toHaveCount(350, { timeout: 100 });
   }).toPass();
 
-  // A new search starts over, and Up from the first match goes to the last one.
-  await search.fill("clip ");
+  // Up from the first match goes to the last one, drawn or not. On a fresh page: a new search keeps the scroll place,
+  // and draws up to it again.
+  await page.reload();
+  await search.fill("clip");
   await expect(results.first()).toHaveAttribute("aria-selected", "true");
   expect(await results.count()).toBeLessThan(350);
   await search.press("ArrowUp");
