@@ -101,6 +101,8 @@ export default defineConfig({
   // A busy computer or CI runner takes several times as long as an idle one; a pass never waits for these.
   timeout: 60_000,
   expect: { timeout: 10_000 },
+  // Playwright takes half the cores, which on a CI runner leaves two idle.
+  workers: process.env.CI ? "100%" : undefined,
   use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: [
     { command: `node e2e/fake-linker.ts ${FAKE_LINKER_PORT}`, url: `http://127.0.0.1:${FAKE_LINKER_PORT}/health`, reuseExistingServer: false },
