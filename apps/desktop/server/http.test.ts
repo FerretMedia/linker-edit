@@ -6,8 +6,9 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import type { ServerMessage } from "../shared/protocol.ts";
 import { createApp } from "./app.ts";
 import { createFigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
@@ -385,6 +386,18 @@ describe("server", () => {
     const [data] = (await once(socket, "message")) as [Buffer];
     expect(JSON.parse(String(data))).toMatchObject({ type: "snapshot", state: { busy: false, items: [] } });
     socket.close();
+  });
+
+  it("tells a page that it answers pings, and answers them; the iPad app gets no more than before", async () => {
+    for (const [query, expected] of [["?meta=patch", ["pong", "snapshot", "pong"]], ["", ["snapshot", "pong"]]] as const) {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/ws${query}`, { origin: `http://127.0.0.1:${port}` });
+      const types: string[] = [];
+      socket.on("message", (data) => types.push((JSON.parse(String(data)) as ServerMessage).type));
+      await once(socket, "open");
+      socket.send(JSON.stringify({ type: "ping" }));
+      await vi.waitFor(() => expect(types.filter((type) => !type.startsWith("meta"))).toEqual(expected));
+      socket.close();
+    }
   });
 });
 

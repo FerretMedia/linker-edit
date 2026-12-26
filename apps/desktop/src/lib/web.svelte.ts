@@ -31,6 +31,8 @@ type Phase =
 const NETWORK_KEY = "linker-edit:web-network-explained";
 const TICKET_EARLY = 5 * 60_000;
 const TICKET_RETRY = 60_000;
+/** A socket waits for it before it reconnects, and a request on a dead connection isn't answered. */
+const TICKET_TIMEOUT = 5000;
 /** Linker is asked for the computers again on focus, at most this often. */
 const RELIST_MS = 30_000;
 
@@ -214,7 +216,7 @@ class WebMode {
     if (!entry.host.web) return;
     let wait = TICKET_RETRY;
     try {
-      const res = await entry.host.api("/api/connect/media-ticket", { method: "POST" });
+      const res = await entry.host.api("/api/connect/media-ticket", { method: "POST", signal: AbortSignal.timeout(TICKET_TIMEOUT) });
       const body = (await res.json().catch(() => ({}))) as { ticket?: unknown; expiresAt?: unknown };
       if (res.ok && typeof body.ticket === "string" && typeof body.expiresAt === "string") {
         entry.host.ticket = body.ticket;

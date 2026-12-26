@@ -113,6 +113,11 @@
         const key = scopedKey(entry.id, threadId);
         if (!(drafts[key] ?? "").trim()) setDraft(text, key);
       };
+      entry.server.onUnsent = (threadId, text) => {
+        const key = scopedKey(entry.id, threadId);
+        const typed = drafts[key] ?? "";
+        setDraft(typed.trim() ? `${text}\n\n${typed}` : text, key);
+      };
     }
   });
 
@@ -459,6 +464,11 @@
     server.send({ type: "refresh_resolve" });
   }
 
+  /** Back from sleep, another tab or another network, a connection may have died without closing. */
+  function checkConnections() {
+    if (!document.hidden) for (const entry of machines.list) entry.server.check();
+  }
+
   function onScroll() {
     if (!scroller) return;
     stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
@@ -467,8 +477,10 @@
   /** mode: what the message does while the agent works. */
   function send(mode: FollowUp) {
     if (!canSend) return;
-    server.send({ type: "send", text: draft.trim(), compactFirst: compactChip === "compact", mode });
+    const text = draft.trim();
+    // First, as a message that can't go comes back here.
     setDraft("");
+    server.send({ type: "send", text, compactFirst: compactChip === "compact", mode });
     stickToBottom = true;
   }
 
@@ -541,7 +553,8 @@
   const toasts = $derived(machines.list.flatMap((entry) => entry.server.toasts.map((toast) => ({ entry, toast }))));
 </script>
 
-<svelte:window bind:innerWidth onfocus={onWindowFocus} onhashchange={onHashChange} onkeydown={onKeydown} />
+<svelte:window bind:innerWidth onfocus={onWindowFocus} onhashchange={onHashChange} onkeydown={onKeydown} ononline={checkConnections} />
+<svelte:document onvisibilitychange={checkConnections} />
 
 {#if !machines.loaded}
   <div class="title-bar grid h-full place-items-center text-sm text-muted-foreground">Connecting to the Linker-Edit server…</div>

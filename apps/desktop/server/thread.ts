@@ -201,8 +201,9 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       begin = null,
       steered = [],
       queued,
+      id: messageId = queued?.id ?? randomUUID(),
       placed,
-    }: { compactFirst?: boolean; begin?: (() => string | null) | null; steered?: string[]; queued?: QueuedMessage; placed?: Placed } = {},
+    }: { compactFirst?: boolean; begin?: (() => string | null) | null; steered?: string[]; queued?: QueuedMessage; id?: string; placed?: Placed } = {},
   ) {
     if (turn || disposed) {
       placed?.("This thread was deleted.");
@@ -261,7 +262,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     updatedAt = new Date().toISOString();
     // Writing in a settled or snoozed thread brings it back, as in T3 Code.
     if (text !== null) sidebar = { ...sidebar, ...unparked(sidebar, updatedAt), lastSentAt: updatedAt };
-    if (text !== null && !steered.length) upsert({ id: randomUUID(), kind: "user", text });
+    if (text !== null && !steered.length) upsert({ id: messageId, kind: "user", text });
     // Sent while it started.
     for (const later of waiting) {
       upsert({ id: later.id, kind: "user", text: later.text, steer: later.dropped ? "unread" : "waiting" });
@@ -434,8 +435,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   }
 
   /** A message sent while a turn runs shows where it was said, and changes the turn's course. */
-  function steer(text: string, placed?: Placed) {
-    const message = { id: randomUUID(), text };
+  function steer(message: QueuedMessage, placed?: Placed) {
+    const { text } = message;
     if (phase === "starting") {
       waiting.push({ ...message, placed });
       return;
@@ -553,17 +554,19 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
      */
     send(
       text: string,
-      { compactFirst = false, begin, mode = "steer" }: { compactFirst?: boolean; begin?: () => string | null; mode?: FollowUp } = {},
+      { compactFirst = false, begin, mode = "steer", id = randomUUID() }: { compactFirst?: boolean; begin?: () => string | null; mode?: FollowUp; id?: string } = {},
     ): Promise<string | null> {
       return new Promise((placed) => {
-        if (!turn) return void runTurn(text, { compactFirst, begin, placed });
-        if (mode === "steer") return steer(text, placed);
-        queue.push({ id: randomUUID(), text });
+        if (!turn) return void runTurn(text, { compactFirst, begin, id, placed });
+        if (mode === "steer") return steer({ id, text }, placed);
+        queue.push({ id, text });
         host.changed();
         save();
         placed(null);
       });
     },
+    /** Whether a message is in the chat or the queue. */
+    has: (messageId: string) => items.some((item) => item.id === messageId) || queue.some((message) => message.id === messageId),
     removeQueued(queuedId: string) {
       if (!unqueue(queuedId)) return;
       host.changed();
@@ -573,7 +576,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     sendQueued(queuedId: string) {
       const message = unqueue(queuedId);
       if (!message) return;
-      if (turn) steer(message.text);
+      if (turn) steer(message);
       else void runTurn(message.text, { queued: message });
       host.changed();
       save();
