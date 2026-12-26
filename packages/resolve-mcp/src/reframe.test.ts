@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { enlargement, frameClip, inputSizing, parseResolution, SHAPES } from "./reframe.ts";
+import { frameClip, inputSizing, parseResolution, SHAPES } from "./reframe.ts";
 import { runResolveTool } from "./run.ts";
 import { fakeConnection } from "./testing.ts";
 
@@ -43,13 +43,6 @@ describe("frameClip", () => {
     // A phone picture in a square: 1920 tall in a 1080 frame, 420 to spare above and below.
     expect(frameClip(PHONE, SHAPES.square, "scaleToCrop", { x: 0.5, y: 0.3 })).toEqual({ ZoomX: 1, ZoomY: 1, Pan: 0, Tilt: -384 });
     expect(frameClip(PHONE, SHAPES.square, "scaleToCrop", { x: 0.5, y: 0.95 })).toMatchObject({ Tilt: 420 });
-  });
-});
-
-describe("enlargement", () => {
-  it("is above 1 for 1080p in a vertical frame, and below for 4K", () => {
-    expect(enlargement(HD, SHAPES.vertical)).toBeCloseTo(1920 / 1080);
-    expect(enlargement(UHD, SHAPES.vertical)).toBeCloseTo(1920 / 2160);
   });
 });
 

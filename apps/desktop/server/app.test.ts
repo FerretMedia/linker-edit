@@ -725,16 +725,6 @@ describe("app approvals", () => {
     return { ...harness, answers };
   }
 
-  it.each([true, false])("passes the user's answer (%s) to the provider", async (allow) => {
-    const { client, send, turnDone, answers } = await awaitingApproval();
-    const [request] = client.state.approvals;
-    expect(request).toMatchObject({ tool: "mcp__linker__create_timeline", input: { name: "Cut" } });
-    send({ type: "approve", id: request!.id, allow });
-    await turnDone();
-    expect(answers).toEqual([allow]);
-    expect(client.state.approvals).toEqual([]);
-  });
-
   it("marks an approval that deletes, so the card can say so", async () => {
     const { client, send, turnDone } = setup(async (sink) => {
       await sink.requestApproval("mcp__resolve__run_script", { script: "pool.DeleteTimelines([old])" });

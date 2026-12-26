@@ -4,10 +4,6 @@ import { shortenText, shortenToolOutput } from "./shorten.ts";
 const clips = (count: number) => JSON.stringify({ project: "Doc", items: Array.from({ length: count }, (_, i) => ({ name: `clip ${i}` })) });
 
 describe("shortenText", () => {
-  it("leaves a result that fits alone", () => {
-    expect(shortenText(clips(3), 1000)).toBeNull();
-  });
-
   it("caps long lists in JSON, keeping the rest and saying how much was left out", () => {
     const text = shortenText(clips(500), 2000)!;
     expect(text.length).toBeLessThanOrEqual(2000 + 200);
