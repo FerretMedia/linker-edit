@@ -1,0 +1,36 @@
+name: Set up Node and the dependencies
+description: Node, and node_modules as `npm ci` leaves it, from the cache when the lockfile hasn't changed.
+# Not for jobs that run `npm install` again, such as the packaging: they need npm's own cache, and gain nothing here.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - id: modules
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        # The root package.json says which install scripts run (allowScripts).
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'package.json') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+    # Saved here rather than after the job, before anything else writes to node_modules.
+    - if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: ${{ steps.modules.outputs.cache-primary-key }}
+    # What `npm ci` also does: it writes outside node_modules.
+    - if: steps.modules.outputs.cache-hit == 'true'
+      shell: bash
+      run: npm run prepare --workspaces --if-present
