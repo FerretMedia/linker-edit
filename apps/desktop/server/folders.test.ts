@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { setImmediate } from "node:timers/promises";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browseFolders, expandHome, listRoots } from "./folders.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-folders-"));
@@ -44,6 +45,81 @@ describe("browseFolders", () => {
     await expect(browseFolders("Promo", root)).rejects.toThrow(/Start the path/);
     await expect(browseFolders(path.join(root, "missing"))).rejects.toThrow(/There's no folder/);
     await expect(browseFolders(path.join(root, "notes.txt"))).rejects.toThrow(/is a file/);
+  });
+});
+
+describe("browseFolders with sleeping folders", () => {
+  const home = path.join(root, "Clip 9", "home");
+  const names = ["Asleep 1", "Asleep 2", "Asleep 3", "Asleep 4", "Asleep 5", "Promo", "Stock"];
+  for (const name of names) fs.mkdirSync(path.join(home, name), { recursive: true });
+  for (const name of ["Asleep 1", "Promo"]) fs.writeFileSync(path.join(home, name, "linker-edit.json"), "{}");
+  /** Resolves the calls that hang now, on folders that sleep. */
+  let hanging: (() => void)[] = [];
+  let sleeping: string;
+  let reading = 0;
+
+  beforeEach(() => {
+    sleeping = "Asleep";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const name of ["stat", "readdir", "access"] as const) {
+      const real = fs.promises[name] as (...args: unknown[]) => Promise<never>;
+      vi.spyOn(fs.promises, name).mockImplementation(async (...args: unknown[]) => {
+        if (String(args[0]).includes(sleeping)) await new Promise<void>((resolve) => hanging.push(resolve));
+        reading += 1;
+        return real(...args).finally(() => (reading -= 1));
+      });
+    }
+  });
+  afterEach(async () => {
+    sleeping = "nothing sleeps";
+    await wake();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  async function wake() {
+    for (const resolve of hanging.splice(0)) resolve();
+    await answered();
+  }
+  /** Until this disk has answered everything, with no time passing for the picker. */
+  async function answered() {
+    for (let quiet = 0; quiet < 5; quiet = reading ? 0 : quiet + 1) await setImmediate();
+  }
+  /** What a listing says once the picker's patience is over, or "waiting". */
+  async function inTime(listing: Promise<unknown>) {
+    await answered();
+    await vi.advanceTimersByTimeAsync(1000);
+    return Promise.race([listing, answered().then(() => "waiting")]);
+  }
+
+  it("shows one that doesn't answer unmarked, and still marks the projects after it", async () => {
+    sleeping = "Asleep 1";
+    expect(await inTime(browseFolders(home))).toMatchObject({ entries: names.map((name) => ({ name, isProject: name === "Promo" })) });
+  });
+
+  it.skipIf(process.platform === "win32")("keeps a link to a place that doesn't answer", async () => {
+    const links = path.join(home, "Stock");
+    fs.symlinkSync(path.join(home, "Asleep 1"), path.join(links, "Asleep link"));
+    fs.symlinkSync(path.join(root, "notes.txt"), path.join(links, "File link"));
+    expect(await inTime(browseFolders(links))).toMatchObject({ entries: [{ name: "Asleep link", isProject: false }], files: [] });
+  });
+
+  it("leaves workers free however often it's opened, and opens other folders meanwhile", async () => {
+    for (let i = 0; i < 3; i += 1) expect(await inTime(Promise.all([browseFolders(home), browseFolders(home)]))).not.toBe("waiting");
+    expect(hanging).toHaveLength(2);
+    expect(await inTime(browseFolders(path.join(home, "Promo")))).toMatchObject({ isProject: true });
+
+    // Opened itself, a sleeping folder waits for its answer, and typing on inside it asks nothing more.
+    const opened = browseFolders(path.join(home, "Asleep 1"));
+    const inside = browseFolders(path.join(home, "Asleep 1", "Footage")).catch(() => "gone");
+    expect(await inTime(Promise.race([opened, inside]))).toBe("waiting");
+    expect(hanging).toHaveLength(2);
+    expect(await inTime(browseFolders(root))).toMatchObject({ isProject: true });
+
+    sleeping = "nothing sleeps";
+    await wake();
+    expect(await opened).toMatchObject({ isProject: true });
+    expect(await inside).toBe("gone");
   });
 });
 
