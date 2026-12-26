@@ -12,6 +12,23 @@ export interface Toast {
 const TOAST_MS = 6000;
 const LOST = "Lost the connection to the Linker-Edit server.";
 
+/**
+ * The state with a project list that isn't deeply reactive: it's only ever replaced whole, and reading thousands of
+ * threads through proxies costs more than drawing them.
+ */
+function withRawProjects(state: AppState): AppState {
+  let projects = $state.raw(state.projects);
+  return {
+    ...state,
+    get projects() {
+      return projects;
+    },
+    set projects(next) {
+      projects = next;
+    },
+  };
+}
+
 /** One WebSocket to a machine's server, reconnecting; the server owns all state. */
 export class ServerConnection {
   state = $state<AppState | null>(null);
@@ -100,7 +117,8 @@ export class ServerConnection {
           }
           this.#version = message.state.version;
         }
-        this.state = applyServerMessage(this.state, message);
+        const next = applyServerMessage(this.state, message);
+        this.state = next && message.type === "snapshot" ? withRawProjects(next) : next;
         if (message.type === "snapshot" && this.#fresh && this.state) {
           this.#fresh = false;
           this.onConnected?.(this.state);

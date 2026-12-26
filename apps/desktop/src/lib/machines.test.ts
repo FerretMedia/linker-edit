@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Machine, ProjectSummary } from "#shared/protocol.ts";
-import { activeMachine, cacheMachine, diffMachines, forgetMachines, parseMachines, readCache, readSelection, saveSelection, THIS_MACHINE } from "./machines.ts";
+import { activeMachine, cacheMachine, diffMachines, forgetMachines, KEEP_MS, machineKeeper, parseMachines, readCache, readSelection, saveSelection, THIS_MACHINE } from "./machines.ts";
 
 function store() {
   const items = new Map<string, string>();
@@ -57,6 +57,8 @@ describe("the open thread", () => {
 });
 
 describe("offline machines", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("keep the projects they had, until signing out", () => {
     const local = store();
     const projects = [{ id: "p", name: "Promo", threads: [] }] as unknown as ProjectSummary[];
@@ -68,5 +70,30 @@ describe("offline machines", () => {
     forgetMachines(local);
     expect(readCache(local)).toEqual({});
     expect(readSelection(local)).toBeNull();
+  });
+
+  it("keep the newest of many changes in one write, or at once on flush, and nothing is written after that", () => {
+    vi.useFakeTimers();
+    const local = store();
+    const setItem = vi.spyOn(local, "setItem");
+    const { keep, flush } = machineKeeper(local, "rig");
+    const kept = () => readCache(local).rig?.name;
+
+    // A turn that never goes quiet doesn't put the write off.
+    for (const name of ["1", "2", "3"]) {
+      keep({ name, projects: [] });
+      vi.advanceTimersByTime(KEEP_MS / 3 + 1);
+    }
+    expect(kept()).toBe("3");
+    expect(setItem).toHaveBeenCalledTimes(1);
+
+    keep({ name: "4", projects: [] });
+    flush();
+    expect(kept()).toBe("4");
+
+    forgetMachines(local);
+    vi.advanceTimersByTime(KEEP_MS * 2);
+    flush();
+    expect(readCache(local)).toEqual({});
   });
 });
