@@ -70,7 +70,7 @@ export class ServerConnection {
 
   connect() {
     if (this.#socket && this.#socket.readyState !== WebSocket.CLOSED) return;
-    const { url, protocols } = this.host.ws("/ws?meta=patch");
+    const { url, protocols } = this.host.ws("/ws?meta=patch&projects=patch");
     const socket = new WebSocket(url, protocols);
     this.#socket = socket;
     socket.onopen = () => {

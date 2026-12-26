@@ -80,6 +80,7 @@ import {
 } from "./projects/store.ts";
 import { folderName } from "../shared/folder-name.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
+import { diffProjects } from "../shared/project-list.ts";
 import { PROGRAM_NAME, PROJECT_KINDS, showsKind, type WorksIn } from "../shared/project-kind.ts";
 import type { PreviewRenderer } from "./preview/preview.ts";
 import { AGENTS, createAgents, isProvider, modelChoice, type AgentProbe } from "./providers/agents.ts";
@@ -224,6 +225,8 @@ function isAnswers(answers: unknown, request: QuestionRequest): answers is Answe
 
 export interface Client {
   send(data: string): void;
+  /** With metaPatches: it applies patches to the project list too. Other clients get the whole list when it changes. */
+  projectPatches?: boolean;
   /** It applies "meta_patch" messages. The iPad app and pages of older releases don't, so they get whole metas. */
   metaPatches?: boolean;
 }
@@ -550,12 +553,9 @@ export function createApp(options: AppOptions) {
   // After the projects: a brand made before brands had their org's id takes it, and its projects follow.
   collections.syncBrands();
 
-  function projectThreads(projectId: string): Thread[] {
-    return [...threads.values()]
-      .filter((entry) => entry.projectId === projectId)
-      .map((entry) => entry.thread)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }
+  const newestFirst = (entries: { thread: Thread }[]): Thread[] => entries.map((entry) => entry.thread).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  const projectThreads = (projectId: string): Thread[] => newestFirst([...threads.values()].filter((entry) => entry.projectId === projectId));
 
   /** The project whose Resolve project is open, if Linker-Edit has one. */
   function ownerOf(open: OpenProject): ProjectState | undefined {
@@ -893,6 +893,8 @@ export function createApp(options: AppOptions) {
 
   function summaries(): ProjectSummary[] {
     const open = openProject(resolve);
+    // Once for all projects: this runs on every change, and looking through every thread for each project adds up.
+    const entries = Map.groupBy(threads.values(), (entry) => entry.projectId);
     return [...projects.values()]
       .filter(({ saved }) => shows(saved.kind))
       .map(({ saved }) => ({
@@ -906,7 +908,7 @@ export function createApp(options: AppOptions) {
         icon: saved.icon,
         pinned: saved.pinned,
         archived: saved.archived,
-        threads: projectThreads(saved.id).map((thread) => thread.summary()),
+        threads: newestFirst(entries.get(saved.id) ?? []).map((thread) => thread.summary()),
         setup: saved.kind === "setup",
         autonomous: collections.autonomous(saved),
         sync: options.driveSync?.status(saved.id),
@@ -1055,9 +1057,12 @@ export function createApp(options: AppOptions) {
   // and a client that takes patches gets only the fields that did. The project list is most of a meta's size,
   // and a turn changes the rest (busy, context, approvals) many times without touching it.
   const sentMeta = new Map<Client, Map<string, string>>();
+  // The project list as last sent to each client that takes patches of it, which isn't in its sentMeta. Thousands of
+  // threads are megabytes of JSON, and most changes touch one of them or none.
+  const sentProjects = new Map<Client, ProjectSummary[]>();
 
   /** The meta's fields as JSON; a value shared by several clients' metas is serialized once. */
-  function metaFields(meta: AppMeta, cache: Map<unknown, string>): Map<string, string> {
+  function metaFields(meta: Partial<AppMeta>, cache: Map<unknown, string>): Map<string, string> {
     const fields = new Map<string, string>();
     for (const [key, value] of Object.entries(meta)) {
       if (value === undefined) continue;
@@ -1077,14 +1082,25 @@ export function createApp(options: AppOptions) {
     if (clients.size === 0) return;
     const shared = sharedMeta();
     const cache = new Map<unknown, string>();
+    // Clients that got the same broadcast before this one have the same list, so one patch does for all of them.
+    const patches = new Map<ProjectSummary[], string>();
     for (const [client, view] of clients) {
-      const fields = metaFields(metaFor(view.threadId, shared), cache);
+      const { projects, ...rest } = metaFor(view.threadId, shared);
+      const had = sentProjects.get(client);
+      let patch = had && patches.get(had);
+      if (had && patch === undefined) {
+        const diff = diffProjects(had, projects);
+        patch = diff ? `,"projects":${JSON.stringify(diff)}` : "";
+        patches.set(had, patch);
+      }
+      if (had) sentProjects.set(client, projects);
+      const fields = metaFields(had ? rest : { projects, ...rest }, cache);
       const last = sentMeta.get(client);
       const changed = [...fields].filter(([key, json]) => last?.get(key) !== json);
-      if (last && changed.length === 0) continue;
+      if (last && changed.length === 0 && !patch) continue;
       sentMeta.set(client, fields);
       // The iPad app and pages of older releases replace their whole meta with each one.
-      if (last && client.metaPatches) client.send(`{"type":"meta_patch","meta":${jsonObject(changed)}}`);
+      if (last && client.metaPatches) client.send(`{"type":"meta_patch","meta":${jsonObject(changed)}${patch ?? ""}}`);
       else client.send(`{"type":"meta","meta":${jsonObject(fields)}}`);
     }
   }
@@ -1160,9 +1176,14 @@ export function createApp(options: AppOptions) {
     const view = clients.get(client);
     if (!view) return;
     const items = view.threadId ? (threads.get(view.threadId)?.thread.items ?? []) : [];
-    const fields = metaFields(metaFor(view.threadId), new Map());
+    const meta = metaFor(view.threadId);
+    const fields = metaFields(meta, new Map());
     sentMeta.set(client, fields);
     client.send(`{"type":"snapshot","state":${jsonObject([...fields, ["items", JSON.stringify(items)]])}}`);
+    if (client.metaPatches && client.projectPatches) {
+      sentProjects.set(client, meta.projects);
+      fields.delete("projects");
+    }
   }
 
   function sendItem(threadId: string, item: ChatItem) {
@@ -2877,6 +2898,7 @@ export function createApp(options: AppOptions) {
       return () => {
         clients.delete(client);
         sentMeta.delete(client);
+        sentProjects.delete(client);
         libraryViews.delete(client);
       };
     },
