@@ -179,7 +179,7 @@ describe("Drive client", () => {
     const limited = client(url);
     answers.push(429, "userRateLimitExceeded", 503);
     await expect(limited.drive.get("clip")).resolves.toMatchObject({ id: "clip" });
-    expect(limited.delays).toEqual([1000, 2000, 4000]);
+    expect(limited.delays).toEqual([1000, 2000, 1000]);
 
     const refused = client(url);
     answers.push("insufficientFilePermissions");
@@ -192,5 +192,38 @@ describe("Drive client", () => {
     answers.push(...Array<number>(8).fill(503));
     await expect(down.drive.get("clip")).rejects.toMatchObject({ status: 503 });
     expect(down.delays).toEqual([1000, 2000, 4000, 8000, 16000, 32000, 32000]);
+  });
+
+  it("holds up every write while Drive limits one, and lets reads through", async () => {
+    let limited = false;
+    const asked: string[] = [];
+    const url = await fakeDrive((req, res, url) => {
+      asked.push(`${req.method} ${url.pathname.split("/").pop()}`);
+      if (limited && req.method === "PATCH") return json(res, 403, { error: { message: "No", errors: [{ reason: "userRateLimitExceeded" }] } });
+      json(res, 200, raw("clip"));
+    });
+    // Each backoff ends when the test says so.
+    const waits: { ms: number; end: () => void }[] = [];
+    const drive = createDriveClient({ token: async () => "token", url, sleep: (ms) => new Promise((end) => waits.push({ ms, end })), random: () => 0 });
+    const ids = ["a", "b", "c", "d"];
+
+    limited = true;
+    const moves = ids.map((id) => drive.move(id, id, "from", "to"));
+    await expect.poll(() => asked.length).toBe(4);
+    await expect.poll(() => waits.length).toBe(1);
+    const late = drive.trash("late");
+    await expect(drive.get("clip")).resolves.toMatchObject({ id: "clip" });
+    expect(asked).toHaveLength(5);
+
+    // One of them asks again for all.
+    waits[0]!.end();
+    await expect.poll(() => waits.length).toBe(2);
+    expect(asked).toHaveLength(6);
+    limited = false;
+    waits[1]!.end();
+    await Promise.all([...moves, late]);
+    expect(waits.map((wait) => wait.ms)).toEqual([1000, 2000]);
+    // The one that asked for all, the other three again, and the one that waited from the start.
+    expect(asked).toHaveLength(6 + 5);
   });
 });
