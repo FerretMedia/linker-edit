@@ -111,4 +111,6 @@ A newer Resolve may add tools to its MCP server. Agents don't get a new tool unt
 
 ## Merging
 
-The CI job `Check` passes only when every other CI job passed: `npm run check` (lint, unused code, typecheck and unit tests) on Linux and Windows, e2e, installing and starting the packed npm package, building and starting the Linux desktop app, and trying its updates on Linux, Windows and macOS. It's the one check to require for `main`, so adding or splitting jobs never needs a change to the merge rules.
+The CI job `Check` passes only when every other CI job passed: `npm run check` (lint, unused code, typecheck and unit tests) on Linux, the unit tests on Windows, e2e, installing and starting the packed npm package, and building and starting the Linux desktop app and trying its updates. It's the one check to require for `main`, so adding or splitting jobs never needs a change to the merge rules.
+
+The `Updates` workflow tries the desktop app's updates on Windows and macOS. It runs on a pull request only when that changes the updater, the app's packaging or a dependency, and always on `main` and before a release, which waits for it.
