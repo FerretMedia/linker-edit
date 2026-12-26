@@ -1,8 +1,13 @@
 import { parseProjectKind } from "#shared/project-kind.ts";
+import { patchProjects } from "#shared/project-list.ts";
 import type { AppState, ProjectSummary, ServerMessage } from "#shared/protocol.ts";
 
 /** A server of another version may send no kind, or one this page doesn't know; see parseProjectKind. */
-const withKinds = (projects: ProjectSummary[]) => projects.map((project) => ({ ...project, kind: parseProjectKind(project) }));
+const withKinds = (projects: ProjectSummary[]) =>
+  projects.map((project) => {
+    const kind = parseProjectKind(project);
+    return kind === project.kind ? project : { ...project, kind };
+  });
 
 /**
  * A server from v2026.12.04 or before, which sends no followUp: it drops a message sent while its agent works, and has
@@ -19,6 +24,7 @@ export function applyServerMessage(state: AppState | null, message: ServerMessag
   if (!state) return state;
   if (message.type === "meta" || message.type === "meta_patch") {
     Object.assign(state, message.meta, message.meta.projects ? { projects: withKinds(message.meta.projects) } : {});
+    if (message.type === "meta_patch" && message.projects) state.projects = withKinds(patchProjects(state.projects, message.projects));
     return state;
   }
   // An item of a thread the client just left can still be on its way.

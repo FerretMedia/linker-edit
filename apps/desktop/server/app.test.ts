@@ -80,6 +80,7 @@ function testClient() {
     graphics,
     libraryViews,
     // Like the web UI: every test here also checks that the patches add up to the same state.
+    projectPatches: true,
     metaPatches: true,
     send(data: string) {
       const message = JSON.parse(data) as ServerMessage;
@@ -2771,11 +2772,46 @@ describe("app sidebar (T3 Code)", () => {
 });
 
 describe("meta broadcasts", () => {
+  const fold = (messages: ServerMessage[]) => messages.reduce<AppState | null>((state, message) => applyServerMessage(state, structuredClone(message)), null);
+
   /** A client that records what it gets, raw. */
-  function recorder(metaPatches: boolean) {
+  function recorder(metaPatches: boolean, projectPatches = false) {
     const messages: ServerMessage[] = [];
-    return { messages, metaPatches, send: (data: string) => void messages.push(JSON.parse(data) as ServerMessage), types: () => messages.map((message) => message.type) };
+    return { messages, metaPatches, projectPatches, send: (data: string) => void messages.push(JSON.parse(data) as ServerMessage), types: () => messages.map((message) => message.type) };
   }
+
+  it("keeps a page that takes patches of the project list the same as one that gets it whole, and an older page as it was", async () => {
+    const store = memoryProjectStore([{ project: workspaceProject }, { project: { ...workspaceProject, id: "promo", name: "Promo", dir: "/tmp/promo" } }]);
+    const { app, client, send, turnDone } = setupWith({ store }, async (sink) => sink.upsert({ id: "a1", kind: "assistant", text: "Done" }));
+    const whole = recorder(false);
+    const older = recorder(true);
+    const pages = [recorder(true, true)];
+    for (const page of [whole, older, ...pages]) app.connect(page);
+    const threadsOf = (projectId: string) => client.state.projects.find((project) => project.id === projectId)!.threads;
+    const [first] = threadsOf("workspace");
+    const step = (message: ClientMessage) => {
+      send(message);
+      // A page that connects between two changes starts from the list as it is then.
+      const late = recorder(true, true);
+      app.connect(late);
+      pages.push(late);
+      for (const page of [older, ...pages]) expect(fold(page.messages)!.projects, message.type).toEqual(fold(whole.messages)!.projects);
+    };
+
+    step({ type: "rename_thread", threadId: first!.id, title: "Intro" });
+    send({ type: "send", text: "cut it" });
+    await turnDone();
+    step({ type: "new_thread", projectId: "workspace" });
+    step({ type: "new_thread", projectId: "promo" });
+    step({ type: "pin_thread", threadId: first!.id, pinned: true });
+    step({ type: "update_project", projectId: "promo", name: "Trailer", pinned: true });
+    step({ type: "delete_thread", threadId: threadsOf("workspace")[0]!.id });
+    step({ type: "archive_thread", threadId: first!.id, archived: true });
+    step({ type: "remove_project", projectId: "promo" });
+
+    expect(older.messages.some((message) => message.type === "meta_patch" && message.projects)).toBe(false);
+    expect(pages[0]!.messages.some((message) => message.type === "meta_patch" && message.meta.projects)).toBe(false);
+  });
 
   it("sends a meta only when it changed, and only the changed fields to clients that take patches", async () => {
     const usage = { usedTokens: 1200, maxTokens: 200000, cacheExpiresAt: null };
@@ -2806,7 +2842,6 @@ describe("meta broadcasts", () => {
     const metas = full.messages.filter((message) => message.type === "meta").map((message) => JSON.stringify(message.meta));
     expect(new Set(metas).size).toBe(metas.length);
     // Both end with the same state.
-    const fold = (messages: ServerMessage[]) => messages.reduce<AppState | null>((state, message) => applyServerMessage(state, message), null);
     expect(fold(patched.messages)).toEqual(fold(full.messages));
   });
 });

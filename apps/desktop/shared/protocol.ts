@@ -4,6 +4,7 @@
 
 import type { GimpStatus } from "@linker-edit/gimp-mcp/gimp.ts";
 import type { GraphicPreset } from "@linker-edit/gimp-mcp/presets.ts";
+import type { ProjectsPatch } from "./project-list.ts";
 import type { Channel } from "./release-name.ts";
 
 export { GRAPHIC_PRESETS, type GraphicPreset } from "@linker-edit/gimp-mcp/presets.ts";
@@ -982,8 +983,11 @@ export type ServerMessage =
   | LibraryServerMessage
   | { type: "snapshot"; state: AppState }
   | { type: "meta"; meta: AppMeta }
-  /** Only the meta fields that changed, for clients that asked for patches (/ws?meta=patch). */
-  | { type: "meta_patch"; meta: Partial<AppMeta> }
+  /**
+   * Only the meta fields that changed, for clients that asked for patches (/ws?meta=patch). projects: what changed in
+   * the project list, instead of all of it in meta, for clients that asked for that too (/ws?meta=patch&projects=patch).
+   */
+  | { type: "meta_patch"; meta: Partial<AppMeta>; projects?: ProjectsPatch }
   | { type: "item"; threadId: string; item: ChatItem }
   | { type: "history"; projectId: string; entries: HistoryEntry[] }
   /** A project's PROJECT.md: on request, after a save, and after each turn in the project. file is its path. */
