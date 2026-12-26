@@ -262,6 +262,9 @@ const sameFolder = (a: string[], b: string[]) => a.length === b.length && a.ever
 /** How many matching files the library page gets at once. */
 const LIBRARY_PAGE = 300;
 
+/** A page's own id for a message it sends, which becomes a chat item's. */
+const isMessageId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{16,64}$/.test(id);
+
 /** Linker Connect in builds and tests without it. */
 const NO_CONNECT: LinkerConnect = {
   state: "signed_out",
@@ -344,6 +347,8 @@ export function createApp(options: AppOptions) {
   const projects = new Map<string, ProjectState>();
   const threads = new Map<string, { thread: Thread; projectId: string }>();
   const clients = new Map<Client, { threadId: string | null }>();
+  /** Messages from pages, by id: taken, or false once one is back in its page's composer. */
+  const taken = new Map<string, boolean>();
   // Each thread's changes, by its id, for programs that wait on it through /mcp.
   const threadChanges = new EventEmitter().setMaxListeners(0);
   const previews = createTemplatePreviews({
@@ -2450,11 +2455,32 @@ export function createApp(options: AppOptions) {
     const view = clients.get(client);
     const current = view?.threadId ? threads.get(view.threadId) : undefined;
     switch (message.type) {
-      case "send":
-        if (message.text.trim()) {
-          void current?.thread.send(message.text.trim(), { compactFirst: message.compactFirst === true, mode: message.mode === "queue" ? "queue" : "steer" });
+      case "send": {
+        const text = message.text.trim();
+        if (!text) break;
+        const id = isMessageId(message.id) ? message.id : undefined;
+        if (id) {
+          if (taken.has(id) || current?.thread.has(id)) break;
+          taken.set(id, current !== undefined);
         }
+        const mode = message.mode === "queue" ? "queue" : "steer";
+        void (current?.thread.send(text, { compactFirst: message.compactFirst === true, mode, id }) ?? Promise.resolve(null)).then((refusal) => {
+          if (!id) return;
+          // One refused while its page was gone goes back to the composer when that page asks.
+          if (refusal !== null) taken.delete(id);
+          send(client, { type: "sent", id, arrived: current !== undefined });
+        });
         break;
+      }
+      case "recall": {
+        if (!isMessageId(message.id)) break;
+        const { id } = message;
+        const arrived = taken.get(id) ?? threads.get(message.threadId)?.thread.has(id) === true;
+        // One that didn't goes back to the composer, so it mustn't start a turn if the old connection still delivers it.
+        taken.set(id, arrived);
+        send(client, { type: "sent", id, arrived });
+        break;
+      }
       case "queue_remove":
         current?.thread.removeQueued(message.id);
         break;

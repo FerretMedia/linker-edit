@@ -3,6 +3,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { ClientMessage } from "../shared/protocol.ts";
+import { project, templateState, thread } from "./fake-machine.ts";
 
 test("a turn streams in, waits for each change to be approved, and finishes", async ({ page }) => {
   await page.goto("/");
@@ -75,6 +77,45 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await sidebar.getByRole("button", { name: /Check whether Resolve is reachable/ }).click();
   await expect(page.getByText("DaVinci Resolve is reachable.")).toBeVisible();
   await expect(picker).toHaveAccessibleName("Fable 5.2, Max");
+});
+
+test("a connection that dies without closing is replaced, and the message lost with it is back before what was typed since", async ({ page, baseURL }) => {
+  const template = await templateState(baseURL!);
+  const state = { ...template, projects: [project("promo", "Promo", [thread("t1", "Trims")])], projectId: "promo", threadId: "t1", items: [], busy: false, approvals: [], blocked: null };
+  const got: ClientMessage[][] = [];
+  await page.clock.install();
+  await page.routeWebSocket(
+    (url) => url.pathname === "/ws",
+    (socket) => {
+      const messages: ClientMessage[] = [];
+      got.push(messages);
+      for (const message of [{ type: "pong" }, { type: "snapshot", state }]) socket.send(JSON.stringify(message));
+      socket.onMessage((data) => {
+        const message = JSON.parse(String(data)) as ClientMessage;
+        messages.push(message);
+        // The first one drops everything from the user's message on.
+        if (messages.some(({ type }) => type === "send")) return;
+        if (message.type === "ping") socket.send(JSON.stringify({ type: "pong" }));
+        if (message.type === "recall") socket.send(JSON.stringify({ type: "sent", id: message.id, arrived: false }));
+      });
+    },
+  );
+  await page.goto("/");
+  const composer = page.getByRole("textbox");
+  await composer.fill("Trim the outro");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(composer).toHaveValue("");
+  await composer.fill("Louder music");
+  await page.clock.runFor(9000);
+  await expect(page.getByText("Reconnecting…")).toHaveCount(0);
+  await page.clock.runFor(1500);
+  await expect(page.getByText("Reconnecting…")).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(composer).toHaveValue("Trim the outro\n\nLouder music");
+  await expect(page.getByText("The connection dropped before your message was sent.")).toBeVisible();
+  await expect(page.getByText("Reconnecting…")).toHaveCount(0);
+  expect(got).toHaveLength(2);
+  expect(got[1]!.map(({ type }) => type)).not.toContain("send");
 });
 
 test.describe("Claude's questions", () => {
