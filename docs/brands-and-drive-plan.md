@@ -115,7 +115,7 @@ type Mirror = { state: "mirrored" };
 
 How the sync stands isn't stored. The manifest already says where a killed sync carries on, so the server works the state out on each pass and sends it as `ProjectSummary.sync`: `synced`, `syncing` with bytes done and total, or `error` with a message.
 
-Sync manifest, one per mirrored project at `.linker-edit/drive-manifest.json`:
+Sync manifest, one per mirrored project at `.linker-edit/drive-manifest.json`. While a pass runs, each step it finishes goes in `drive-manifest.journal` beside it, a line each, so a killed pass loses nothing; the manifest itself is written at the end:
 
 ```ts
 interface SyncManifest {
@@ -151,7 +151,7 @@ What syncs and what doesn't:
 | --- | --- | --- |
 | media, `resolve/*.drp`, `linker-edit.json`, `AGENTS.md` | yes | the project itself |
 | `.linker-edit/threads/` | no | each computer already shows the other computers' threads through the home server |
-| `.linker-edit/local.json`, `drive-manifest.json`, `drive-downloads/` | no | this computer only |
+| `.linker-edit/local.json`, `drive-manifest.json`, `drive-manifest.journal`, `drive-downloads/` | no | this computer only |
 | `.git/` | no, see open questions | thousands of small files, and Drive has no atomic multi-file write |
 
 ## PR 0: spike on the Drive scope
