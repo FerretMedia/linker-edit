@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { E2E_DRIVE_PROJECT, FAKE_GOOGLE_CLIENT, FAKE_GOOGLE_PORT, FAKE_GOOGLE_USER } from "./e2e/fake-google.ts";
 import { FAKE_LINKER_PORT, signedInAccount } from "./e2e/fake-linker.ts";
+import { E2E_HOME, HOME_ENV } from "./e2e/home.ts";
 
 // The e2e server gets its own port and workspace, and replays a recorded Claude turn: no tokens spent.
 const port = 4399;
@@ -13,7 +14,7 @@ const configFile = path.join(dir, "linker-edit.config.json");
 // each test worker loads this file again, while the server is already using the folder.
 if (!process.env.TEST_WORKER_INDEX) {
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(E2E_HOME, { recursive: true });
   // Every folder inside this one, never the user's ~/LinkerEdit; and no ResolveMCP, so a Resolve open on this computer
   // is never touched, as on CI.
   fs.writeFileSync(
@@ -97,6 +98,9 @@ function toneWav(rate = 8000): Buffer {
 
 export default defineConfig({
   testDir: "e2e",
+  // A busy computer or CI runner takes several times as long as an idle one; a pass never waits for these.
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
   use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: [
     { command: `node e2e/fake-linker.ts ${FAKE_LINKER_PORT}`, url: `http://127.0.0.1:${FAKE_LINKER_PORT}/health`, reuseExistingServer: false },
@@ -105,7 +109,10 @@ export default defineConfig({
       command: "npm run build && node server/index.ts",
       url: `http://127.0.0.1:${port}`,
       reuseExistingServer: false,
+      // It builds first, which on a busy computer passes the default minute.
+      timeout: 180_000,
       env: {
+        ...HOME_ENV,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),

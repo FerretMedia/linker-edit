@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fillFolder } from "./sidebar-helpers.ts";
 
 // playwright.config.ts puts a music folder with Tone.wav at <tmp>/linker-edit-e2e/music.
 const music = path.join(os.tmpdir(), "linker-edit-e2e", "music");
@@ -16,9 +17,7 @@ test("a music folder is added to the library, read, played and starred", async (
   // Adding starts with the folder picker, over the form.
   const picker = page.getByRole("dialog", { name: "Choose a library folder" });
   const field = picker.getByRole("combobox", { name: "Library folder" });
-  // It fills itself in with the home folder: typed before that arrives, the two would run together.
-  await expect(field).not.toHaveValue("");
-  await field.fill(music + path.sep);
+  await fillFolder(field, music + path.sep);
   // The files in a folder show, greyed out, so you can tell it's the right one.
   await expect(picker.getByText("Tone.wav")).toBeVisible();
   await picker.getByRole("button", { name: "Choose folder" }).click();
@@ -65,8 +64,7 @@ test("an assets folder is sorted into a folder for each kind, checked, then adde
   await page.getByRole("button", { name: "Add folder" }).first().click();
   const picker = page.getByRole("dialog", { name: "Choose a library folder" });
   const field = picker.getByRole("combobox", { name: "Library folder" });
-  await expect(field).not.toHaveValue("");
-  await field.fill(assets + path.sep);
+  await fillFolder(field, assets + path.sep);
   await expect(picker.getByRole("option", { name: "SoundEffects" })).toBeVisible();
   await picker.getByRole("button", { name: "Choose folder" }).click();
 

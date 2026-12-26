@@ -15,6 +15,7 @@ import {
   searchThreads,
   snoozePresets,
   sortProjects,
+  syncText,
   topStatus,
   workingDuration,
   WORKING_EXIT_GRACE_MS,
@@ -273,6 +274,13 @@ describe("unread and woke", () => {
     expect(isWoke(thread("a", { snoozedUntil: at(1), lastReadAt: at(30) }), NOW)).toBe(true);
     expect(isWoke(thread("a", { snoozedUntil: at(10), lastReadAt: at(1) }), NOW)).toBe(false);
     expect(isWoke(thread("a", { snoozedUntil: at(-10), lastReadAt: at(30) }), NOW)).toBe(false);
+  });
+});
+
+describe("a project's Drive sync", () => {
+  it("says how much is done once it knows how much there is", () => {
+    expect(syncText({ state: "syncing", done: 0, total: 0 })).toBe("Syncing with Google Drive");
+    expect(syncText({ state: "syncing", done: 2, total: 3 })).toBe("Syncing with Google Drive, 66%");
   });
 });
 

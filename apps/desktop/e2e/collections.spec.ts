@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
 import { FAKE_LINKER_PORT, FAKE_ORGS, signedInAccount } from "./fake-linker.ts";
+import { HOME_ENV } from "./home.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server <tmp>/linker-edit-e2e, signed in at a fake Linker that lists two orgs;
@@ -193,6 +194,7 @@ test.describe("training", () => {
     server = spawn(process.execPath, ["server/index.ts"], {
       env: {
         ...process.env,
+        ...HOME_ENV,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_FAKE_RESOLVE: path.join(home, "resolve.json"),
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-training-turn.jsonl"),

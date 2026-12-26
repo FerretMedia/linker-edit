@@ -10,9 +10,8 @@ import * as http from "node:http";
 export const FAKE_GOOGLE_PORT = 4397;
 export const FAKE_GOOGLE_CLIENT = { id: "fake-google-client", secret: "fake-google-secret" };
 export const FAKE_GOOGLE_USER = { permissionId: "07362580457318461234", emailAddress: "jane@drive.example", displayName: "Jane Doe" };
-/** A project on the e2e Drive, with one clip that downloads at E2E_DRIVE_SPEED. */
+/** A project on the e2e Drive, with one clip. */
 export const E2E_DRIVE_PROJECT = { folderId: "e2e-launch-reel", clip: "clip.mov", clipSize: 4 * 1024 * 1024 };
-const E2E_DRIVE_SPEED = 2 * 1024 * 1024;
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
 const FOLDER = "application/vnd.google-apps.folder";
 
@@ -32,7 +31,7 @@ type Session = { size: number; have: Buffer[]; received: number } & ({ name: str
 const md5 = (bytes: Buffer) => createHash("md5").update(bytes).digest("hex");
 
 /** Drive's files, changes feed and uploads, for requests a fake Google passes on. */
-function fakeDrive(bytesPerSecond: number | null) {
+function fakeDrive() {
   const files = new Map<string, FakeFile>();
   const changed = new Map<string, number>();
   const sessions = new Map<string, Session>();
@@ -110,15 +109,8 @@ function fakeDrive(bytesPerSecond: number | null) {
     return add({ name: session.name, parent: session.parent, content });
   }
 
-  async function send(res: http.ServerResponse, status: number, bytes: Buffer) {
-    res.writeHead(status, { "content-type": "application/octet-stream", "content-length": bytes.length });
-    if (!bytesPerSecond) return void res.end(bytes);
-    const piece = 64 * 1024;
-    for (let at = 0; at < bytes.length && !res.destroyed; at += piece) {
-      res.write(bytes.subarray(at, at + piece));
-      await new Promise((resolve) => setTimeout(resolve, (piece / bytesPerSecond) * 1000));
-    }
-    res.end();
+  function send(res: http.ServerResponse, status: number, bytes: Buffer) {
+    res.writeHead(status, { "content-type": "application/octet-stream", "content-length": bytes.length }).end(bytes);
   }
 
   /** Answers a request to Drive; false when it isn't one. */
@@ -170,7 +162,7 @@ function fakeDrive(bytesPerSecond: number | null) {
         if (!file) return notFound();
         if (url.searchParams.get("alt") !== "media") return answer(200, resource(file));
         const from = Number(/^bytes=(\d+)-$/.exec(req.headers.range ?? "")?.[1] ?? 0);
-        void send(res, from ? 206 : 200, file.content!.subarray(from));
+        send(res, from ? 206 : 200, file.content!.subarray(from));
         return true;
       }
       case "PATCH /drive/v3/files/:id": {
@@ -214,11 +206,11 @@ export type FakeDrive = ReturnType<typeof fakeDrive>;
  * Google's endpoints at their usual paths; calls lists each request as "METHOD /path". latency holds each answer
  * back, as a real Drive's round trip does.
  */
-export function fakeGoogle(options: { bytesPerSecond?: number; latency?: number } = {}) {
+export function fakeGoogle(options: { latency?: number } = {}) {
   const calls: string[] = [];
   const codes = new Map<string, { challenge: string; redirectUri: string }>();
   const refreshTokens = new Set<string>();
-  const drive = fakeDrive(options.bytesPerSecond ?? null);
+  const drive = fakeDrive();
   let issued = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -312,7 +304,7 @@ function seedTree(drive: FakeDrive) {
 
 if (import.meta.main) {
   const port = Number(process.argv[2] ?? FAKE_GOOGLE_PORT);
-  const google = fakeGoogle({ bytesPerSecond: E2E_DRIVE_SPEED });
+  const google = fakeGoogle();
   google.drive.add({ id: E2E_DRIVE_PROJECT.folderId, name: "Launch reel", parent: "root" });
   google.drive.add({ name: E2E_DRIVE_PROJECT.clip, parent: E2E_DRIVE_PROJECT.folderId, content: Buffer.alloc(E2E_DRIVE_PROJECT.clipSize, 7) });
   seedTree(google.drive);
