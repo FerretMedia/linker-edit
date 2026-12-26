@@ -32,7 +32,7 @@ test("a project folder is picked from the list instead of typed out", async ({ p
   await field.press("Enter");
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("navigation").getByText("Promo")).toBeVisible();
+  await expect(page.getByRole("navigation").getByText("Promo", { exact: true })).toBeVisible();
 });
 
 test("the sidebar doesn't say there are no projects while they load", async ({ page }) => {
