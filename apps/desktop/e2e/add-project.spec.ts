@@ -1,9 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
+import type { ClientMessage } from "../shared/protocol.ts";
+import { project, templateState, thread } from "./fake-machine.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts puts a project folder at <tmp>/linker-edit-e2e/team/Promo.
@@ -54,6 +56,47 @@ test("the sidebar doesn't say there are no projects while they load", async ({ p
   await expect(page.getByText("No projects yet")).toHaveCount(0);
   answer();
   await expect(page.getByRole("button", { name: /^Projects/ })).toBeVisible();
+});
+
+test("Add project and a look at an unread thread wait for a connection that's still opening", async ({ page, baseURL }) => {
+  const template = await templateState(baseURL!);
+  const state = { ...template, projects: [project("promo", "Promo", [thread("t1", "Trims", { turnEndedAt: new Date().toISOString() })])], projectId: "promo", threadId: "t1", items: [], busy: false, approvals: [], blocked: null };
+  const got: ClientMessage[] = [];
+  let connections = 0;
+  let open = () => {};
+  let opening = Promise.resolve();
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(
+    (url) => url.pathname === "/ws",
+    async (route) => {
+      // The page's socket is connecting until this returns.
+      connections += 1;
+      await opening;
+      socket = route;
+      route.onMessage((data) => void got.push(JSON.parse(String(data)) as ClientMessage));
+      route.send(JSON.stringify({ type: "snapshot", state }));
+    },
+  );
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /^Projects/ })).toBeVisible();
+
+  opening = new Promise((resolve) => (open = resolve));
+  await socket!.close();
+  await expect.poll(() => connections).toBe(2);
+  got.length = 0;
+  // Back in view, as after a sleep: the thread that finished meanwhile is marked read.
+  for (const shown of ["hidden", "visible"]) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, shown);
+  }
+  await openAddProject(page);
+  await page.getByRole("tab", { name: "Resolve projects" }).click();
+  await expect(page.getByRole("heading", { name: "Add project" })).toBeVisible();
+  expect(got).toEqual([]);
+  open();
+  await expect.poll(() => got.map(({ type }) => type)).toContain("load_library");
 });
 
 test("a project comes from Resolve, Google Drive or a folder, never from Blackmagic Cloud by name", async ({ page }) => {

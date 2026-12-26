@@ -126,7 +126,9 @@ export class ServerConnection {
   }
 
   send(message: ClientMessage) {
-    this.#socket?.send(JSON.stringify(message));
+    // A socket still connecting throws, which in an effect takes the whole app down.
+    if (this.#socket?.readyState !== WebSocket.OPEN) return;
+    this.#socket.send(JSON.stringify(message));
   }
 
   /** The folders in a folder on the server's computer; an empty path is its home folder. */
