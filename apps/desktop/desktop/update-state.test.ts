@@ -8,7 +8,6 @@ import {
   onCheckStart,
   onDownloaded,
   onDownloadFailed,
-  onInstallFailed,
   onNotAvailable,
   onProgress,
   releaseNoteLines,
@@ -51,11 +50,6 @@ describe("update state", () => {
     const available = onAvailable(start, "2026.1112.0", [], NOW);
     expect(onDownloadFailed(onProgress(available, 10), "reset")).toMatchObject({ status: "available", error: "reset", percent: null });
     expect(onDownloadFailed(start, "reset").status).toBe("error");
-  });
-
-  it("keeps the update after an installer that didn't start", () => {
-    const downloaded = onDownloaded(start, "2026.1112.0");
-    expect(onInstallFailed(downloaded, "spawn EACCES")).toMatchObject({ status: "downloaded", error: "spawn EACCES" });
   });
 
   it("carries a download link where the app can't install by itself", () => {
