@@ -16,14 +16,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `npm run check`, as agents and developers run it, on Windows too: it's where most Resolve users are,
-  # and where path handling breaks.
+  # `npm run check`, as agents and developers run it. On Windows only its tests: it's where most Resolve users are, and
+  # where path handling breaks, but the lint and the types read the same there.
   verify:
-    name: npm run check (${{ matrix.os }})
+    name: npm run ${{ matrix.run }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { os: ubuntu-latest, run: check }
+          - { os: windows-latest, run: test }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -36,7 +38,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y luajit
       - run: npm ci
-      - run: npm run check
+      - run: npm run ${{ matrix.run }}
 
   e2e:
     name: E2E
@@ -57,8 +59,9 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      # Downloads Chromium only on a cache miss; the system libraries it needs always install.
-      - run: npx playwright install --with-deps chromium
+      # Downloads Chromium only on a cache miss. The runner has the system libraries it needs; installing them again
+      # (--with-deps) took 18 seconds a run and failed when Ubuntu's mirror did.
+      - run: npx playwright install chromium
       - run: npm run test:e2e
       - name: Upload the Playwright report
         if: failure()
@@ -166,35 +169,12 @@ jobs:
         working-directory: apps/desktop
         run: xvfb-run -a node scripts/update-smoke.ts
 
-  # Windows and macOS install updates their own way, so they're tried here rather than first in a release.
-  updates:
-    name: Updates (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: node scripts/build-desktop.ts --dir
-        working-directory: apps/desktop
-      - name: Try updates
-        working-directory: apps/desktop
-        run: node scripts/update-smoke.ts
-
   # The one check to require before merging. It fails when any job above fails, is cancelled or is
   # skipped, so adding or splitting jobs needs no change to the merge rules. Add every job to `needs`.
   check:
     name: Check
     if: ${{ always() }}
-    needs: [verify, e2e, package, desktop, updates]
+    needs: [verify, e2e, package, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

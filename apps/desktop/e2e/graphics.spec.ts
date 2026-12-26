@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
+import { HOME_ENV } from "./home.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server a stand-in GIMP that logs each call here, and a recorded graphic turn.
@@ -137,6 +138,7 @@ test.describe("a video's Thumbnail button", () => {
     server = spawn(process.execPath, ["server/index.ts"], {
       env: {
         ...process.env,
+        ...HOME_ENV,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_FAKE_RESOLVE: resolveState,
         LINKER_EDIT_FAKE_GIMP: path.join(home, "fake-gimp.jsonl"),

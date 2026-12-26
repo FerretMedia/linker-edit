@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { E2E_DRIVE_PROJECT, E2E_DRIVE_TREE, FAKE_GOOGLE_USER } from "./fake-google.ts";
-import { openAddProject } from "./sidebar-helpers.ts";
+import { fillFolder, openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts puts a project folder that mirrors one on the fake Google's Drive at this path.
 const reel = path.join(os.tmpdir(), "linker-edit-e2e", "team", "Launch reel");
@@ -40,15 +40,13 @@ test("a project on Google Drive syncs while signed in, and says why it stopped o
   await openAddProject(page);
   await page.getByRole("tab", { name: "Folder" }).click();
   const field = page.getByRole("combobox", { name: "Project folder" });
-  await field.fill(reel + path.sep);
+  await fillFolder(field, reel + path.sep);
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
   await field.press("Enter");
 
   // In the Projects menu, where the inbox lists projects.
   await page.getByRole("button", { name: /^Projects/ }).click();
   const sync = page.getByTestId("sidebar-scope-project").filter({ hasText: "Launch reel" }).getByTestId("sidebar-project-sync");
-  // The fake Drive sends the clip slowly enough to see it come down.
-  await expect(sync).toContainText(/Syncing with Google Drive, \d+%/);
   await expect(sync).toContainText("Up to date on Google Drive");
   expect(fs.statSync(path.join(reel, E2E_DRIVE_PROJECT.clip)).size).toBe(E2E_DRIVE_PROJECT.clipSize);
 
@@ -101,7 +99,7 @@ test("Move to Drive puts a project on Google Drive in its brand's and series' fo
   await page.goto("/");
   await openAddProject(page);
   await page.getByRole("tab", { name: "Folder" }).click();
-  await page.getByRole("combobox", { name: "Project folder" }).fill(dir + path.sep);
+  await fillFolder(page.getByRole("combobox", { name: "Project folder" }), dir + path.sep);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 

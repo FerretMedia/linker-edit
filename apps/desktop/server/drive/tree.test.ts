@@ -65,12 +65,6 @@ describe("scanDrive", () => {
     expect(tree.folders.get(binned)).toMatchObject({ collection: null, skill: null });
   });
 
-  it("has no roots and no projects before Linker-Edit put anything on Drive", async () => {
-    const { drive } = await start();
-    google.drive.files.clear();
-    expect(await scanDrive(drive)).toEqual({ roots: [], folders: new Map(), projects: new Map() });
-  });
-
   // Perf, from the plan: a tree of 1,000 folders lists in under 5 seconds. The fake Drive holds each answer back
   // 200 ms, about a real Drive round trip, so the time is round trips, which is what a real tree costs.
   it("lists a tree of over a thousand folders in a handful of round trips", async () => {

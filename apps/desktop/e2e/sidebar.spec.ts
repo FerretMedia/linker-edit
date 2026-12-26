@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AppUpdate, ClientMessage, ServerMessage } from "../shared/protocol.ts";
-import { openAddProject } from "./sidebar-helpers.ts";
+import { fillFolder, openAddProject } from "./sidebar-helpers.ts";
 
 // A project of this test's own, so the other specs running alongside don't touch its threads.
 const dir = path.join(os.tmpdir(), "linker-edit-e2e", "team", "Sidebar");
@@ -18,7 +18,7 @@ test("a pinned thread is settled out of the inbox, found again, and the project 
   await openAddProject(page);
   await page.getByRole("tab", { name: "Folder" }).click();
   const field = page.getByRole("combobox", { name: "Project folder" });
-  await field.fill(dir + path.sep);
+  await fillFolder(field, dir + path.sep);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 

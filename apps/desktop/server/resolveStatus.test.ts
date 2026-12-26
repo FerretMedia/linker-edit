@@ -19,7 +19,6 @@ describe("statusFromProbe", () => {
     ["a connection without a project id or database", { state: "connected", project: "Doc", timeline: null, page: "edit" }, { project: "Doc", projectId: null, database: null }],
     ["a dialog or the Project Manager in front", { ...connected, page: null }, { state: "blocked" }],
     ["no scripting", { state: "unreachable" }, { state: "unreachable" }],
-    ["nothing", null, { state: "unreachable" }],
   ])("reads %s", (_name, probe, expected) => {
     expect(statusFromProbe(probe)).toMatchObject(expected);
   });

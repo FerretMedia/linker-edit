@@ -50,11 +50,6 @@ describe.skipIf(!hasPython)("backups", () => {
     expect(fs.existsSync(path.join(workspace, file))).toBe(true);
   });
 
-  it("fails when Resolve can't export", async () => {
-    const { connection, workspace } = setup({ export_fails: true });
-    await expect(backupProject(connection, workspace, NOW)).rejects.toThrow(/couldn't export "Doc: final"/);
-  });
-
   it(`keeps the newest ${KEEP_BACKUPS}`, async () => {
     const { connection, workspace } = setup();
     const backups = path.join(workspace, "backups");

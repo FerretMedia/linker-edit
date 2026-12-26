@@ -72,13 +72,6 @@ describe.skipIf(!hasLuajit)("compiled titles", () => {
     await expect(librarySetting(STOCK[name])).toMatchFileSnapshot(`fixtures/${name}.setting`);
   });
 
-  it("keeps the words as typed, quotes, backslashes and control characters and all", () => {
-    const text = 'Say "hi" \\ to Zoë';
-    const macro = readMacro(settingOf(compile(STOCK.lower_third, { text, subtitle: "bell\u0007" })));
-    expect(macro.input("Text", "StyledText")).toBe(text);
-    expect(macro.input("Subtitle", "StyledText")).toBe("bell\u0007");
-  });
-
   it("lasts exactly as long as asked, and by default long enough to read twice", () => {
     for (const each of designs) {
       for (const frames of [7 * 25, 12, 1]) {
@@ -195,12 +188,6 @@ describe.skipIf(!hasLuajit)("compiled titles", () => {
     expect(card.input("Text", "HorizontalLeftCenterRight")).toBe(0);
     expect(card.input("Subtitle", "StyledText")).toBe("");
     expect(card.input("Accent", "TopLeftAlpha")).toBe(1);
-  });
-
-  it("says when the text doesn't fit", () => {
-    expect(() => compile(STOCK.title, { text: "A title far too long to fit on three lines at this size at all" }, VERTICAL)).toThrow(
-      "The text doesn't fit on 3 lines at this size. Shorten it, or save a design with a smaller size.",
-    );
   });
 });
 

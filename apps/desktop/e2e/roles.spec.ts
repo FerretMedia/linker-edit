@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { HOME_ENV } from "./home.ts";
 
 // A server of its own: what a computer is for is the whole server's, and turning a role off on the shared one would
 // take projects away from the specs running beside this one.
@@ -45,7 +46,7 @@ test.beforeAll(async () => {
     }),
   );
   server = spawn(process.execPath, ["server/index.ts"], {
-    env: { ...process.env, LINKER_EDIT_CONFIG: configFile, LINKER_EDIT_FAKE_GIMP: path.join(home, "fake-gimp.jsonl") },
+    env: { ...process.env, ...HOME_ENV, LINKER_EDIT_CONFIG: configFile, LINKER_EDIT_FAKE_GIMP: path.join(home, "fake-gimp.jsonl") },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise<void>((resolve, reject) => {

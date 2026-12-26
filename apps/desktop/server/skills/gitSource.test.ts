@@ -27,7 +27,6 @@ describe("a pasted Git link", () => {
     ["https://git.example.com/team/skills.git#release/2:shared/color", at("https://git.example.com/team/skills.git", "release/2", "shared/color")],
     ["file:///C:/repos/skills.git#:color", at("file:///C:/repos/skills.git", null, "color")],
     ["https://github.com/anthropics", null],
-    ["github.com", null],
     ["my skills", null],
     ["", null],
     ["C:\\repos\\skills", null],

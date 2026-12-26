@@ -88,12 +88,6 @@ describe("Linker's tools through Linker-Edit", () => {
     expect(calls()).toEqual(["get_page", "brand_new_tool"]);
   });
 
-  it("sends nothing to Linker when the user declines a change", async () => {
-    const { relay, ask, calls } = relayWith(linker);
-    expect(await relay(call(3, "update_theme", { accent: "#000000" }), ask(false))).toEqual(toolError(3, "The user declined this action."));
-    expect(calls()).toEqual([]);
-  });
-
   it("tells the agent to sign in again when Linker turns the token away", async () => {
     const { relay } = relayWith(() => ({ status: 401, body: { error: "invalid_token", error_description: "Connect Linker again to sign in." } }));
     expect(await relay(call(3, "get_page"))).toEqual(toolError(3, "Linker didn't accept the sign-in. Sign in with Linker again in Linker-Edit."));

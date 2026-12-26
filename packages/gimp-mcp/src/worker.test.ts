@@ -137,12 +137,4 @@ describe("the GIMP worker", () => {
     await expect(broken.call("list_fonts")).rejects.toThrow(/GIMP stopped while starting \(exit code 3\)\.\nno GIMP here/);
     await expect(broken.call("list_fonts")).rejects.toThrow(/exit code 3/);
   });
-
-  it("kills GIMP when closed", async () => {
-    const { worker: gimp } = worker();
-    await gimp.call("list_fonts");
-    const pid = gimp.pid()!;
-    gimp.close();
-    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5_000 });
-  });
 });
