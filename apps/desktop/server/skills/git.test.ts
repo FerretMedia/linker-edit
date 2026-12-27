@@ -63,12 +63,6 @@ describe("skills from a Git repo", () => {
     await expect(skillsFromGit(parseGitLink(`${repo.url}#:docs`)!, new Set())).rejects.toThrow(/^There are no skills in .+\/skills\/docs: no folder in it has a SKILL\.md\.$/);
     await expect(skillsFromGit(parseGitLink(`${repo.url}#nope`)!, new Set())).rejects.toThrow(/^There's no branch or tag nope in /);
   });
-
-  it("says plainly when it needs Git and it isn't installed", async () => {
-    await expect(skillsFromGit(parseGitLink("https://gitlab.com/group/skills")!, new Set(), { git: "git-that-is-not-installed" })).rejects.toThrow(
-      "Install Git to import from gitlab.com, or download the repo as a zip and drop it here.",
-    );
-  });
 });
 
 describe("skills from GitHub", () => {

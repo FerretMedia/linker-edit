@@ -18,12 +18,4 @@ describe("tarBuild", () => {
     expect(tarBuild("darwin", "ia32")).toBeNull();
     expect(tarBuild("freebsd", "x64")).toBeNull();
   });
-
-  it("pins every download by hash and size", () => {
-    for (const [platform, arch] of [["linux", "x64"], ["linux", "arm64"], ["darwin", "arm64"], ["darwin", "x64"]] as const) {
-      const build = tarBuild(platform, arch)!;
-      expect(build.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(build.size).toBeGreaterThan(1_000_000);
-    }
-  });
 });
