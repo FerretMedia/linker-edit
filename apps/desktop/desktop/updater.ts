@@ -135,8 +135,8 @@ export function createUpdates(options: UpdatesOptions) {
 
   return {
     state: () => state,
-    start() {
-      timers.push(setTimeout(() => void check(), FIRST_CHECK_MS), setInterval(() => void check(), CHECK_EVERY_MS));
+    start(firstCheckMs = FIRST_CHECK_MS) {
+      timers.push(setTimeout(() => void check(), firstCheckMs), setInterval(() => void check(), CHECK_EVERY_MS));
     },
     stop() {
       for (const timer of timers) clearTimeout(timer);
