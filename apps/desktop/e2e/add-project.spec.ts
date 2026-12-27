@@ -4,10 +4,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
+import { E2E_DIR, PORTS } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
-// playwright.config.ts puts a project folder at <tmp>/linker-edit-e2e/team/Promo.
-const team = path.join(os.tmpdir(), "linker-edit-e2e", "team");
+// playwright.config.ts puts a project folder at E2E_DIR/team/Promo.
+const team = path.join(E2E_DIR, "team");
 
 test("a project folder is picked from the list instead of typed out", async ({ page }) => {
   await page.goto("/");
@@ -64,8 +65,8 @@ test("a project comes from Resolve, Google Drive or a folder, never from Blackma
 
 test.describe("from Resolve", () => {
   // A server of its own with a stand-in Resolve that has Promo open, and Teaser in its library.
-  const port = 4393;
-  const home = path.join(os.tmpdir(), "linker-edit-e2e-add-project");
+  const port = PORTS.addProject;
+  const home = `${E2E_DIR}-add-project`;
   const projects = path.join(home, "projects");
   const clients = path.join(home, "Clients");
   let server: ChildProcess | undefined;
@@ -100,7 +101,7 @@ test.describe("from Resolve", () => {
         ...process.env,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_FAKE_RESOLVE: path.join(home, "resolve.json"),
-        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(E2E_DIR, "agents.json"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });

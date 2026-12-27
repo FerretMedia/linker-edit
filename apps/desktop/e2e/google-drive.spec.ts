@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { E2E_DRIVE_PROJECT, E2E_DRIVE_TREE, FAKE_GOOGLE_USER } from "./fake-google.ts";
+import { E2E_DIR } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts puts a project folder that mirrors one on the fake Google's Drive at this path.
-const reel = path.join(os.tmpdir(), "linker-edit-e2e", "team", "Launch reel");
+const reel = path.join(E2E_DIR, "team", "Launch reel");
 
 const driveSettings = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Google Drive" }) });
 
@@ -59,7 +59,7 @@ test("a project on Google Drive syncs while signed in, and says why it stopped o
   await expect(sync).toContainText("Sign in to Google Drive in Settings to sync this project.");
 });
 
-const projectsDir = path.join(os.tmpdir(), "linker-edit-e2e", "projects");
+const projectsDir = path.join(E2E_DIR, "projects");
 
 // fake-google.ts seeds Linker-Edit/Drive Studio/Weekly/Week 1 on the fake Drive, as another computer left it.
 test("a project only on Google Drive shows greyed in the sidebar, and a copy here lands in its brand and series with their rules", async ({ page }) => {
@@ -94,7 +94,7 @@ test("a project only on Google Drive shows greyed in the sidebar, and a copy her
 
 test("Move to Drive puts a project on Google Drive in its brand's and series' folders", async ({ page }) => {
   const { brand, series } = E2E_DRIVE_TREE;
-  const dir = path.join(os.tmpdir(), "linker-edit-e2e", "team", "Drive promo");
+  const dir = path.join(E2E_DIR, "team", "Drive promo");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "linker-edit.json"), JSON.stringify({ version: 1, name: "Drive promo", resolve: null, collection: { id: series.id, name: series.name } }));
   await signIn(page);

@@ -1,12 +1,12 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import type { AppUpdate, ClientMessage, ServerMessage } from "../shared/protocol.ts";
+import { E2E_DIR } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // A project of this test's own, so the other specs running alongside don't touch its threads.
-const dir = path.join(os.tmpdir(), "linker-edit-e2e", "team", "Sidebar");
+const dir = path.join(E2E_DIR, "team", "Sidebar");
 
 test.beforeAll(() => {
   fs.mkdirSync(dir, { recursive: true });
