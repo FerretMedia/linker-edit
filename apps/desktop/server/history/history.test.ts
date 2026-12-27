@@ -194,6 +194,39 @@ describe("edit history", () => {
     expect(await history.record()).toBeNull();
   });
 
+  it("lists saves it listed before as a new start would, after new saves, a relinked file and a rewritten history", async () => {
+    const { dir, history, git, show } = setup();
+    const matchesNewStart = async () => {
+      const log = await history.log();
+      expect(log).toEqual(await createHistory({ dir, readSnapshot: () => Promise.reject(new Error("Not asked for.")) }).log());
+      return log.map(({ timelines }) => timelines.map(({ state, tiles }) => `${state}: ${tiles.map((tile) => (tile.kind === "clip" ? `${tile.name} ${tile.change} ${tile.image}` : "")).join(", ")}`));
+    };
+    const [a, b] = [item("a", 86400), item("b", 86448)];
+    show([rawTimeline("t1", "Cut", [a])]);
+    await history.record();
+    show([rawTimeline("t1", "Cut", [a, b])]);
+    await history.record();
+    // One of the last save's files can't be read, as while another program still copies the folder in.
+    const blob = path.join(dir, ".git", "objects", git("rev-parse", "HEAD:resolve/Doc_ Final_/Cut/cuts.json").trim().replace(/^../, "$&/"));
+    fs.renameSync(blob, `${blob}.away`);
+    expect(await matchesNewStart()).toEqual([["changed: clip a removed false"], ["new: clip a null false"]]);
+    fs.renameSync(`${blob}.away`, blob);
+    expect(await matchesNewStart()).toEqual([["changed: clip a null false, clip b added false"], ["new: clip a null false"]]);
+    // A listed save isn't read again.
+    fs.renameSync(blob, `${blob}.away`);
+    expect((await history.log())[0]).toMatchObject({ timelines: [{ tiles: [{ name: "clip a" }, { name: "clip b", change: "added" }] }] });
+    fs.renameSync(`${blob}.away`, blob);
+
+    show([rawTimeline("t1", "Cut", [{ ...a, media: { ...a.media, path: "D:\\footage\\a.png" } }, b])]);
+    await history.record();
+    expect(await matchesNewStart()).toEqual([[], ["changed: clip a null true, clip b added false"], ["new: clip a null true"]]);
+
+    git("reset", "-q", "--hard", "HEAD~2");
+    show([rawTimeline("t1", "Cut", [a, { ...b, name: "clip c" }])]);
+    await history.record();
+    expect(await matchesNewStart()).toEqual([["changed: clip a null false, clip c added false"], ["new: clip a null false"]]);
+  });
+
   it("saves nothing for a project without timelines", async () => {
     const { history } = setup();
     expect(await history.record()).toBeNull();
