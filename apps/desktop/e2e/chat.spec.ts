@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ClientMessage } from "../shared/protocol.ts";
 import { project, templateState, thread } from "./fake-machine.ts";
+import { HOME_ENV } from "./home.ts";
 import { E2E_DIR, PORTS } from "./place.ts";
 
 test("a turn streams in, waits for each change to be approved, and finishes", async ({ page }) => {
@@ -34,6 +35,7 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
   await expect(queued).toHaveText([/Add a title/, /Use the blue logo/]);
   // Steer sends one into the turn now; Edit puts one back in the composer.
   await queued.first().getByRole("button", { name: "Steer" }).click();
+  await expect(queued).toHaveText([/Use the blue logo/]);
   await expect(page.getByText("Add a title")).toHaveCount(1);
   await queued.first().getByRole("button", { name: "Edit queued message" }).click();
   await expect(queued).toHaveCount(0);
@@ -149,6 +151,7 @@ test.describe("Claude's questions", () => {
     server = spawn(process.execPath, ["server/index.ts"], {
       env: {
         ...process.env,
+        ...HOME_ENV,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-question-turn.jsonl"),
         // The shared server's agents, signed in.
