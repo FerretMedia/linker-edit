@@ -43,10 +43,27 @@ def is_copy(p, name, project_id):
     return p.GetUniqueId() == project_id if project_id else p.GetName() == name
 
 
+def copy_folder(name, hint):
+    """The folder of the copy to replace: the hint, or the only one with a project of this name. hint None is unknown, [] the root."""
+    if hint is not None and open_folder(hint) and name in (pm.GetProjectListInCurrentFolder() or []):
+        return hint
+    folders = []
+    pm.GotoRootFolder()
+    walk([], lambda n, p: folders.append(p) if n == name else None)
+    pm.GotoRootFolder()
+    if len(folders) > 1:
+        # Resolve tells a project's id only once it is open.
+        raise Refused(
+            f"Resolve has more than one project named \"{name}\", and Linker-Edit doesn't know which one is this project's older copy. "
+            "Nothing was replaced. Give the others another name in Resolve's Project Manager, then open it again."
+        )
+    return folders[0] if folders else None
+
+
 def replace_copy(name, hint, replace):
     # Resolve 21.1.2 refuses to import over a project of the same name, so the older copy goes, backed up as a .drp.
     # What it imports gets a new project id.
-    folder = find_folder(name, hint)
+    folder = copy_folder(name, hint)
     if folder is not None:
         open_folder(folder)
         current = pm.GetCurrentProject()
@@ -100,7 +117,7 @@ def open_project(req):
     if switched and not pm.SetCurrentDatabase(db_info(db)):
         raise Refused(f"Resolve couldn't switch to the database \"{db['name']}\".")
     if replace:
-        replace_copy(req["name"], req.get("folder") or [], replace)
+        replace_copy(req["name"], req.get("folder"), replace)
     loaded, folder = load_by_name(req["name"], req.get("folder") or [])
     # Switching databases closed the user's project: rather than leave nothing open, go back to it.
     if not loaded and switched and previous_db and pm.SetCurrentDatabase(db_info(previous_db)) and previous_name:

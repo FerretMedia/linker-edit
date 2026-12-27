@@ -56,7 +56,7 @@ export function createResolveProjects(connection: ResolveConnection, pollMs = 30
             name: link.name,
             projectId: link.projectId,
             database: local.database ?? null,
-            folder: local.folder ?? [],
+            folder: local.folder ?? null,
             onlyIfIdle,
             replace: replace ?? null,
           },
