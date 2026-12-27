@@ -6,6 +6,7 @@
   let {
     thread,
     index,
+    total,
     machine,
     highlighted,
     active,
@@ -16,6 +17,8 @@
   }: {
     thread: SidebarThread;
     index: number;
+    /** How many results there are; the list may not have drawn them all. */
+    total: number;
     /** The machine it's on, when there's more than one. */
     machine: string | null;
     highlighted: boolean;
@@ -40,6 +43,8 @@
     role="option"
     tabindex="-1"
     aria-selected={highlighted}
+    aria-posinset={index + 1}
+    aria-setsize={total}
     aria-current={active ? "page" : undefined}
     aria-label="{thread.title}, {thread.project.kind === 'chat' ? 'No project' : thread.project.name}{machine ? `, on ${machine}` : ''}"
     data-testid="sidebar-search-result"

@@ -65,6 +65,27 @@ export function cacheMachine(storage: Store, id: string, entry: CachedMachine) {
   write(storage, CACHE_KEY, { ...readCache(storage), [id]: entry });
 }
 
+/** How long a change can wait to be kept: writing thousands of threads holds the window, and a turn changes them often. */
+export const KEEP_MS = 2_000;
+
+/** Keeps what a machine has: the newest of the changes since the last write, KEEP_MS after the first, or on flush. */
+export function machineKeeper(storage: Store, id: string) {
+  let next: CachedMachine | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    if (next) cacheMachine(storage, id, next);
+    next = null;
+  };
+  return {
+    keep(entry: CachedMachine) {
+      if (!next) timer = setTimeout(flush, KEEP_MS);
+      next = entry;
+    },
+    flush,
+  };
+}
+
 /** Signing out of a web address: what its computers had isn't left behind. */
 export function forgetMachines(storage: Store) {
   write(storage, CACHE_KEY, null);

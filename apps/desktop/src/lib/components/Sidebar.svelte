@@ -316,13 +316,30 @@
   let query = $state("");
   let searchInput: HTMLInputElement | undefined = $state();
   let activeResult = $state(0);
+  // Only the first results are drawn, and more as the list is scrolled or walked to their end: one letter can match
+  // thousands of threads.
+  const RESULTS_PAGE = 100;
+  let resultsDrawn = $state(RESULTS_PAGE);
   const searching = $derived(query.trim().length > 0);
   // Searches the scoped projects, as T3 Code does.
   const results = $derived(searching ? searchThreads(scopedProjects(projects, scopeSet), query) : []);
-  $effect(() => {
+  $effect.pre(() => {
     void query;
     activeResult = 0;
+    resultsDrawn = RESULTS_PAGE;
   });
+
+  /** Draws the next results once the end of the drawn ones is within a screen of the list. */
+  function drawMoreNear(node: HTMLElement) {
+    // Looks again after each page, as the end can still be in view.
+    void resultsDrawn;
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && (resultsDrawn += RESULTS_PAGE), {
+      root: node.closest("nav"),
+      rootMargin: "100% 0px",
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
 
   /** An offline machine's threads show as they were last, but don't open. */
   function open(thread: SidebarThread) {
@@ -344,6 +361,7 @@
       if (results.length === 0) return;
       event.preventDefault();
       activeResult = (activeResult + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+      if (activeResult >= resultsDrawn) resultsDrawn = activeResult + 1;
     } else if (event.key === "Enter") {
       const thread = results[activeResult];
       if (!thread) return;
@@ -697,10 +715,11 @@
     {#if searching}
       {#if results.length > 0}
         <ul id="sidebar-thread-search-results" role="listbox" aria-label="Thread search results" class="flex flex-col gap-px">
-          {#each results as thread, index (thread.key)}
+          {#each results.slice(0, resultsDrawn) as thread, index (thread.key)}
             <SidebarSearchResult
               {thread}
               {index}
+              total={results.length}
               {nowMs}
               machine={machineOf(thread.project)}
               highlighted={index === activeResult}
@@ -710,6 +729,9 @@
               onContextMenu={(x, y) => threadMenu(thread, x, y)}
             />
           {/each}
+          {#if resultsDrawn < results.length}
+            <li role="presentation" {@attach drawMoreNear}></li>
+          {/if}
         </ul>
       {:else}
         <p role="status" class="px-2 py-6 text-center text-xs text-sidebar-muted-foreground">No threads found</p>
