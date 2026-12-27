@@ -1,6 +1,6 @@
-// Refuses the shell commands in AGENTS.md's "five ways to hurt yourself". Claude Code (.claude/settings.json) and
-// Codex (.codex/hooks.json) run it before each shell command with the call as JSON on stdin; exit code 2 refuses
-// the command and shows the agent the reason.
+// Refuses the shell commands in AGENTS.md's "five ways to hurt yourself", and searches of the whole disk. Claude Code
+// (.claude/settings.json) and Codex (.codex/hooks.json) run it before each shell command with the call as JSON on
+// stdin; exit code 2 refuses the command and shows the agent the reason.
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 
@@ -17,6 +17,13 @@ const KILLING = "The developer's dev server (5317 and 4317) and desktop app run 
 const OWN_CONFIG =
   "A server started without LINKER_EDIT_CONFIG uses the developer's ~/LinkerEdit and their open Resolve project. " +
   "Give it a config of its own, as the test-linker-edit-app skill shows.";
+const DISK =
+  "Searching from / or a home folder walks every worktree and mounted network drive, and takes minutes. " +
+  "Name the folder to search, or search / with -xdev, which stays out of other disks.";
+// The top of the disk, or of someone's home folder, as a whole argument.
+const ROOT = String.raw`["']?/["']?`;
+const HOME = String.raw`["']?(~|\$HOME|\$\{HOME\}|/(home|Users)(/[^/\s"']+)?)/?["']?`;
+const FIND = String.raw`^(timeout +\S+ +)?find +(-[HLP] +)*`;
 
 // Each rule looks at one command of a chain. `unless` also sees the variables set in front of it or exported before.
 const RULES: { refuses: RegExp; unless?: RegExp; reason: string }[] = [
@@ -33,6 +40,9 @@ const RULES: { refuses: RegExp; unless?: RegExp; reason: string }[] = [
   { refuses: /^(sudo +)?(pkill|killall)\b.*\b(node|electron|vite|npm)\b/i, reason: KILLING },
   { refuses: /^taskkill\b.*\/IM +"?(node|electron)/i, reason: KILLING },
   { refuses: /^Stop-Process\b.*-Name +"?(node|electron)/i, reason: KILLING },
+  { refuses: new RegExp(`${FIND}${ROOT}(?= |$)`), unless: / -(xdev|mount|maxdepth +[12])\b/, reason: DISK },
+  { refuses: new RegExp(`${FIND}${HOME}(?= |$)`), unless: / -maxdepth +[12]\b/, reason: DISK },
+  { refuses: new RegExp(String.raw`^(timeout +\S+ +)?grep\b.* (-\w*[rR]\w*|--recursive)\b.* (${ROOT}|${HOME}) *(\d?>.*)?$`), reason: DISK },
 ];
 
 // A command of the chain that kills, on a line that names a dev server's port: `fuser -k 5317/tcp`, `lsof -ti:4317 | xargs kill`.
@@ -143,7 +153,7 @@ if (import.meta.main) {
   const line = call.tool_input?.command;
   const reason = call.tool_name === "Bash" && typeof line === "string" ? refusal(line, call.cwd ?? process.cwd(), process.env, gitRepo) : null;
   if (reason) {
-    process.stderr.write(`Refused by AGENTS.md's rules (apps/desktop/scripts/agent-guard.ts): ${reason}\n`);
+    process.stderr.write(`Refused by this repository's rules (apps/desktop/scripts/agent-guard.ts): ${reason}\n`);
     process.exit(2);
   }
 }

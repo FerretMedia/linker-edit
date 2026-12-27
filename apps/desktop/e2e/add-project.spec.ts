@@ -1,13 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
+import type { ClientMessage } from "../shared/protocol.ts";
+import { project, templateState, thread } from "./fake-machine.ts";
+import { E2E_DIR, PORTS } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
-// playwright.config.ts puts a project folder at <tmp>/linker-edit-e2e/team/Promo.
-const team = path.join(os.tmpdir(), "linker-edit-e2e", "team");
+// playwright.config.ts puts a project folder at E2E_DIR/team/Promo.
+const team = path.join(E2E_DIR, "team");
 
 test("a project folder is picked from the list instead of typed out", async ({ page }) => {
   await page.goto("/");
@@ -56,6 +59,47 @@ test("the sidebar doesn't say there are no projects while they load", async ({ p
   await expect(page.getByRole("button", { name: /^Projects/ })).toBeVisible();
 });
 
+test("Add project and a look at an unread thread wait for a connection that's still opening", async ({ page, baseURL }) => {
+  const template = await templateState(baseURL!);
+  const state = { ...template, projects: [project("promo", "Promo", [thread("t1", "Trims", { turnEndedAt: new Date().toISOString() })])], projectId: "promo", threadId: "t1", items: [], busy: false, approvals: [], blocked: null };
+  const got: ClientMessage[] = [];
+  let connections = 0;
+  let open = () => {};
+  let opening = Promise.resolve();
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(
+    (url) => url.pathname === "/ws",
+    async (route) => {
+      // The page's socket is connecting until this returns.
+      connections += 1;
+      await opening;
+      socket = route;
+      route.onMessage((data) => void got.push(JSON.parse(String(data)) as ClientMessage));
+      route.send(JSON.stringify({ type: "snapshot", state }));
+    },
+  );
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /^Projects/ })).toBeVisible();
+
+  opening = new Promise((resolve) => (open = resolve));
+  await socket!.close();
+  await expect.poll(() => connections).toBe(2);
+  got.length = 0;
+  // Back in view, as after a sleep: the thread that finished meanwhile is marked read.
+  for (const shown of ["hidden", "visible"]) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, shown);
+  }
+  await openAddProject(page);
+  await page.getByRole("tab", { name: "Resolve projects" }).click();
+  await expect(page.getByRole("heading", { name: "Add project" })).toBeVisible();
+  expect(got).toEqual([]);
+  open();
+  await expect.poll(() => got.map(({ type }) => type)).toContain("load_library");
+});
+
 test("a project comes from Resolve, Google Drive or a folder, never from Blackmagic Cloud by name", async ({ page }) => {
   await page.goto("/");
   await openAddProject(page);
@@ -64,8 +108,8 @@ test("a project comes from Resolve, Google Drive or a folder, never from Blackma
 
 test.describe("from Resolve", () => {
   // A server of its own with a stand-in Resolve that has Promo open, and Teaser in its library.
-  const port = 4393;
-  const home = path.join(os.tmpdir(), "linker-edit-e2e-add-project");
+  const port = PORTS.addProject;
+  const home = `${E2E_DIR}-add-project`;
   const projects = path.join(home, "projects");
   const clients = path.join(home, "Clients");
   let server: ChildProcess | undefined;
@@ -100,7 +144,7 @@ test.describe("from Resolve", () => {
         ...process.env,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_FAKE_RESOLVE: path.join(home, "resolve.json"),
-        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(E2E_DIR, "agents.json"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });

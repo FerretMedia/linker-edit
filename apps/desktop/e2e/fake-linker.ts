@@ -7,8 +7,9 @@
 import * as http from "node:http";
 import type { LinkerOrg } from "../shared/protocol.ts";
 import { fakeLinkerSkills } from "../server/skills/testing.ts";
+import { PORTS } from "./place.ts";
 
-export const FAKE_LINKER_PORT = 4398;
+export const FAKE_LINKER_PORT = PORTS.linker;
 const TOKEN = "fake-linker-token";
 
 /** linker-account.json for a Linker-Edit signed in at the fake Linker on this port. */

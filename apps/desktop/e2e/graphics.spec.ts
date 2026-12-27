@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
+import { E2E_DIR, PORTS } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // playwright.config.ts gives the server a stand-in GIMP that logs each call here, and a recorded graphic turn.
-const gimpLog = path.join(os.tmpdir(), "linker-edit-e2e", "fake-gimp.jsonl");
+const gimpLog = path.join(E2E_DIR, "fake-gimp.jsonl");
 
 const calls = () =>
   fs.existsSync(gimpLog)
@@ -96,8 +96,8 @@ test("a graphic project shows each render as the agent makes it, GIMP's state in
 test.describe("a video's Thumbnail button", () => {
   // A server of its own: the shared one has no Resolve, and a Resolve it found would link its videos. This one has a
   // stand-in Resolve with the video's project open, whose scripts run in Python, and the stand-in GIMP.
-  const port = 4396;
-  const home = path.join(os.tmpdir(), "linker-edit-e2e-thumbnail");
+  const port = PORTS.thumbnail;
+  const home = `${E2E_DIR}-thumbnail`;
   const projects = path.join(home, "projects");
   let server: ChildProcess | undefined;
 
@@ -143,7 +143,7 @@ test.describe("a video's Thumbnail button", () => {
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-turn.jsonl"),
         LINKER_EDIT_REPLAY_GRAPHIC: path.join("server", "providers", "fixtures", "claude-graphic-turn.jsonl"),
         // The shared server's agents, signed in.
-        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(E2E_DIR, "agents.json"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });
