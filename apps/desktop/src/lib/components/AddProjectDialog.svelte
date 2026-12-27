@@ -116,7 +116,7 @@
 
   $effect(() => {
     // Asks the machine's Resolve for its projects each time the tab opens, so the list is current.
-    if (tab !== "library" || !server) return;
+    if (tab !== "library" || !server?.connected) return;
     untrack(() => {
       server.library = null;
       server.send({ type: "load_library" });
@@ -137,7 +137,7 @@
 
   $effect(() => {
     // Looks at Drive again each time the tab opens, for what other computers put there.
-    if (tab !== "drive" || !server) return;
+    if (tab !== "drive" || !server?.connected) return;
     untrack(() => server.send({ type: "refresh_drive" }));
   });
 

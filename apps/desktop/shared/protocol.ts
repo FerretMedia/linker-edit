@@ -827,15 +827,22 @@ export interface AppMeta {
 
 export interface AppState extends AppMeta {
   items: ChatItem[];
+  /** How many of the chat's items come before `items`, for clients that asked for its end only (/ws?items=tail). */
+  earlier?: number;
 }
 
 export type ClientMessage =
   | LibraryClientMessage
   /**
    * compactFirst summarizes the chat before sending: for coming back after the prompt cache expired. mode, while the
-   * agent works: steer its turn, as without one, or queue the message.
+   * agent works: steer its turn, as without one, or queue the message. id becomes the message's own in the chat or
+   * the queue; one sent with it is answered with "sent".
    */
-  | { type: "send"; text: string; compactFirst?: boolean; mode?: FollowUp }
+  | { type: "send"; text: string; compactFirst?: boolean; mode?: FollowUp; id?: string }
+  /** After a dropped connection: whether that message arrived. If not, it won't be taken any more. Answered with "sent". */
+  | { type: "recall"; threadId: string; id: string }
+  /** Answered with "pong"; see src/lib/pulse.ts. */
+  | { type: "ping" }
   /** One of the open thread's queued messages: off the queue, sent now (into the running turn if there is one), or next. */
   | { type: "queue_remove"; id: string }
   | { type: "queue_steer"; id: string }
@@ -886,6 +893,8 @@ export type ClientMessage =
   | { type: "apply_timeline"; projectId: string; timelineId: string }
   | { type: "stop_preview" }
   | { type: "select_thread"; threadId: string }
+  /** The open chat's items before this many: AppState.earlier. Answered with "earlier". */
+  | { type: "load_earlier"; before: number }
   | { type: "new_thread"; projectId: string }
   /** A thread without a project, in this computer's chats. */
   | { type: "new_chat" }
@@ -988,7 +997,10 @@ export type ServerMessage =
    * the project list, instead of all of it in meta, for clients that asked for that too (/ws?meta=patch&projects=patch).
    */
   | { type: "meta_patch"; meta: Partial<AppMeta>; projects?: ProjectsPatch }
-  | { type: "item"; threadId: string; item: ChatItem }
+  /** index: the item's place in the whole chat, for clients that asked for its end only. */
+  | { type: "item"; threadId: string; item: ChatItem; index?: number }
+  /** The items right before the ones a client has, and how many come before these. */
+  | { type: "earlier"; threadId: string; items: ChatItem[]; earlier: number }
   | { type: "history"; projectId: string; entries: HistoryEntry[] }
   /** A project's PROJECT.md: on request, after a save, and after each turn in the project. file is its path. */
   | { type: "project_file"; projectId: string; file: string; text: string }
@@ -999,6 +1011,12 @@ export type ServerMessage =
   | { type: "skills_imported"; requestId: number; result: SkillImportResult | { error: string } }
   /** The message wasn't sent; it goes back in the composer. */
   | { type: "refused"; threadId: string; text: string }
+  /** Whether a message sent with an id arrived: it's in the chat or the queue, or was refused with "refused". */
+  | { type: "sent"; id: string; arrived: boolean }
+  /** On connecting, so a page knows this server answers pings, and to each ping. */
+  | { type: "pong" }
+  /** A large message comes next, of this many characters: a slow line is quiet until it's all there. */
+  | { type: "coming"; size: number }
   | { type: "toast"; text: string; tone: "info" | "error" };
 
 // --- Library ---

@@ -76,7 +76,7 @@ import {
   type ProjectCollection,
   type ProjectStore,
   type SavedProject,
-  type SavedThread,
+  type StoredThread,
 } from "./projects/store.ts";
 import { folderName } from "../shared/folder-name.ts";
 import { parseProjectIcon } from "../shared/project-icon.ts";
@@ -229,6 +229,8 @@ export interface Client {
   projectPatches?: boolean;
   /** It applies "meta_patch" messages. The iPad app and pages of older releases don't, so they get whole metas. */
   metaPatches?: boolean;
+  /** It takes the end of a chat and asks for the rest. The iPad app and pages of older releases don't, so they get whole chats. */
+  tail?: boolean;
 }
 
 export type App = ReturnType<typeof createApp>;
@@ -262,8 +264,21 @@ const RESOLVE_LIST = 50;
 
 const sameFolder = (a: string[], b: string[]) => a.length === b.length && a.every((name, i) => name === b[i]);
 
+/** How many of a chat's items a client that takes its end gets at once, at least. */
+const CHAT_PAGE = 100;
+
+/** Where the page of a chat that ends before `end` starts: on a user message, so a turn, which the UI groups, is never split. */
+function pageStart(items: readonly ChatItem[], end: number): number {
+  let start = Math.max(0, end - CHAT_PAGE);
+  while (start > 0 && items[start]!.kind !== "user") start -= 1;
+  return start;
+}
+
 /** How many matching files the library page gets at once. */
 const LIBRARY_PAGE = 300;
+
+/** A page's own id for a message it sends, which becomes a chat item's. */
+const isMessageId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{16,64}$/.test(id);
 
 /** Linker Connect in builds and tests without it. */
 const NO_CONNECT: LinkerConnect = {
@@ -347,6 +362,8 @@ export function createApp(options: AppOptions) {
   const projects = new Map<string, ProjectState>();
   const threads = new Map<string, { thread: Thread; projectId: string }>();
   const clients = new Map<Client, { threadId: string | null }>();
+  /** Messages from pages, by id: taken, or false once one is back in its page's composer. */
+  const taken = new Map<string, boolean>();
   // Each thread's changes, by its id, for programs that wait on it through /mcp.
   const threadChanges = new EventEmitter().setMaxListeners(0);
   const previews = createTemplatePreviews({
@@ -430,7 +447,7 @@ export function createApp(options: AppOptions) {
     }
   }
 
-  function addProject(saved: SavedProject, savedThreads: SavedThread[] = []): ProjectState {
+  function addProject(saved: SavedProject, savedThreads: StoredThread[] = []): ProjectState {
     prepareFolder(saved);
     const state: ProjectState = { saved };
     const { panels, worksIn } = PROJECT_KINDS[saved.kind];
@@ -450,7 +467,7 @@ export function createApp(options: AppOptions) {
     if (saved.drive && saved.mirrored) options.driveSync?.start(saved.id, saved.dir, saved.drive);
   }
 
-  function addThread(projectId: string, saved: SavedThread): Thread {
+  function addThread(projectId: string, saved: StoredThread): Thread {
     // Held, not looked up: a turn still winding down after its project was removed saves into its folder.
     const project = projects.get(projectId)!;
     const thread = createThread(saved, {
@@ -519,6 +536,7 @@ export function createApp(options: AppOptions) {
         }
       },
       persist: (record) => store.saveThread(project.saved, record),
+      readItems: () => store.readItems(project.saved, saved.id),
       refreshResolve: () => void refreshResolve(),
     });
     threads.set(saved.id, { thread, projectId });
@@ -1175,11 +1193,17 @@ export function createApp(options: AppOptions) {
   function sendSnapshot(client: Client) {
     const view = clients.get(client);
     if (!view) return;
-    const items = view.threadId ? (threads.get(view.threadId)?.thread.items ?? []) : [];
+    const thread = view.threadId ? threads.get(view.threadId)?.thread : undefined;
+    const problem = thread?.chatProblem() ?? null;
+    // Shown, never saved: the file may be readable again later.
+    const items: ChatItem[] = problem === null ? (thread?.items ?? []) : [{ id: "unreadable", kind: "notice", text: problem, tone: "error" }];
     const meta = metaFor(view.threadId);
     const fields = metaFields(meta, new Map());
     sentMeta.set(client, fields);
-    client.send(`{"type":"snapshot","state":${jsonObject([...fields, ["items", JSON.stringify(items)]])}}`);
+    const earlier = client.tail ? pageStart(items, items.length) : 0;
+    const chat: [string, string][] = [["items", JSON.stringify(items.slice(earlier))]];
+    if (client.tail) chat.push(["earlier", String(earlier)]);
+    client.send(`{"type":"snapshot","state":${jsonObject([...fields, ...chat])}}`);
     if (client.metaPatches && client.projectPatches) {
       sentProjects.set(client, meta.projects);
       fields.delete("projects");
@@ -1188,7 +1212,9 @@ export function createApp(options: AppOptions) {
 
   function sendItem(threadId: string, item: ChatItem) {
     for (const [client, view] of clients) {
-      if (view.threadId === threadId) send(client, { type: "item", threadId, item });
+      if (view.threadId !== threadId) continue;
+      const index = client.tail ? threads.get(threadId)?.thread.items.lastIndexOf(item) : undefined;
+      send(client, { type: "item", threadId, item, index });
     }
   }
 
@@ -1431,7 +1457,7 @@ export function createApp(options: AppOptions) {
     sendMeta();
     // The thread the user approved it from learns from the edit, when the project has a brief to learn into.
     const viewed = threads.get(clients.get(client)?.threadId ?? "");
-    const learner = viewed?.projectId === projectId && collections.get(project.saved.collection?.id ?? "") ? viewed.thread : null;
+    const learner = viewed?.projectId === projectId && collections.get(project.saved.collection?.id ?? "") && viewed.thread.chatProblem() === null ? viewed.thread : null;
     let learn: string | null = null;
     try {
       await refreshResolve();
@@ -2471,11 +2497,32 @@ export function createApp(options: AppOptions) {
     const view = clients.get(client);
     const current = view?.threadId ? threads.get(view.threadId) : undefined;
     switch (message.type) {
-      case "send":
-        if (message.text.trim()) {
-          void current?.thread.send(message.text.trim(), { compactFirst: message.compactFirst === true, mode: message.mode === "queue" ? "queue" : "steer" });
+      case "send": {
+        const text = message.text.trim();
+        if (!text) break;
+        const id = isMessageId(message.id) ? message.id : undefined;
+        if (id) {
+          if (taken.has(id) || current?.thread.has(id)) break;
+          taken.set(id, current !== undefined);
         }
+        const mode = message.mode === "queue" ? "queue" : "steer";
+        void (current?.thread.send(text, { compactFirst: message.compactFirst === true, mode, id }) ?? Promise.resolve(null)).then((refusal) => {
+          if (!id) return;
+          // One refused while its page was gone goes back to the composer when that page asks.
+          if (refusal !== null) taken.delete(id);
+          send(client, { type: "sent", id, arrived: current !== undefined });
+        });
         break;
+      }
+      case "recall": {
+        if (!isMessageId(message.id)) break;
+        const { id } = message;
+        const arrived = taken.get(id) ?? threads.get(message.threadId)?.thread.has(id) === true;
+        // One that didn't goes back to the composer, so it mustn't start a turn if the old connection still delivers it.
+        taken.set(id, arrived);
+        send(client, { type: "sent", id, arrived });
+        break;
+      }
       case "queue_remove":
         current?.thread.removeQueued(message.id);
         break;
@@ -2614,6 +2661,14 @@ export function createApp(options: AppOptions) {
       case "select_thread":
         if (threads.has(message.threadId)) select(client, message.threadId);
         break;
+      case "load_earlier": {
+        if (!current || !Number.isInteger(message.before)) break;
+        const { id: threadId, items } = current.thread;
+        const before = Math.min(Math.max(0, message.before), items.length);
+        const earlier = pageStart(items, before);
+        send(client, { type: "earlier", threadId, items: items.slice(earlier, before), earlier });
+        break;
+      }
       case "new_thread":
         if (projects.has(message.projectId)) select(client, newThread(message.projectId).id);
         break;
@@ -2854,6 +2909,13 @@ export function createApp(options: AppOptions) {
   // Unref'd: it never keeps a server, or a test, from exiting.
   setInterval(() => settleQuietThreads(), 60_000).unref();
 
+  /** Chats that no client shows leave memory; their files have them. */
+  function letChatsGo() {
+    const shown = new Set([...clients.values()].map((view) => view.threadId));
+    for (const [id, { thread }] of threads) if (!shown.has(id)) thread.letGo();
+  }
+  setInterval(letChatsGo, 60_000).unref();
+
   function updateProjectSidebar(projectId: string, changes: ProjectSidebarChanges) {
     const project = projects.get(projectId);
     if (!project || (changes.icon === undefined && changes.pinned === undefined && changes.archived === undefined)) return;
@@ -2892,8 +2954,10 @@ export function createApp(options: AppOptions) {
       send: (thread: Thread, text: string) => deliver(thread, text, false),
       whenThread,
     },
-    connect(client: Client): () => void {
-      clients.set(client, { threadId: defaultThread() });
+    /** want: the thread the client had open, instead of one picked for it. */
+    connect(client: Client, want?: string | null): () => void {
+      const entry = want ? threads.get(want) : undefined;
+      clients.set(client, { threadId: entry && shows(projects.get(entry.projectId)!.saved.kind) ? entry.thread.id : defaultThread() });
       sendSnapshot(client);
       return () => {
         clients.delete(client);
