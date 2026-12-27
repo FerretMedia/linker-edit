@@ -18,6 +18,8 @@ test("a pinned thread is settled out of the inbox, found again, and the project 
   await openAddProject(page);
   await page.getByRole("tab", { name: "Folder" }).click();
   const field = page.getByRole("combobox", { name: "Project folder" });
+  // Home fills in the empty field by itself; arriving halfway through fill(), it would end up in front of this path.
+  await expect(field).not.toHaveValue("");
   await field.fill(dir + path.sep);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

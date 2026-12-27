@@ -40,6 +40,8 @@ test("a project on Google Drive syncs while signed in, and says why it stopped o
   await openAddProject(page);
   await page.getByRole("tab", { name: "Folder" }).click();
   const field = page.getByRole("combobox", { name: "Project folder" });
+  // Home fills in the empty field by itself; arriving halfway through fill(), it would end up in front of this path.
+  await expect(field).not.toHaveValue("");
   await field.fill(reel + path.sep);
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
   await field.press("Enter");
@@ -101,7 +103,9 @@ test("Move to Drive puts a project on Google Drive in its brand's and series' fo
   await page.goto("/");
   await openAddProject(page);
   await page.getByRole("tab", { name: "Folder" }).click();
-  await page.getByRole("combobox", { name: "Project folder" }).fill(dir + path.sep);
+  const field = page.getByRole("combobox", { name: "Project folder" });
+  await expect(field).not.toHaveValue("");
+  await field.fill(dir + path.sep);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
