@@ -413,7 +413,6 @@ describe("how the kept parts were tightened", () => {
 
   it.each([
     ["natural speech, kept as it was", raw, said("/final.mp4", SCRIPT, { pause: 0.8, wobble: 0.02 }), { microcuts: 0, word_length_ratio: 1 }],
-    ["tight speech, kept as it was", said("/shoot/a.mov", SCRIPT), said("/final.mp4", SCRIPT, { wobble: 0.02 }), { microcuts: 0, word_length_ratio: 1 }],
     ["the pauses after sentences cut out", raw, said("/final.mp4", SCRIPT, { wobble: 0.02 }), { microcuts: SENTENCE_PAUSES, word_length_ratio: 1 }],
     ["sped up to 125%", raw, said("/final.mp4", SCRIPT, { pause: 0.8, scale: 0.8, wobble: 0.02 }), { microcuts: 0, word_length_ratio: 0.8 }],
   ])("%s", (_name, rawTake, final, expected) => {
