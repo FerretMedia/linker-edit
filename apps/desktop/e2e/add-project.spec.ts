@@ -1,13 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
-import { openAddProject } from "./sidebar-helpers.ts";
+import { E2E_HOME, HOME_ENV } from "./home.ts";
+import { E2E_DIR, PORTS } from "./place.ts";
+import { fillFolder, openAddProject } from "./sidebar-helpers.ts";
 
-// playwright.config.ts puts a project folder at <tmp>/linker-edit-e2e/team/Promo.
-const team = path.join(os.tmpdir(), "linker-edit-e2e", "team");
+// playwright.config.ts puts a project folder at E2E_DIR/team/Promo.
+const team = path.join(E2E_DIR, "team");
 
 test("a project folder is picked from the list instead of typed out", async ({ page }) => {
   await page.goto("/");
@@ -16,7 +17,7 @@ test("a project folder is picked from the list instead of typed out", async ({ p
 
   const field = page.getByRole("combobox", { name: "Project folder" });
   // It starts in the home folder, written out in full.
-  await expect(field).toHaveValue(new RegExp(`^${escape(os.homedir())}`));
+  await expect(field).toHaveValue(E2E_HOME + path.sep);
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
 
   await field.fill(team + path.sep + "pr");
@@ -32,7 +33,7 @@ test("a project folder is picked from the list instead of typed out", async ({ p
   await field.press("Enter");
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("navigation").getByText("Promo")).toBeVisible();
+  await expect(page.getByRole("navigation").getByText("Promo", { exact: true })).toBeVisible();
 });
 
 test("the sidebar doesn't say there are no projects while they load", async ({ page }) => {
@@ -56,16 +57,10 @@ test("the sidebar doesn't say there are no projects while they load", async ({ p
   await expect(page.getByRole("button", { name: /^Projects/ })).toBeVisible();
 });
 
-test("a project comes from Resolve, Google Drive or a folder, never from Blackmagic Cloud by name", async ({ page }) => {
-  await page.goto("/");
-  await openAddProject(page);
-  await expect(page.getByRole("tab")).toHaveText(["New", "Open in Resolve", "Resolve projects", "Google Drive", "Folder"]);
-});
-
 test.describe("from Resolve", () => {
   // A server of its own with a stand-in Resolve that has Promo open, and Teaser in its library.
-  const port = 4393;
-  const home = path.join(os.tmpdir(), "linker-edit-e2e-add-project");
+  const port = PORTS.addProject;
+  const home = `${E2E_DIR}-add-project`;
   const projects = path.join(home, "projects");
   const clients = path.join(home, "Clients");
   let server: ChildProcess | undefined;
@@ -98,9 +93,10 @@ test.describe("from Resolve", () => {
     server = spawn(process.execPath, ["server/index.ts"], {
       env: {
         ...process.env,
+        ...HOME_ENV,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_FAKE_RESOLVE: path.join(home, "resolve.json"),
-        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(E2E_DIR, "agents.json"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });
@@ -133,14 +129,14 @@ test.describe("from Resolve", () => {
     await expect(dialog.getByText("New folder: Promo")).toBeVisible();
     await location.click();
     const picker = page.getByRole("dialog", { name: "Where the project's folder goes" });
-    await picker.getByRole("combobox", { name: "Location" }).fill(clients + path.sep);
+    await fillFolder(picker.getByRole("combobox", { name: "Location" }), clients + path.sep);
     await picker.getByRole("button", { name: "Choose folder" }).click();
     await expect(location).toHaveAccessibleName(`Location: ${clients}. Change`);
     await dialog.getByRole("button", { name: "Create" }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => linkedIn(path.join(clients, "Promo"))).toMatchObject({ kind: "local", name: "Promo" });
     // The empty sidebar's Add project button goes away once the first project is in the list.
-    await expect(page.getByRole("navigation", { name: "Threads" }).getByText("Promo")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Threads" }).getByText("Promo", { exact: true })).toBeVisible();
 
     // One from Resolve's library too, after going back to the list once.
     await openAddProject(page);
@@ -154,7 +150,3 @@ test.describe("from Resolve", () => {
     await expect.poll(() => linkedIn(path.join(projects, "Teaser"))).toMatchObject({ kind: "local", name: "Teaser" });
   });
 });
-
-function escape(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}

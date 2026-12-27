@@ -19,7 +19,7 @@
     "lint": "oxlint --type-aware",
     "knip": "knip --no-config-hints",
     "check": "npm run lint && npm run knip && npm run typecheck && npm test",
-    "test": "npm run test --workspaces --if-present",
+    "test": "vitest run",
     "eval:review": "node apps/desktop/scripts/review-evals.ts",
     "test:e2e": "npm run test:e2e -w apps/desktop",
     "test:live": "npm run test:live -w apps/desktop",
@@ -35,6 +35,7 @@
   "devDependencies": {
     "knip": "^6.54.0",
     "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009"
+    "oxlint-tsgolint": "^7.0.2009",
+    "vitest": "^5.1.0"
   }
 }
