@@ -116,6 +116,8 @@ export async function withCodexAppServer<T>(version: string, use: (request: Code
     pending.clear();
   };
   child.on("error", failAll);
+  // Codex ended before it read this: exit rejects what waits. Unheard, the error would end the server.
+  child.stdin.on("error", () => {});
   child.on("exit", () => failAll(new Error("Codex stopped before it answered.")));
   readline.createInterface({ input: child.stdout }).on("line", (line) => {
     let message: { id?: unknown; result?: unknown; error?: { message?: string } };
