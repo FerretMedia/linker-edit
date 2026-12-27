@@ -11,6 +11,8 @@ const MAX_ENTRIES = 1000;
 const ROOTS_TTL_MS = 30_000;
 /** A mapped network drive that's offline can take long to answer; it's left out instead. */
 const DRIVE_TIMEOUT_MS = 1500;
+/** A folder that is a network mount, such as rclone's Google Drive, can take 10 s to say what's in it. */
+const PROJECT_TIMEOUT_MS = 1000;
 // Folders Windows keeps at the root of every drive, of no use for a project.
 const WINDOWS_SYSTEM = new Set(["$recycle.bin", "system volume information", "$windows.~ws", "$windows.~bt", "config.msi"]);
 // Files Windows and macOS leave in folders by themselves, which nobody means to see in a folder of footage.
@@ -25,6 +27,9 @@ export function expandHome(value: string, home = os.homedir()): string {
 }
 
 const withSeparator = (dir: string) => (dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+/** What answer says, or false when it takes longer than ms. */
+const within = (ms: number, answer: Promise<boolean>) => Promise.race([answer, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms).unref())]);
 
 async function isProject(dir: string): Promise<boolean> {
   try {
@@ -48,13 +53,11 @@ async function isFolder(entry: fs.Dirent, dir: string): Promise<boolean> {
 let roots: { at: number; list: Promise<string[]> } | null = null;
 
 function driveExists(drive: string): Promise<boolean> {
-  return Promise.race([
-    fs.promises.access(drive).then(
-      () => true,
-      () => false,
-    ),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), DRIVE_TIMEOUT_MS).unref()),
-  ]);
+  const exists = fs.promises.access(drive).then(
+    () => true,
+    () => false,
+  );
+  return within(DRIVE_TIMEOUT_MS, exists);
 }
 
 /** The drives on Windows, checked at most every half minute; / elsewhere. */
@@ -101,6 +104,6 @@ export async function browseFolders(dir: string, home = os.homedir()): Promise<F
     .map((entry) => entry.name)
     .sort(byName)
     .slice(0, MAX_ENTRIES);
-  const entries: FolderEntry[] = await Promise.all(folders.map(async (name) => ({ name, isProject: await isProject(path.join(resolved, name)) })));
+  const entries: FolderEntry[] = await Promise.all(folders.map(async (name) => ({ name, isProject: await within(PROJECT_TIMEOUT_MS, isProject(path.join(resolved, name))) })));
   return { dir: resolved, isProject: await isProject(resolved), entries, files, roots: await listRoots(), home: withSeparator(home) };
 }
