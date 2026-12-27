@@ -1,5 +1,21 @@
-import { describe, expect, it } from "vitest";
-import { tarBuild } from "./tools.ts";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { download, tarBuild } from "./tools.ts";
+
+// /dev/full takes a file's writes as a disk without room does.
+it.skipIf(!fs.existsSync("/dev/full"))("says when the disk is full, and leaves no half download on it", async () => {
+  const target = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-download-")), "model.bin");
+  fs.symlinkSync("/dev/full", `${target}.part`);
+  vi.stubGlobal("fetch", async () => new Response(new Uint8Array(1_000_000)));
+  try {
+    await expect(download({ url: "https://example.com/model.bin", sha256: "", size: 1_000_000 }, target, () => {})).rejects.toThrow("ENOSPC");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(fs.readdirSync(path.dirname(target))).toEqual([]);
+});
 
 describe("tarBuild", () => {
   it("downloads Linker-Edit's own Mac builds: Metal on Apple silicon, the CPU on Intel", () => {
