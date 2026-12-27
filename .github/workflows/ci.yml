@@ -16,25 +16,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `npm run check`, as agents and developers run it. On Windows only its tests: it's where most Resolve users are, and
-  # where path handling breaks, but the lint and the types read the same there.
+  # `npm run check`, as agents and developers run it, its halves side by side. On Windows only its tests: it's where most
+  # Resolve users are, and where path handling breaks, but the lint and the types read the same there. They take the
+  # longest there too, so two runners share them.
   verify:
-    name: npm run ${{ matrix.run }} (${{ matrix.os }})
+    name: npm run ${{ matrix.run }} (${{ matrix.os }}${{ matrix.shard && format(', {0}', matrix.shard) }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, run: check }
-          - { os: windows-latest, run: test }
+          - { os: ubuntu-latest, run: "check:static" }
+          - { os: ubuntu-latest, run: test }
+          - { os: windows-latest, run: test, shard: 1/2 }
+          - { os: windows-latest, run: test, shard: 2/2 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
       # The tests that read Fusion macros back as Lua, the way Fusion does, need LuaJIT; without it they skip.
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && matrix.run == 'test'
         run: sudo apt-get update && sudo apt-get install -y luajit
-      - run: npm run ${{ matrix.run }}
+      - run: npm run ${{ matrix.run }} ${{ matrix.shard && format('-- --shard={0}', matrix.shard) }}
 
   e2e:
     name: E2E
