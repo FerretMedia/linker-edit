@@ -1106,6 +1106,7 @@
           {#key app.projectId}
             <ProjectFilePanel
               file={projectFile}
+              connected={server.connected}
               onSave={(text) => app?.projectId && server.send({ type: "save_project_file", projectId: app.projectId, text })}
             />
           {/key}
