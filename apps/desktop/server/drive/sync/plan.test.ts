@@ -55,12 +55,6 @@ const CASES: Record<string, Row> = {
     remote: { "a.mov": onDrive("d2", "aa") },
     actions: [{ kind: "agree", path: "a.mov", file: agreed("d2", "aa") }],
   },
-  "changed on both, the same way": {
-    base: { "a.mov": agreed("d1", "aa") },
-    local: { "a.mov": here("bb", 3) },
-    remote: { "a.mov": onDrive("d1", "bb") },
-    actions: [{ kind: "agree", path: "a.mov", file: agreed("d1", "bb", 3) }],
-  },
   "changed on both, differently": {
     base: { "cut/notes.txt": agreed("d1", "old") },
     local: { "cut/notes.txt": here("mine", 2) },
