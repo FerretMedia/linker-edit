@@ -102,7 +102,7 @@ export default defineConfig({
     { command: `node e2e/fake-linker.ts ${FAKE_LINKER_PORT}`, url: `http://127.0.0.1:${FAKE_LINKER_PORT}/health`, reuseExistingServer: false },
     { command: `node e2e/fake-google.ts ${FAKE_GOOGLE_PORT}`, url: `http://127.0.0.1:${FAKE_GOOGLE_PORT}/health`, reuseExistingServer: false },
     {
-      command: "npm run build && node server/index.ts",
+      command: "node scripts/build-for-e2e.ts && node server/index.ts",
       url: `http://127.0.0.1:${port}`,
       reuseExistingServer: false,
       env: {
