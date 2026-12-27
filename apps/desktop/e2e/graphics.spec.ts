@@ -3,6 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
+import { HOME_ENV } from "./home.ts";
 import { E2E_DIR, PORTS } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
@@ -137,6 +138,7 @@ test.describe("a video's Thumbnail button", () => {
     server = spawn(process.execPath, ["server/index.ts"], {
       env: {
         ...process.env,
+        ...HOME_ENV,
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_FAKE_RESOLVE: resolveState,
         LINKER_EDIT_FAKE_GIMP: path.join(home, "fake-gimp.jsonl"),

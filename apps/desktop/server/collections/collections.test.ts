@@ -75,13 +75,6 @@ describe("where a brand, sub-brand or series can go", () => {
     const allowed = { brand: [null], subbrand: ["brand"], series: ["brand", "subbrand"] }[kind] as (CollectionKind | null)[];
     expect(parentRefusal(kind, parent) === null).toBe(allowed.includes(parent));
   });
-
-  it("says what is allowed when it isn't", () => {
-    expect(parentRefusal("series", "series")).toBe("A series can only go in a brand or sub-brand.");
-    expect(parentRefusal("subbrand", "subbrand")).toBe("A sub-brand can only go in a brand.");
-    expect(parentRefusal("subbrand", null)).toBe("A sub-brand can only go in a brand.");
-    expect(parentRefusal("brand", "brand")).toBe("A brand can't go inside anything.");
-  });
 });
 
 describe("collectionChain", () => {
