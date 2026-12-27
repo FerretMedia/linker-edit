@@ -5,7 +5,8 @@ import * as fs from "node:fs";
  *
  * Calls carry the Google sign-in's access token. A 401 asks for a newer token once and tries again. Drive's rate
  * limits (429, or 403 with a rate-limit reason), its 5xx errors and dropped connections back off exponentially with
- * jitter, capped, then give up.
+ * jitter, capped, then give up. A rate limit is the account's, so it holds up every read or every write, not only the one
+ * refused.
  */
 
 export const GOOGLE_API = "https://www.googleapis.com";
@@ -112,9 +113,44 @@ export function createDriveClient(options: DriveClientOptions) {
 
   const backoff = (failures: number) => sleep(Math.min(MAX_DELAY, FIRST_DELAY * 2 ** failures + random() * FIRST_DELAY));
 
-  async function retryable(res: Response): Promise<boolean> {
-    if (res.status === 429 || res.status >= 500) return true;
-    return res.status === 403 && RATE_LIMITS.has((await driveError(res.clone())).reason ?? "");
+  /**
+   * Set while Drive limits the account's rate. Reads and writes apart: an account that reached its uploads for the
+   * day can still download.
+   */
+  const limited: Record<"read" | "write", Promise<void> | null> = { read: null, write: null };
+
+  async function rateLimited(res: Response): Promise<boolean> {
+    return res.status === 429 || (res.status === 403 && RATE_LIMITS.has((await driveError(res.clone())).reason ?? ""));
+  }
+
+  /**
+   * One request. When Drive limits the rate, the first one refused backs off and tries again, and all the others wait
+   * until it gets through or gives up. `again` is what to send in place of a refused request.
+   */
+  async function request(url: string, init: RequestInit, again = init): Promise<Response> {
+    const kind = (init.method ?? "GET") === "GET" ? "read" : "write";
+    for (let next = init; ; next = again) {
+      while (limited[kind]) await limited[kind];
+      let res = await fetchFn(url, next);
+      if (!(await rateLimited(res))) return res;
+      if (limited[kind]) {
+        await res.body?.cancel();
+        continue;
+      }
+      const { promise, resolve } = Promise.withResolvers<void>();
+      limited[kind] = promise;
+      try {
+        for (let failures = 0; failures < MAX_RETRIES && (await rateLimited(res)); failures += 1) {
+          await res.body?.cancel();
+          await backoff(failures);
+          res = await fetchFn(url, again);
+        }
+        return res;
+      } finally {
+        limited[kind] = null;
+        resolve();
+      }
+    }
   }
 
   /** One call, retried as the top of this file says. Answers whatever Drive finally said, error or not. */
@@ -126,7 +162,7 @@ export function createDriveClient(options: DriveClientOptions) {
       if (token) headers.set("authorization", `Bearer ${token}`);
       let res: Response;
       try {
-        res = await fetchFn(url, { ...init, headers });
+        res = await request(url, { ...init, headers });
       } catch (error) {
         if (!dropped(error) || failures === MAX_RETRIES) throw error;
         await backoff(failures++);
@@ -138,7 +174,7 @@ export function createDriveClient(options: DriveClientOptions) {
         token = await options.token(token);
         continue;
       }
-      if (failures < MAX_RETRIES && (await retryable(res))) {
+      if (failures < MAX_RETRIES && res.status >= 500) {
         await res.body?.cancel();
         await backoff(failures++);
         continue;
@@ -274,7 +310,8 @@ export function createDriveClient(options: DriveClientOptions) {
           let res: Response | null = null;
           let failure: unknown;
           try {
-            res = await fetchFn(session, { method: "PUT", headers: { "content-range": range }, body: chunk });
+            // Refused for the rate, it asks how far the upload got rather than send the chunk again.
+            res = await request(session, { method: "PUT", headers: { "content-range": range }, body: chunk }, { method: "PUT", headers: { "content-range": `bytes */${size}` } });
           } catch (error) {
             if (!dropped(error)) throw error;
             failure = error;
@@ -286,7 +323,7 @@ export function createDriveClient(options: DriveClientOptions) {
             onProgress?.(at);
           } else if (res?.ok) {
             at = parseFile((await res.json()) as RawFile);
-          } else if (failures < MAX_RETRIES && (!res || (await retryable(res)))) {
+          } else if (failures < MAX_RETRIES && (!res || res.status >= 500)) {
             await res?.body?.cancel();
             await backoff(failures++);
             at = await uploaded(session, size);

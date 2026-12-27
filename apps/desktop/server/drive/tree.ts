@@ -54,6 +54,13 @@ export async function inParallel<T>(calls: (() => Promise<T>)[], limit: number):
   return answers;
 }
 
+/** What's in the folders, many folders to a search. and narrows it, in Drive's search syntax. */
+export async function listFolders(drive: DriveClient, folders: string[], and = ""): Promise<DriveFile[]> {
+  const batches = Array.from({ length: Math.ceil(folders.length / BATCH) }, (_, at) => folders.slice(at * BATCH, (at + 1) * BATCH));
+  const search = (parents: string[]) => () => drive.list(`(${parents.map((id) => `'${id}' in parents`).join(" or ")}) and trashed = false${and}`);
+  return (await inParallel(batches.map(search), PARALLEL)).flat();
+}
+
 /**
  * The tree as Drive has it now. A project is a folder holding linker-edit.json, looked for as T3 Code looks for
  * repositories: a child, or a grandchild under a child that isn't one, from Linker-Edit/ and from each brand and
@@ -69,18 +76,7 @@ export async function scanDrive(drive: DriveClient): Promise<DriveTree> {
   const tree: DriveTree = { roots: roots.map((root) => root.id).sort(), folders: new Map(), projects: new Map() };
   let frontier = tree.roots;
   for (let depth = 1; frontier.length > 0; depth += 1) {
-    const batches = Array.from({ length: Math.ceil(frontier.length / BATCH) }, (_, at) => frontier.slice(at * BATCH, (at + 1) * BATCH));
-    const children = (
-      await inParallel(
-        batches.map(
-          (parents) => () =>
-            drive.list(
-              `(${parents.map((id) => `'${id}' in parents`).join(" or ")}) and trashed = false and (mimeType = '${FOLDER_TYPE}' or name = '${COLLECTION_FILE}' or name = '${RULES_FILE}')`,
-            ),
-        ),
-        PARALLEL,
-      )
-    ).flat();
+    const children = await listFolders(drive, frontier, ` and (mimeType = '${FOLDER_TYPE}' or name = '${COLLECTION_FILE}' or name = '${RULES_FILE}')`);
     const next: string[] = [];
     for (const child of children) {
       const parent = child.parents[0]!;
