@@ -832,9 +832,14 @@ export type ClientMessage =
   | LibraryClientMessage
   /**
    * compactFirst summarizes the chat before sending: for coming back after the prompt cache expired. mode, while the
-   * agent works: steer its turn, as without one, or queue the message.
+   * agent works: steer its turn, as without one, or queue the message. id becomes the message's own in the chat or
+   * the queue; one sent with it is answered with "sent".
    */
-  | { type: "send"; text: string; compactFirst?: boolean; mode?: FollowUp }
+  | { type: "send"; text: string; compactFirst?: boolean; mode?: FollowUp; id?: string }
+  /** After a dropped connection: whether that message arrived. If not, it won't be taken any more. Answered with "sent". */
+  | { type: "recall"; threadId: string; id: string }
+  /** Answered with "pong"; see src/lib/pulse.ts. */
+  | { type: "ping" }
   /** One of the open thread's queued messages: off the queue, sent now (into the running turn if there is one), or next. */
   | { type: "queue_remove"; id: string }
   | { type: "queue_steer"; id: string }
@@ -995,6 +1000,12 @@ export type ServerMessage =
   | { type: "skills_imported"; requestId: number; result: SkillImportResult | { error: string } }
   /** The message wasn't sent; it goes back in the composer. */
   | { type: "refused"; threadId: string; text: string }
+  /** Whether a message sent with an id arrived: it's in the chat or the queue, or was refused with "refused". */
+  | { type: "sent"; id: string; arrived: boolean }
+  /** On connecting, so a page knows this server answers pings, and to each ping. */
+  | { type: "pong" }
+  /** A large message comes next, of this many characters: a slow line is quiet until it's all there. */
+  | { type: "coming"; size: number }
   | { type: "toast"; text: string; tone: "info" | "error" };
 
 // --- Library ---

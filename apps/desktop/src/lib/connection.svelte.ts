@@ -1,6 +1,7 @@
 import type { AppState, ClientMessage, FolderListing, GraphicView, HistoryEntry, LibrarySort, LibraryView, ResolveLibrary, ServerMessage, SkillImportResult } from "#shared/protocol.ts";
 import { applyServerMessage } from "./appState.ts";
 import type { Host } from "./host.ts";
+import { Pulse } from "./pulse.ts";
 import type { SkillImport } from "./skillFiles.ts";
 
 export interface Toast {
@@ -11,6 +12,8 @@ export interface Toast {
 
 const TOAST_MS = 6000;
 const LOST = "Lost the connection to the Linker-Edit server.";
+/** Seconds to open a connection. One to another computer is held by this one's server while it tries two ways there. */
+const OPEN_WITHIN = { direct: 10, passedOn: 30 };
 
 /** One WebSocket to a machine's server, reconnecting; the server owns all state. */
 export class ServerConnection {
@@ -29,6 +32,8 @@ export class ServerConnection {
   toasts = $state<Toast[]>([]);
   /** A message the server didn't send to the agent, to put back in the composer. */
   onRefused: ((threadId: string, text: string) => void) | null = null;
+  /** A message lost with the connection it was sent on, to put back in the composer. */
+  onUnsent: ((threadId: string, text: string) => void) | null = null;
   /** Web mode: checks the session before connecting again, as a browser hides why a socket was refused. */
   beforeReconnect: (() => Promise<void>) | null = null;
   /** The first snapshot after each connect, when the server has just picked a thread for this page. */
@@ -37,6 +42,14 @@ export class ServerConnection {
   /** Only the page's own server: its restart into a new release brought new page code with it. */
   readonly #reloads: boolean;
   #socket: WebSocket | null = null;
+  #lost: () => void = () => {};
+  readonly #pulse = new Pulse({
+    ask: () => this.#socket?.send(JSON.stringify({ type: "ping" } satisfies ClientMessage)),
+    lost: () => this.#lost(),
+    hidden: () => document.hidden,
+  });
+  /** Messages to the agent the server hasn't said arrived, by id. */
+  #unsent = new Map<string, { threadId: string; text: string }>();
   #fresh = false;
   /** The server's version when this page connected; a restart into a new release reloads the page. */
   #version: string | null = null;
@@ -52,17 +65,20 @@ export class ServerConnection {
   }
 
   connect() {
-    if (this.#socket && this.#socket.readyState !== WebSocket.CLOSED) return;
+    if (this.#socket && this.#socket.readyState <= WebSocket.OPEN) return;
     const { url, protocols } = this.host.ws("/ws?meta=patch");
     const socket = new WebSocket(url, protocols);
     this.#socket = socket;
+    this.#pulse.opening(url.includes("/machines/") ? OPEN_WITHIN.passedOn : OPEN_WITHIN.direct);
     socket.onopen = () => {
+      this.#pulse.stop();
       this.connected = true;
       this.#fresh = true;
     };
-    socket.onclose = () => {
+    const closed = () => {
       // Closed by disconnect(): nothing to reconnect.
       if (this.#socket !== socket) return;
+      this.#pulse.stop();
       this.connected = false;
       this.#failReplies();
       setTimeout(() => {
@@ -70,10 +86,25 @@ export class ServerConnection {
         void (this.beforeReconnect?.() ?? Promise.resolve()).finally(() => this.#socket === socket && this.connect());
       }, 1000);
     };
+    socket.onclose = closed;
+    this.#lost = () => {
+      // The browser waits for the other end's goodbye before it says a socket is closed.
+      socket.onclose = socket.onmessage = socket.onopen = null;
+      socket.close();
+      closed();
+    };
     socket.onmessage = (event) => {
       if (this.#socket !== socket) return;
       const message = JSON.parse(event.data as string) as ServerMessage;
-      if (message.type === "history") this.history = { projectId: message.projectId, entries: message.entries };
+      this.#pulse.heard(message);
+      if (message.type === "pong") {
+        // Newest first, as each goes before what's in the composer.
+        if (this.#fresh) for (const [id, { threadId }] of [...this.#unsent].reverse()) this.send({ type: "recall", threadId, id });
+      } else if (message.type === "sent") {
+        const unsent = this.#unsent.get(message.id);
+        this.#unsent.delete(message.id);
+        if (unsent && !message.arrived) this.#giveBack(unsent);
+      } else if (message.type === "history") this.history = { projectId: message.projectId, entries: message.entries };
       else if (message.type === "project_file") this.projectFile = { projectId: message.projectId, file: message.file, text: message.text };
       else if (message.type === "graphic") this.graphic = { projectId: message.projectId, graphic: message.graphic };
       else if (message.type === "library") this.library = message.library;
@@ -113,6 +144,7 @@ export class ServerConnection {
   disconnect() {
     const socket = this.#socket;
     this.#socket = null;
+    this.#pulse.stop();
     socket?.close();
     this.#failReplies();
     this.connected = false;
@@ -126,9 +158,32 @@ export class ServerConnection {
   }
 
   send(message: ClientMessage) {
+    const threadId = this.state?.threadId;
+    const typed = message.type === "send" && threadId ? { threadId, text: message.text } : null;
     // A socket still connecting throws, which in an effect takes the whole app down.
-    if (this.#socket?.readyState !== WebSocket.OPEN) return;
-    this.#socket.send(JSON.stringify(message));
+    if (this.#socket?.readyState !== WebSocket.OPEN) {
+      if (typed) this.#giveBack(typed);
+      return;
+    }
+    // An older server wouldn't say whether it arrived.
+    if (message.type === "send" && typed && this.#pulse.answers) {
+      const id = crypto.randomUUID();
+      this.#unsent.set(id, typed);
+      message = { ...message, id };
+    }
+    const data = JSON.stringify(message);
+    this.#socket.send(data);
+    this.#pulse.check(data.length);
+  }
+
+  #giveBack({ threadId, text }: { threadId: string; text: string }) {
+    this.onUnsent?.(threadId, text);
+    this.toast("The connection dropped before your message was sent. It's back in the composer.", "error");
+  }
+
+  /** Asks whether the server is still there, as when the page is back in view or on a network. */
+  check() {
+    this.#pulse.check();
   }
 
   /** The folders in a folder on the server's computer; an empty path is its home folder. */
