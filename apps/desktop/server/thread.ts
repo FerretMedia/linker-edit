@@ -283,6 +283,11 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     let reply = "";
     // One backup per turn, before its first change; a failed one is tried again before the next change.
     let backedUp: Promise<void> | null = null;
+    let savedUserChanges = false;
+    // A turn that started without Resolve saves the user's own changes now, before the agent's.
+    const saveFirst = async () => {
+      if (!savedUserChanges) await saveUserChanges?.();
+    };
 
     const sink: TurnSink = {
       upsert: (patch) => {
@@ -313,7 +318,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
         // Before every change, not only the backed up first one: which project is open can change in between.
         const refusal = await host.changeRefusal();
         if (refusal) throw new Error(refusal);
-        backedUp ??= host.backup().then(
+        backedUp ??= saveFirst().then(() => host.backup()).then(
           (file) => {
             if (file) sink.notice(`Backed up the Resolve project to ${file} before changing it.`);
           },
@@ -372,7 +377,9 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
         await turnSession.compact!(sink, signal);
       } else {
         saveUserChanges = async () => {
-          if (host.history() && host.historyReady()) await saveHistory();
+          if (!host.history() || !host.historyReady()) return;
+          savedUserChanges = true;
+          await saveHistory();
         };
         await saveUserChanges();
         if (compactFirst && turnSession.compact && turnSession.resumeId() && !signal.aborted) {
@@ -410,7 +417,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       const stuck = await host.endTurn();
       if (stuck) sink.notice(stuck, "error");
       const actions = [...tools.values()].flatMap(({ name, input }) => writeAction(name, input) ?? []);
-      if (host.history() && text !== null && actions.length) {
+      // With no change let through and no Resolve to read, there is nothing to save, and asking a hung one takes over a minute.
+      if (host.history() && text !== null && actions.length && (backedUp || host.historyReady())) {
         await saveHistory({ provider: turnProvider, prompt: asked.join("\n\n"), actions, summary: reply, thread: id });
       }
       turn = null;
