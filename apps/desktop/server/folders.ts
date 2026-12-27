@@ -31,23 +31,28 @@ const withSeparator = (dir: string) => (dir.endsWith(path.sep) ? dir : dir + pat
 /** What answer says, or false when it takes longer than ms. */
 const within = (ms: number, answer: Promise<boolean>) => Promise.race([answer, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms).unref())]);
 
-async function isProject(dir: string): Promise<boolean> {
-  try {
-    return (await fs.promises.stat(path.join(dir, PROJECT_FILE))).isFile();
-  } catch {
-    return false;
+const asked = new Map<string, Promise<fs.Stats | null>>();
+
+/** Asks a disk once at a time: a stat that isn't answered holds one of Node's four file threads, and four stop the server. */
+function statOnce(file: string): Promise<fs.Stats | null> {
+  let answer = asked.get(file);
+  if (!answer) {
+    answer = fs.promises
+      .stat(file)
+      .catch(() => null)
+      .finally(() => asked.delete(file));
+    asked.set(file, answer);
   }
+  return answer;
 }
+
+const isProject = async (dir: string) => (await statOnce(path.join(dir, PROJECT_FILE)))?.isFile() ?? false;
 
 async function isFolder(entry: fs.Dirent, dir: string): Promise<boolean> {
   if (entry.isDirectory()) return true;
   // On Windows these are mostly the old junctions such as "Application Data", which can't be opened.
   if (!entry.isSymbolicLink() || process.platform === "win32") return false;
-  try {
-    return (await fs.promises.stat(path.join(dir, entry.name))).isDirectory();
-  } catch {
-    return false;
-  }
+  return (await statOnce(path.join(dir, entry.name)))?.isDirectory() ?? false;
 }
 
 let roots: { at: number; list: Promise<string[]> } | null = null;
@@ -93,7 +98,7 @@ export async function browseFolders(dir: string, home = os.homedir()): Promise<F
   const windows = process.platform === "win32";
   const candidates = dirents.filter((entry) => !(windows && WINDOWS_SYSTEM.has(entry.name.toLowerCase())));
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
-  const kinds = await Promise.all(candidates.map(async (entry) => ((await isFolder(entry, resolved)) ? "folder" : entry.isFile() ? "file" : null)));
+  const kinds = await Promise.all(candidates.map(async (entry) => ((await within(PROJECT_TIMEOUT_MS, isFolder(entry, resolved))) ? "folder" : entry.isFile() ? "file" : null)));
   const folders = candidates
     .filter((_, index) => kinds[index] === "folder")
     .map((entry) => entry.name)

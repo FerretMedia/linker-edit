@@ -40,12 +40,14 @@ describe("browseFolders", () => {
     expect((await browseFolders("~", root)).home).toBe(root + path.sep);
   });
 
-  it("lists a network folder that's slow to answer without waiting for it", async () => {
+  it("lists a network folder that's slow to answer without waiting for it, and doesn't ask it again meanwhile", async () => {
     const stat = fs.promises.stat;
     const slow = path.join(root, "b-roll", "linker-edit.json");
     const spy = vi.spyOn(fs.promises, "stat").mockImplementation(((file: fs.PathLike) => (file === slow ? new Promise(() => {}) : stat(file))) as typeof stat);
+    const asked = () => spy.mock.calls.filter(([file]) => file === slow).length;
     try {
-      const { entries } = await browseFolders(root);
+      const [{ entries }] = await Promise.all([browseFolders(root), browseFolders(root)]);
+      expect(asked()).toBe(1);
       expect(entries.find((entry) => entry.name === "b-roll")).toEqual({ name: "b-roll", isProject: false });
       expect(entries.find((entry) => entry.name === "Promo")).toEqual({ name: "Promo", isProject: true });
     } finally {
