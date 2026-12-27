@@ -13,6 +13,7 @@ import type {
   AgentModel,
   Answers,
   AppState,
+  ChatItem,
   ClientMessage,
   DriveSync,
   FigmaLink,
@@ -26,6 +27,7 @@ import type {
   Question,
   ResolveDatabase,
   ResolveLibrary,
+  ResolveLink,
   ResolveStatus,
   ServerMessage,
   VideoBrief,
@@ -35,6 +37,8 @@ import { answer } from "./control.ts";
 import type { AgentScope } from "./agents/commands.ts";
 import { createFigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
 import { connectFakePlugin } from "@linker-edit/figma-mcp/fakePlugin.ts";
+import { ResolveError } from "@linker-edit/resolve-mcp/connection.ts";
+import { fakeConnection } from "@linker-edit/resolve-mcp/testing.ts";
 import { GIMP_DOWNLOAD_URL } from "@linker-edit/gimp-mcp/find.ts";
 import type { Gimp } from "@linker-edit/gimp-mcp/gimp.ts";
 import type { GraphicProject } from "@linker-edit/gimp-mcp/tools.ts";
@@ -52,7 +56,7 @@ import { createLinkerRelay } from "./linkerTools.ts";
 import { createGraphicHistory } from "./history/graphics.ts";
 import type { AgentTurn, History } from "./history/history.ts";
 import { QUIET_MS } from "./resolve/watch.ts";
-import type { ResolveCheck } from "./resolveStatus.ts";
+import { checkResolve, type ResolveCheck } from "./resolveStatus.ts";
 import { writeBrief } from "./projects/brief.ts";
 import { fileProjectStore, NEW_THREAD_SIDEBAR, type DriveLink, type ProjectStore, type SavedProject, type SavedThread } from "./projects/store.ts";
 import { memoryProjectStore, workspaceProject } from "./projects/testing.ts";
@@ -81,6 +85,7 @@ function testClient() {
     libraryViews,
     // Like the web UI: every test here also checks that the patches add up to the same state.
     metaPatches: true,
+    tail: true,
     send(data: string) {
       const message = JSON.parse(data) as ServerMessage;
       if (message.type === "history") histories.push(message.entries);
@@ -399,7 +404,7 @@ describe("app turns", () => {
     it("goes to Claude, which changes course in the same turn, while the approval it waits on stays", async () => {
       const history = fakeHistory();
       const answers: boolean[] = [];
-      const { client, send, turnDone, prompts, steers, store } = setupWith({ history }, async (sink) => {
+      const { client, send, turnDone, prompts, steers, store } = setupWith({ history, checkResolve: async () => connected(null) }, async (sink) => {
         sink.upsert({ id: "t1", kind: "tool", name: "mcp__linker__create_timeline", input: { name: "Cut" }, status: "running" });
         answers.push(await sink.requestApproval("mcp__linker__create_timeline", { name: "Cut" }));
         sink.upsert({ id: "t1", status: "done" });
@@ -644,6 +649,56 @@ describe("app turns", () => {
       open();
       await first.turnDone();
     });
+  });
+});
+
+describe("a message sent as the connection drops", () => {
+  const ID = "0b6f1c1e-6a55-4a43-9d6b-1f6f0a4f7c11";
+  /** What a page that connected again is told when it asks for it. */
+  function recall(app: App, threadId: string, id = ID): boolean[] {
+    const heard: ServerMessage[] = [];
+    app.handleMessage({ send: (data) => void heard.push(JSON.parse(data) as ServerMessage) }, { type: "recall", threadId, id });
+    return heard.flatMap((message) => (message.type === "sent" ? [message.arrived] : []));
+  }
+
+  it("runs once when it arrived, and never once it's back in the composer", async () => {
+    const { app, client, send, turnDone, prompts } = setup(async () => {}, async () => {});
+    const threadId = client.state.threadId!;
+    send({ type: "send", text: "cut it", id: ID });
+    // While Resolve is still being checked, so before it's in the chat.
+    expect(recall(app, threadId)).toEqual([true]);
+    await turnDone();
+    send({ type: "send", text: "cut it", id: ID });
+
+    const late = "7a0c5c0e-3b0d-4b0e-8a58-5d1f6f1f2b22";
+    expect(recall(app, threadId, late)).toEqual([false]);
+    // The connection it was told on dropped too.
+    expect(recall(app, threadId, late)).toEqual([false]);
+    // The old connection delivers it after all.
+    send({ type: "send", text: "and the outro", id: late });
+    expect(client.state.busy).toBe(false);
+    expect(prompts).toEqual(["cut it"]);
+  });
+
+  it("is known after a restart, from the chat or the queue, and comes back when it was refused meanwhile", async () => {
+    const store = memoryProjectStore([{ project: workspaceProject }]);
+    const { open, opened } = gate();
+    const first = setupWith({ store }, () => opened);
+    const threadId = first.client.state.threadId!;
+    const queued = "7a0c5c0e-3b0d-4b0e-8a58-5d1f6f1f2b22";
+    first.send({ type: "send", text: "cut it", id: ID });
+    await first.client.until((state) => state.items.length === 1);
+    first.send({ type: "send", text: "and the outro", mode: "queue", id: queued });
+
+    const second = setupWith({ store });
+    expect(recall(second.app, threadId)).toEqual([true]);
+    expect(recall(second.app, threadId, queued)).toEqual([true]);
+    second.send({ type: "set_agent_enabled", provider: "claude", enabled: false });
+    const refused = "c2a4e0de-8f0a-4f0e-9d0b-2b7b6c9f3d33";
+    second.send({ type: "send", text: "louder", id: refused });
+    await vi.waitFor(() => expect(recall(second.app, threadId, refused)).toEqual([false]));
+    open();
+    await first.turnDone();
   });
 });
 
@@ -2029,6 +2084,86 @@ describe("app projects", () => {
     });
   });
 
+  describe("a turn that starts while Resolve doesn't answer", () => {
+    const interview = linked("Interview", "int-id");
+    const hung: ResolveStatus = { state: "unreachable", hint: "Resolve didn't answer in time." };
+
+    /** Resolve hangs until answer() ends the look at it; the agent then tries a change through a tool, and as Claude's own script does. */
+    async function hangingResolve(project: SavedProject, before: ResolveStatus) {
+      let look = Promise.resolve(before);
+      const events: string[] = [];
+      const results: { text: string; isError: boolean }[] = [];
+      let call: App["resolveTool"] = () => Promise.reject(new Error("No app yet"));
+      const harness = setupWith(
+        {
+          store: memoryProjectStore([{ project }]),
+          checkResolve: () => look,
+          history: fakeHistory({ record: async (turn) => (events.push(turn ? "agent's save" : "user's save"), null) }),
+          resolveTools: async (tool) => (events.push(tool), { text: tool }),
+          backupProject: async () => (events.push("backup"), "backup.drp"),
+        },
+        async (sink) => {
+          sink.upsert({ id: "w", kind: "tool", name: "mcp__linker__create_timeline", input: {}, status: "running" });
+          results.push(await call("create_timeline", {}));
+          await sink.backup!().then(() => events.push("run_script"), (error: Error) => results.push({ text: error.message, isError: true }));
+        },
+      );
+      call = harness.app.resolveTool;
+      await harness.app.refreshResolve();
+      let answer!: (status: ResolveStatus) => void;
+      look = new Promise((resolve) => (answer = resolve));
+      return { ...harness, answer, events, results };
+    }
+
+    async function stuckScripts(): Promise<ResolveStatus> {
+      const { connection } = fakeConnection({
+        tool: async () => JSON.stringify({ running: true }),
+        script: () => {
+          throw new ResolveError("timeout", "Script timed out after 10s.");
+        },
+      });
+      return checkResolve(connection);
+    }
+
+    it.each([
+      ["hangs", async () => hung],
+      ["is stuck on scripts", stuckScripts],
+    ])("sends the message at once when Resolve %s, and the first change waits for it, after the user's own are saved", async (_name, before) => {
+      const { client, send, turnDone, prompts, answer, events, results } = await hangingResolve(interview, await before());
+      send({ type: "send", text: "cut it" });
+      await client.until((state) => state.items.some((item) => item.kind === "tool"));
+      expect(client.state.items[0]).toMatchObject({ kind: "user", text: "cut it" });
+      expect(prompts).toEqual(["cut it"]);
+      expect([events, results]).toEqual([[], []]);
+      answer(connected("Interview", "int-id"));
+      await turnDone();
+      expect(events).toEqual(["user's save", "backup", "create_timeline", "run_script", "agent's save"]);
+    });
+
+    const at = (type: string, name: string): ResolveDatabase => ({ type, name });
+    const inLibrary = (kind: ResolveLink["kind"], database: ResolveDatabase) => linked("Interview", null, { link: { kind, name: "Interview", projectId: null }, local: { database } });
+    it.each<[string, SavedProject, ResolveStatus, string]>([
+      ["another project open", interview, connected("Promo", "promo-id"), 'Resolve has "Promo" open'],
+      ["another project open, for a folder with none yet", { ...workspaceProject }, connected("Promo", "promo-id"), 'Resolve has "Promo" open'],
+      ["no project open", interview, { state: "blocked", hint: "At the Project Manager." }, "At the Project Manager."],
+      ["Resolve closed", interview, { state: "not_running" }, "Resolve isn't running"],
+      ["still no answer", interview, hung, "didn't answer in time"],
+      ["a local project of the network project's name", inLibrary("network", at("PostgreSQL", "studio")), connected("Interview", "other-id"), 'Resolve has "Interview" open'],
+      ["another network library's project of its name", inLibrary("network", at("PostgreSQL", "studio")), connected("Interview", "other-id", at("PostgreSQL", "archive")), 'Resolve has "Interview" open'],
+      ["a local project of the cloud project's name", inLibrary("cloud", at("Cloud", "team")), connected("Interview", "other-id"), 'Resolve has "Interview" open'],
+    ])("changes nothing when it comes back with %s", async (_name, project, status, why) => {
+      const { client, send, turnDone, answer, events, results } = await hangingResolve(project, hung);
+      send({ type: "send", text: "cut it" });
+      await client.until((state) => state.items.some((item) => item.kind === "tool"));
+      answer(status);
+      await turnDone();
+      expect(results).toEqual(Array(2).fill({ text: expect.stringContaining(why), isError: true }));
+      // Neither a change nor a backup or save of another project; with Resolve connected, the end's save makes its own check.
+      expect(events.filter((event) => event !== "agent's save")).toEqual([]);
+      if (status.state !== "connected") expect(events).toEqual([]);
+    });
+  });
+
   describe("with another project open in Resolve", () => {
     /**
      * Interview's thread while Resolve has Promo open; what Resolve has moves with what Linker-Edit opens. A project
@@ -2818,6 +2953,76 @@ describe("meta broadcasts", () => {
     // Both end with the same state.
     const fold = (messages: ServerMessage[]) => messages.reduce<AppState | null>((state, message) => applyServerMessage(state, message), null);
     expect(fold(patched.messages)).toEqual(fold(full.messages));
+  });
+});
+
+describe("a long chat", () => {
+  /** Three turns of a message and 69 tool calls. */
+  const items = Array.from({ length: 210 }, (_, i): ChatItem =>
+    i % 70 === 0 ? { id: `i${i}`, kind: "user", text: `turn ${i / 70}` } : { id: `i${i}`, kind: "tool", name: "Read", input: {}, status: "done" },
+  );
+  const long = (fields: Partial<SavedThread> = {}) => savedThread({ id: "long", items: structuredClone(items), ...fields });
+
+  /** Folds what it gets as a page does: one that takes a chat's end, or one that gets whole chats. */
+  function viewer(tail: boolean) {
+    const messages: ServerMessage[] = [];
+    let state: AppState | null = null;
+    return {
+      messages,
+      metaPatches: true,
+      tail,
+      send(data: string) {
+        messages.push(JSON.parse(data) as ServerMessage);
+        state = applyServerMessage(state, JSON.parse(data) as ServerMessage);
+      },
+      get state(): AppState {
+        return state!;
+      },
+    };
+  }
+
+  it("goes to the page from its last whole turns, and Show earlier brings the rest as it is by then", async () => {
+    const store = memoryProjectStore([{ project: workspaceProject, threads: [long()] }]);
+    const { app, send, turnDone } = setupWith({ store }, async (sink) => {
+      sink.upsert({ id: "i5", kind: "tool", output: "late" });
+      sink.upsert({ id: "a", kind: "assistant", text: "Done" });
+    });
+    const page = viewer(true);
+    const older = viewer(false);
+    app.connect(page);
+    app.connect(older);
+    expect([page.state.earlier, page.state.items[0]!.id, page.state.items.length]).toEqual([70, "i70", 140]);
+    expect(older.state.items).toEqual(items);
+
+    // A result for a call before the page's part doesn't land at its end.
+    send({ type: "send", text: "go on" });
+    await turnDone();
+    expect(page.state.items).toEqual(older.state.items.slice(70));
+
+    // Asked twice, as when the first answer is slow.
+    app.handleMessage(page, { type: "load_earlier", before: 70 });
+    app.handleMessage(page, { type: "load_earlier", before: 70 });
+    expect(page.state.earlier).toBe(0);
+    expect(page.state.items).toEqual(older.state.items);
+    expect(page.state.items[5]).toMatchObject({ output: "late" });
+    // The older page and the iPad app get the messages they always did.
+    expect(older.state).not.toHaveProperty("earlier");
+    expect(older.messages.filter((message) => "index" in message)).toEqual([]);
+  });
+
+  it("opens at once for a page that comes back to it, and another thread when it's gone or its kind is off", () => {
+    const store = memoryProjectStore([{ project: workspaceProject, threads: [long(), long({ id: "newer", updatedAt: "2027-01-01T00:00:00.000Z" })] }]);
+    const { app, send } = setupWith({ store });
+    const landsOn = (want: string) => {
+      const page = viewer(true);
+      app.connect(page, want)();
+      expect(page.messages.map((message) => message.type)).toEqual(["snapshot"]);
+      return page.state.threadId;
+    };
+    expect(landsOn("long")).toBe("long");
+    expect(landsOn("deleted")).toBe("newer");
+    send({ type: "set_roles", roles: ["manager"] });
+    expect(landsOn("long")).toBeNull();
   });
 });
 
@@ -3657,5 +3862,98 @@ describe("graphic design projects", () => {
     } finally {
       plugin.close();
     }
+  });
+});
+
+describe("chats in memory", () => {
+  const items = [{ id: "1", kind: "user" as const, text: "cut it" }];
+  const other = savedThread({ id: "thread-2", items: [{ id: "2", kind: "user", text: "grade it" }] });
+
+  function counted(threads: SavedThread[]) {
+    const store = memoryProjectStore([{ project: workspaceProject, threads }]);
+    const reads: string[] = [];
+    const { readItems, saveThread } = store;
+    store.readItems = (project, threadId) => {
+      reads.push(threadId);
+      return readItems(project, threadId);
+    };
+    return { store, reads, saveThread };
+  }
+
+  it("reads a chat when it's opened, and again after a minute without anyone looking at it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, reads } = counted([savedThread({ items }), other]);
+      const { client, send } = setupWith({ store });
+      send({ type: "select_thread", threadId: "thread-1" });
+      reads.length = 0;
+      await vi.advanceTimersByTimeAsync(130_000);
+      send({ type: "select_thread", threadId: "thread-1" });
+      expect(reads).toEqual([]);
+
+      send({ type: "select_thread", threadId: "thread-2" });
+      await vi.advanceTimersByTimeAsync(130_000);
+      reads.length = 0;
+      send({ type: "select_thread", threadId: "thread-1" });
+      expect(reads).toEqual(["thread-1"]);
+      expect(client.state.items).toEqual(items);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a chat while its turn runs or its last save failed, though nobody looks at it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, saveThread } = counted([savedThread({ items }), other]);
+      const hold = gate();
+      const { client, send, allDone } = setupWith({ store }, async (sink) => {
+        sink.upsert({ id: "a1", kind: "assistant", text: "Working" });
+        await hold.opened;
+        sink.upsert({ id: "a1", kind: "assistant", text: "Done" });
+      });
+      send({ type: "select_thread", threadId: "thread-1" });
+      send({ type: "send", text: "tighter" });
+      await client.until((state) => state.items.some((item) => item.id === "a1"));
+      send({ type: "select_thread", threadId: "thread-2" });
+      store.saveThread = () => false;
+      await vi.advanceTimersByTimeAsync(130_000);
+      hold.open();
+      await allDone();
+      await vi.advanceTimersByTimeAsync(130_000);
+      send({ type: "select_thread", threadId: "thread-1" });
+      expect(client.state.items).toMatchObject([{ text: "cut it" }, { text: "tighter" }, { id: "a1", text: "Done" }]);
+
+      // The next save that works has all of it.
+      store.saveThread = saveThread;
+      send({ type: "pin_thread", threadId: "thread-1", pinned: true });
+      expect(store.threads.get("workspace")!.get("thread-1")!.items).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when a chat can't be read, sends nothing in it, and opens it once it can", async () => {
+    const { store } = counted([savedThread({ items }), other]);
+    const { readItems } = store;
+    store.readItems = (project, threadId) => {
+      if (threadId === "thread-1") throw new Error("This chat can't be read");
+      return readItems(project, threadId);
+    };
+    const { app, client, send, prompts } = setupWith({ store });
+    send({ type: "select_thread", threadId: "thread-1" });
+    expect(client.state.items).toMatchObject([{ kind: "notice", tone: "error", text: "This chat can't be read" }]);
+    send({ type: "send", text: "tighter" });
+    await vi.waitFor(() => expect(client.refused).toEqual(["tighter"]));
+    send({ type: "set_provider", provider: "codex" });
+    expect(client.state.provider).toBe("claude");
+    expect(client.toasts).toEqual(["This chat can't be read", "This chat can't be read"]);
+    const read = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_thread", arguments: { threadId: "thread-1" } } };
+    expect(await answer(app.control, read)).toMatchObject({ result: { isError: true } });
+    expect(prompts).toEqual([]);
+
+    store.readItems = readItems;
+    send({ type: "select_thread", threadId: "thread-1" });
+    expect(client.state.items).toEqual(items);
   });
 });

@@ -90,6 +90,8 @@ class Item:
         self.data, self.track_type, self.track, self.pool, self.timeline = data, track_type, track, pool, timeline
 
     def GetUniqueId(self):
+        if STATE.get("log_ids"):
+            log("GetUniqueId", self.data["id"])
         return self.data["id"]
 
     def GetName(self):

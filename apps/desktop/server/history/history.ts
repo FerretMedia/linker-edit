@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PROGRAM_NAME } from "../../shared/project-kind.ts";
-import type { HistoryEntry, PlayableTimeline, Provider } from "../../shared/protocol.ts";
+import type { HistoryEntry, PlayableTimeline, Provider, TimelineStrip } from "../../shared/protocol.ts";
 import { isGraphicWrite, isResolveWrite } from "../policy.ts";
 import { AGENTS, PROVIDERS } from "../providers/agents.ts";
 import { PROJECT_FILE } from "../projects/store.ts";
@@ -443,6 +443,9 @@ export function createHistory(options: {
   // The media lists of the saved projects, read once and again after each save: every thumbnail asks.
   let savedMedia: Map<string, MediaEntry> | null = null;
   const knownMedia = () => (savedMedia ??= readMedia(dir));
+  // The strips of the last list's saves, by commit hash. A commit never changes, and reading and comparing whole
+  // timelines for 50 saves held up the end of every turn.
+  let knownStrips = new Map<string, TimelineStrip[]>();
 
   async function save(turn?: AgentTurn): Promise<Saved | null> {
     await repo.prepare();
@@ -502,25 +505,44 @@ export function createHistory(options: {
     });
 
     // Each touched timeline before and after its commit, read in one git process.
-    const names = commits.flatMap(({ hash, folders }) =>
-      folders.flatMap((folder) => TIMELINE_FILES.flatMap((file) => [`${hash}^:${folder}/${file}`, `${hash}:${folder}/${file}`])),
-    );
+    const names = commits
+      .filter(({ hash }) => !knownStrips.has(hash))
+      .flatMap(({ hash, folders }) =>
+        folders.flatMap((folder) => TIMELINE_FILES.flatMap((file) => [`${hash}^:${folder}/${file}`, `${hash}:${folder}/${file}`])),
+      );
     const blobs = new Map((await catFiles(dir, names)).map((text, index) => [names[index]!, text]));
+    const read = (rev: string, folder: string) => (file: string) => blobs.get(`${rev}:${folder}/${file}`) ?? null;
+    /** A save has all of a timeline's files or none of them; anything else is a read that failed. */
+    const readWhole = (hash: string, folder: string) => {
+      const [before, after] = [`${hash}^`, hash].map((rev) => TIMELINE_FILES.filter((file) => read(rev, folder)(file) !== null).length) as [number, number];
+      return before + after > 0 && [before, after].every((count) => count === 0 || count === TIMELINE_FILES.length);
+    };
     const media = knownMedia();
-    const isImage = (id: string) => mediaType(media.get(id)?.path)?.kind === "image";
-    return commits.map(({ hash, folders, entry }) => {
+    const isImage = (id: string | null) => id !== null && mediaType(media.get(id)?.path)?.kind === "image";
+    const strips = new Map<string, TimelineStrip[]>();
+    const entries = commits.map(({ hash, folders, entry }) => {
       const side = (rev: string) =>
         folders
           .map((folder) => {
             try {
-              return parseTimelineFiles((file) => blobs.get(`${rev}:${folder}/${file}`) ?? null);
+              return parseTimelineFiles(read(rev, folder));
             } catch {
               return null;
             }
           })
           .filter((timeline) => timeline !== null);
-      return { ...entry, timelines: timelineStrips(side(`${hash}^`), side(hash), isImage) };
+      const known = knownStrips.get(hash);
+      const found = known ?? timelineStrips(side(`${hash}^`), side(hash), () => false);
+      if (known || folders.every((folder) => readWhole(hash, folder))) strips.set(hash, found);
+      // Which clips are images follows the media list as it is now, so it is filled in for each list.
+      const timelines = found.map((strip) => ({
+        ...strip,
+        tiles: strip.tiles.map((tile) => (tile.kind === "clip" ? { ...tile, image: isImage(tile.media) } : tile)),
+      }));
+      return { ...entry, timelines };
     });
+    knownStrips = strips;
+    return entries;
   }
 
   /**
@@ -540,7 +562,11 @@ export function createHistory(options: {
   return {
     commitProjectFile: (message) => repo.serial(() => repo.commitFile(PROJECT_FILE, message)),
     record: (turn) => repo.serial(() => saveWithNotes(turn)),
-    recentContext: () => repo.serial(async () => historyContext(await log(5))),
+    recentContext: () =>
+      repo.serial(async () => {
+        await repo.prepare();
+        return historyContext((await readLog(dir, [HISTORY_ROOT], 5)).map(({ entry }) => entry));
+      }),
     log: (limit) => repo.serial(() => log(limit)),
     timeline: (id, commit) => repo.serial(() => timeline(id, commit)),
     mediaFile(id) {

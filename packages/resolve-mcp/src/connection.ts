@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { createBootGuard, type BootOptions } from "./boot.ts";
+import { rememberingClipStarts } from "./clipStarts.ts";
 import { MISSING_RESOLVE_MCP } from "./locate.ts";
 
 /** Resolve's MCP server stops a script after this many seconds, its maximum. */
@@ -199,11 +200,11 @@ export function createResolveConnection({ command, args = [], processes, alive }
   return {
     command,
     callTool,
-    async runScript<T>(name: string, args?: unknown, timeoutSeconds = 30): Promise<T> {
+    runScript: rememberingClipStarts(async <T>(name: string, args?: unknown, timeoutSeconds = 30) => {
       const seconds = Math.min(Math.max(1, Math.round(timeoutSeconds)), MAX_SCRIPT_SECONDS);
       const text = await callTool("run_script", { script: scriptSource(name, args), timeout: seconds }, (seconds + 20) * 1000);
       return parseScriptResult(text) as T;
-    },
+    }),
     close: () => reset("Linker-Edit closed the connection."),
   };
 }

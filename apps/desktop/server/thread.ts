@@ -16,7 +16,7 @@ import type {
 import { handoffSummary, withHandoff } from "./handoff.ts";
 import { isDeletion } from "./policy.ts";
 import { withHistoryContext, writeAction, type AgentTurn, type History } from "./history/history.ts";
-import { threadTitle, type SavedThread } from "./projects/store.ts";
+import { threadTitle, type StoredThread } from "./projects/store.ts";
 import { AGENTS } from "./providers/agents.ts";
 import type { ItemPatch, ProviderSession, TurnSink } from "./providers/types.ts";
 
@@ -49,7 +49,10 @@ export interface ThreadHost {
   item(item: ChatItem): void;
   /** The message didn't go to the agent; the client puts it back, unless it is empty. */
   refused(text: string, reason: string): void;
-  persist(thread: SavedThread): void;
+  /** Null items keep the chat its file has. False when it couldn't be saved. */
+  persist(thread: StoredThread): boolean;
+  /** The thread's chat, from its file. Throws when that can't be read. */
+  readItems(): ChatItem[];
   refreshResolve(): void;
 }
 
@@ -85,14 +88,20 @@ function autoSettleAt(thread: ThreadSummary, nowMs: number, days: number | null)
   return activity < nowMs - days * DAY_MS ? new Date(activity).toISOString() : null;
 }
 
+/** A turn a restart cut off never reads what still waited. */
+const leftUnread = (items: ChatItem[]): ChatItem[] =>
+  items.map((item) => (item.kind === "user" && item.steer === "waiting" ? { ...item, steer: "unread" } : item));
+
 /** One conversation with an agent: its chat, its provider session and its turn. */
-export function createThread(saved: SavedThread, host: ThreadHost) {
+export function createThread(saved: StoredThread, host: ThreadHost) {
   const id = saved.id;
   let title = saved.title;
   let provider: Provider = saved.provider;
   let choice: ModelChoice = { model: saved.model, effort: saved.effort };
-  // A turn a restart cut off never reads what still waited.
-  let items: ChatItem[] = saved.items.map((item) => (item.kind === "user" && item.steer === "waiting" ? { ...item, steer: "unread" } : item));
+  // The chat, null while only its file has it: read with chat(), let go with letGo().
+  let held: ChatItem[] | null = saved.items && leftUnread(saved.items);
+  // The file misses some of the held chat, so letting it go would lose that.
+  let unsaved = held !== null;
   let context: ContextUsage | null = saved.context;
   const createdAt = saved.createdAt;
   let updatedAt = saved.updatedAt;
@@ -131,16 +140,35 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   // Until a turn of it succeeds: the provider may have dropped the conversation since.
   let resumed = saved.resumeId != null;
 
-  function record(): SavedThread {
-    return { id, title, provider, ...choice, resumeId: session.resumeId(), items, context, queue, createdAt, updatedAt, archivedAt, ...sidebar };
+  /** The chat, held in memory from here on. Throws when its file can't be read. */
+  function chat(): ChatItem[] {
+    return (held ??= leftUnread(host.readItems()));
+  }
+
+  /** Why the chat can't be read from its file; null when it can. */
+  function chatProblem(): string | null {
+    try {
+      chat();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  const empty = () => held?.length === 0;
+
+  function record(): StoredThread {
+    return { id, title, provider, ...choice, resumeId: session.resumeId(), items: held, context, queue, createdAt, updatedAt, archivedAt, ...sidebar };
   }
 
   // An empty thread is kept in memory only, so unused new threads don't pile up across restarts.
   function save() {
-    if (!disposed && items.length > 0) host.persist(record());
+    if (!disposed && !empty() && host.persist(record())) unsaved = false;
   }
 
   function upsert(patch: ItemPatch) {
+    const items = chat();
+    unsaved = true;
     const index = items.findIndex((item) => item.id === patch.id);
     const merged = { ...(index === -1 ? {} : items[index]), ...patch } as ChatItem;
     if (index === -1) items.push(merged);
@@ -151,13 +179,13 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
 
   /** The agent read a message sent while it worked. */
   function read(id: string) {
-    const item = items.find((candidate) => candidate.id === id);
+    const item = chat().find((candidate) => candidate.id === id);
     if (item?.kind === "user" && item.steer === "waiting") upsert({ id, steer: "read" });
   }
 
   /** Messages sent while the agent worked that it won't read stay in the chat, unread; next starts the next turn. */
   function unwait(next: string[] = []) {
-    for (const item of items) {
+    for (const item of chat()) {
       if (item.kind === "user" && item.steer === "waiting" && !next.includes(item.id)) upsert({ id: item.id, steer: "unread" });
     }
   }
@@ -201,8 +229,9 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       begin = null,
       steered = [],
       queued,
+      id: messageId = queued?.id ?? randomUUID(),
       placed,
-    }: { compactFirst?: boolean; begin?: (() => string | null) | null; steered?: string[]; queued?: QueuedMessage; placed?: Placed } = {},
+    }: { compactFirst?: boolean; begin?: (() => string | null) | null; steered?: string[]; queued?: QueuedMessage; id?: string; placed?: Placed } = {},
   ) {
     if (turn || disposed) {
       placed?.("This thread was deleted.");
@@ -211,11 +240,12 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     if (text === null && !(session.compact && session.resumeId())) return;
     // A refused text goes back to the composer, unless it is in the queue or the chat already.
     const back = text !== null && !begin && !queued && !steered.length ? text : "";
+    const unreadable = chatProblem();
     // Resolve does one thing at a time: a render switches timelines and pages while it runs.
-    if (!host.claim()) {
-      const busy = "Resolve is busy with another thread's turn or a render. Send again when it's done.";
+    if (unreadable !== null || !host.claim()) {
+      const busy = unreadable ?? "Resolve is busy with another thread's turn or a render. Send again when it's done.";
       if (queued) queue.unshift(queued);
-      unwait();
+      if (unreadable === null) unwait();
       if (text !== null) host.refused(back, busy);
       placed?.(busy);
       return;
@@ -257,11 +287,11 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     const turnProvider = provider;
     const turnSession = session;
     const live = () => !disposed;
-    const earlier = [...items];
+    const earlier = [...chat()];
     updatedAt = new Date().toISOString();
     // Writing in a settled or snoozed thread brings it back, as in T3 Code.
     if (text !== null) sidebar = { ...sidebar, ...unparked(sidebar, updatedAt), lastSentAt: updatedAt };
-    if (text !== null && !steered.length) upsert({ id: randomUUID(), kind: "user", text });
+    if (text !== null && !steered.length) upsert({ id: messageId, kind: "user", text });
     // Sent while it started.
     for (const later of waiting) {
       upsert({ id: later.id, kind: "user", text: later.text, steer: later.dropped ? "unread" : "waiting" });
@@ -283,6 +313,11 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     let reply = "";
     // One backup per turn, before its first change; a failed one is tried again before the next change.
     let backedUp: Promise<void> | null = null;
+    let savedUserChanges = false;
+    // A turn that started without Resolve saves the user's own changes now, before the agent's.
+    const saveFirst = async () => {
+      if (!savedUserChanges) await saveUserChanges?.();
+    };
 
     const sink: TurnSink = {
       upsert: (patch) => {
@@ -313,7 +348,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
         // Before every change, not only the backed up first one: which project is open can change in between.
         const refusal = await host.changeRefusal();
         if (refusal) throw new Error(refusal);
-        backedUp ??= host.backup().then(
+        backedUp ??= saveFirst().then(() => host.backup()).then(
           (file) => {
             if (file) sink.notice(`Backed up the Resolve project to ${file} before changing it.`);
           },
@@ -372,7 +407,9 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
         await turnSession.compact!(sink, signal);
       } else {
         saveUserChanges = async () => {
-          if (host.history() && host.historyReady()) await saveHistory();
+          if (!host.history() || !host.historyReady()) return;
+          savedUserChanges = true;
+          await saveHistory();
         };
         await saveUserChanges();
         if (compactFirst && turnSession.compact && turnSession.resumeId() && !signal.aborted) {
@@ -404,14 +441,15 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       saveUserChanges = null;
       // Stopped for a message sent meanwhile, the chat says so already.
       if (controller.signal.aborted && waiting.length === 0) sink.notice("Stopped.");
-      for (const item of items) {
+      for (const item of chat()) {
         if (item.kind === "tool" && item.status === "running") sink.upsert({ id: item.id, status: "error" });
       }
       settleAll();
       const stuck = await host.endTurn();
       if (stuck) sink.notice(stuck, "error");
       const actions = [...tools.values()].flatMap(({ name, input }) => writeAction(name, input) ?? []);
-      if (host.history() && text !== null && actions.length) {
+      // With no change let through and no Resolve to read, there is nothing to save, and asking a hung one takes over a minute.
+      if (host.history() && text !== null && actions.length && (backedUp || host.historyReady())) {
         await saveHistory({ provider: turnProvider, prompt: asked.join("\n\n"), actions, summary: reply, thread: id });
       }
       turn = null;
@@ -435,8 +473,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
   }
 
   /** A message sent while a turn runs shows where it was said, and changes the turn's course. */
-  function steer(text: string, placed?: Placed) {
-    const message = { id: randomUUID(), text };
+  function steer(message: QueuedMessage, placed?: Placed) {
+    const { text } = message;
     if (phase === "starting") {
       waiting.push({ ...message, placed });
       return;
@@ -482,6 +520,8 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       save();
       return;
     }
+    const unreadable = chatProblem();
+    if (unreadable !== null) return host.refused("", unreadable);
     stop();
     session.close?.();
     provider = next;
@@ -489,7 +529,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     session = host.createSession(provider, chosen);
     resumed = false;
     context = null;
-    if (items.some((item) => item.kind === "user")) {
+    if (chat().some((item) => item.kind === "user")) {
       upsert({
         id: randomUUID(),
         kind: "notice",
@@ -503,8 +543,14 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
 
   return {
     id,
+    /** Reads the chat from its file when it isn't in memory, and throws when it can't; see chatProblem. */
     get items() {
-      return items;
+      return chat();
+    },
+    chatProblem,
+    /** Lets the chat go from memory, unless a turn runs or its file misses some of it. */
+    letGo() {
+      if (turn === null && !unsaved) held = null;
     },
     get provider() {
       return provider;
@@ -535,7 +581,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       return title;
     },
     get empty() {
-      return items.length === 0;
+      return empty();
     },
     approvals: () => [...approvals.values()].map((entry) => entry.request),
     questions: () => [...questions.values()].map((entry) => entry.request),
@@ -555,17 +601,19 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
      */
     send(
       text: string,
-      { compactFirst = false, begin, mode = "steer" }: { compactFirst?: boolean; begin?: () => string | null; mode?: FollowUp } = {},
+      { compactFirst = false, begin, mode = "steer", id = randomUUID() }: { compactFirst?: boolean; begin?: () => string | null; mode?: FollowUp; id?: string } = {},
     ): Promise<string | null> {
       return new Promise((placed) => {
-        if (!turn) return void runTurn(text, { compactFirst, begin, placed });
-        if (mode === "steer") return steer(text, placed);
-        queue.push({ id: randomUUID(), text });
+        if (!turn) return void runTurn(text, { compactFirst, begin, id, placed });
+        if (mode === "steer") return steer({ id, text }, placed);
+        queue.push({ id, text });
         host.changed();
         save();
         placed(null);
       });
     },
+    /** Whether a message is in the chat or the queue. */
+    has: (messageId: string) => (chatProblem() === null && chat().some((item) => item.id === messageId)) || queue.some((message) => message.id === messageId),
     removeQueued(queuedId: string) {
       if (!unqueue(queuedId)) return;
       host.changed();
@@ -575,7 +623,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     sendQueued(queuedId: string) {
       const message = unqueue(queuedId);
       if (!message) return;
-      if (turn) steer(message.text);
+      if (turn) steer(message);
       else void runTurn(message.text, { queued: message });
       host.changed();
       save();
@@ -621,7 +669,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     saveUserChanges: (): Promise<void> => saveUserChanges?.() ?? Promise.resolve(),
     /** A line in the chat from Linker-Edit itself, such as an approved edit. */
     note(text: string) {
-      if (disposed) return;
+      if (disposed || chatProblem() !== null) return;
       upsert({ id: randomUUID(), kind: "notice", text, tone: "info" });
       save();
     },

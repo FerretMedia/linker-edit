@@ -15,6 +15,9 @@ const unreachable = (detail: string): ResolveStatus => ({
   hint: `Resolve is running but doesn't answer Linker-Edit (${detail}). Restart Resolve, then refresh.`,
 });
 
+/** Resolve hangs: a look at it ends in its timeouts, up to 25 seconds, and the next one likely does too. */
+export const gaveNoAnswer = (status: ResolveStatus): boolean => status.state === "unreachable" || (status.state === "blocked" && status.hint === STUCK_HINT);
+
 /** What status.py returns. */
 type Probe = { state: string; page?: string | null } & Record<string, unknown>;
 
