@@ -101,19 +101,66 @@ def track_items(t, track_type):
 
 
 def items_by_id(t, ids):
+    """The timeline's clips with these ids, in that order. Only a clip's own id says it is the one, and each id asked is a
+    call to Resolve: for a few clips, the ones around where Node last saw them (ARGS["starts"], clipStarts.ts) go first."""
     wanted = [str(i) for i in ids or []]
     if not wanted:
         raise Refused("Pass the clips' ids in item_ids. get_timeline lists them.")
-    found = {}
-    for track_type in ("video", "audio", "subtitle"):
-        for _, item in track_items(t, track_type):
-            item_id = call(item, "GetUniqueId")
-            if item_id in wanted:
-                found[item_id] = item
-    missing = [i for i in wanted if i not in found]
+    kinds = ("video", "audio", "subtitle")
+    rows = [call(t, "GetItemListInTrack", kind, index) or [] for kind in kinds for index in range(1, int(call(t, "GetTrackCount", kind) or 0) + 1)]
+    left, found, asked = set(wanted), {}, set()
+
+    def ask(row, at):
+        if 0 <= at < len(row) and id(row[at]) not in asked:
+            asked.add(id(row[at]))
+            item_id = call(row[at], "GetUniqueId")
+            if item_id in left:
+                left.remove(item_id)
+                found[item_id] = row[at]
+
+    def ask_around(item_id, start):
+        spots = []
+        for row in rows:
+            at = spot_at(row, start)
+            ask(row, at)
+            if item_id in found:
+                return
+            spots.append((row, at))
+        # Clips taken off or added before it with ripple moved it by a few places.
+        for away in range(1, 50):
+            for row, at in spots:
+                ask(row, at - away)
+                ask(row, at + away)
+            if item_id in found:
+                return
+
+    starts = ARGS.get("starts") or {}
+    # Finding a start costs calls too: worth it while that is under half of asking every clip.
+    if len(wanted) * sum(len(row).bit_length() for row in rows) * 2 < sum(len(row) for row in rows):
+        for item_id in wanted:
+            if item_id in left and item_id in starts:
+                ask_around(item_id, starts[item_id])
+    for row in rows:
+        for at in range(len(row)):
+            if not left:
+                break
+            ask(row, at)
+    missing = [i for i in wanted if i in left]
     if missing:
         raise Refused(f"These clips aren't on the timeline: {', '.join(missing)}. get_timeline lists its clips.")
     return [found[i] for i in wanted]
+
+
+def spot_at(row, start):
+    """The place in a track's clips, which are in time order, of the last one that starts at or before this frame."""
+    low, high = 0, len(row)
+    while low < high:
+        middle = (low + high) // 2
+        if (call(row[middle], "GetStart") or 0) <= start:
+            low = middle + 1
+        else:
+            high = middle
+    return low - 1
 
 
 def require_unlocked(t, items):
