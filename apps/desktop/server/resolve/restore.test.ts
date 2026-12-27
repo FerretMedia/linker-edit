@@ -70,6 +70,7 @@ function fakeResolve(timelines: { id: string }[]) {
           added: (input.clips as Clip[])
             .filter((clip) => clip.media !== "m-gone")
             .map((clip, n) => ({ id: `added-${n}`, type: clip.type, track: clip.track, start: clip.start })),
+          missing: ["m-gone"],
         }),
         tool_set_clip_properties: () => ({}),
         tool_add_markers: () => ({}),

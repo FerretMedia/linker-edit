@@ -48,12 +48,15 @@ const HANDLERS: Record<string, Handler> = {
     const leftOut = rows.filter(({ clip }) => !clip.media).map(({ clip, type }) => `${clip.name} (${type} track ${clip.track}, a title or generator)`);
     type Added = { id: string; type: string | null; track: number | null; start: number | null };
     const added: Added[] = [];
+    const gone = new Set<string>();
+    /** Why Resolve refused a clip's whole script, by clip. */
+    const refusals = new Map<object, string>();
     const key = (type: string | null, track: number | null, start: number | null) => `${type}:${track}:${start}`;
     // A few hundred clips per script, so a long timeline stays inside Resolve's 60 seconds.
     for (let at = 0; at < placeable.length; at += 200) {
       const chunk = placeable.slice(at, at + 200);
       try {
-        const result = await connection.runScript<{ added: Added[] }>(
+        const result = await connection.runScript<{ added: Added[]; missing: string[] }>(
           "tool_add_clips",
           {
             timeline: created.id,
@@ -65,18 +68,24 @@ const HANDLERS: Record<string, Handler> = {
               track: clip.track,
               type,
             })),
+            skip_missing: true,
           },
           60,
         );
         added.push(...result.added);
+        for (const media of result.missing) gone.add(media);
       } catch (error) {
         if (!(error instanceof ResolveError && error.kind === "refused")) throw error;
+        for (const { clip } of chunk) refusals.set(clip, error.message);
       }
     }
     const placed = new Map(added.map((item) => [key(item.type, item.track, item.start), item.id]));
     const missing = placeable
       .filter(({ clip, type }) => !placed.has(key(type, clip.track, clip.start)))
-      .map(({ clip, type }) => `${clip.name} (${type} track ${clip.track} at frame ${clip.start}: its media isn't in the media pool any more)`);
+      .map(({ clip, type }) => {
+        const why = refusals.get(clip) ?? (gone.has(clip.media!) ? "its media isn't in the media pool any more" : "Resolve didn't put it there");
+        return `${clip.name} (${type} track ${clip.track} at frame ${clip.start}: ${why})`;
+      });
 
     // Clip properties and disabled clips, one call per distinct set of values.
     const groups = new Map<string, { properties: Record<string, unknown>; enabled?: boolean; ids: string[] }>();

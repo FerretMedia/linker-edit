@@ -1,4 +1,5 @@
-# add_clips: media pool clips onto a timeline, which becomes current. ARGS: timeline, clips
+# add_clips: media pool clips onto a timeline, which becomes current. ARGS: timeline, clips, skip_missing (restore_timeline
+# only: clips whose media isn't in the pool are left off and their media ids come back in missing, instead of a refusal)
 # A clip is {media, source_start, source_end, start, track, type}: the same fields get_timeline and the
 # edit history's cuts.json and audio.json use, so a saved timeline's rows can be passed back as they are.
 # A clip of a set length goes on by itself and is trimmed to it before the clips after it go on: a still image, which
@@ -10,7 +11,12 @@ t = find_timeline(ARGS.get("timeline"))
 clips = ARGS.get("clips") or []
 if not clips:
     raise Refused("Pass at least one clip in clips.")
-media = dict(zip([str(c.get("media")) for c in clips], find_media([c.get("media") for c in clips])))
+asked = [str(c.get("media")) for c in clips]
+if ARGS.get("skip_missing"):
+    media = media_by_id(asked)
+    clips = [c for c in clips if str(c.get("media")) in media]
+else:
+    media = dict(zip(asked, find_media(asked)))
 first = call(t, "GetStartFrame")
 early = [s for s in (float(c["start"]) for c in clips if c.get("start") is not None) if first is not None and s < first]
 if early:
@@ -110,7 +116,7 @@ for info, place in subtitles:
             "are where Resolve put them. Move them in Resolve, or take them off with remove_clips."
         )
     added += items
-if not added:
+if clips and not added:
     raise Refused(
         "Resolve added none of the clips. Check the media ids and frames, "
         "and that each source range lies inside its clip."
@@ -130,5 +136,7 @@ for item in added:
 # For Node, which checks the files' sound.
 files = {media_id: call(clip, "GetClipProperty", "File Path") for media_id, clip in media.items()}
 result = {"timeline": call(t, "GetName"), "added": out, "files": files}
+if ARGS.get("skip_missing"):
+    result["missing"] = sorted(set(asked) - set(media))
 if notes:
     result["notes"] = notes
