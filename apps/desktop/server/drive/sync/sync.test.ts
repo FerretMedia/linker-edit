@@ -136,6 +136,26 @@ describe("Drive sync", () => {
     expect(onDrive()).toEqual(["cut.txt", "linker-edit.json", "media/intro.mov", "notes (from B).txt"]);
   });
 
+  it("leaves a file changed on both sides alone when its copy can't be made", async () => {
+    const a = computer("A");
+    const b = computer("B");
+    // The longest name a disk takes: " (from B)" no longer fits.
+    const name = `${"n".repeat(251)}.txt`;
+    a.write(name, "first");
+    await a.sync();
+    await b.sync();
+    a.write(name, "A's notes");
+    b.write(name, "B's notes");
+    await a.sync();
+
+    for (let pass = 0; pass < 2; pass += 1) {
+      expect((await b.sync()).failures).toEqual([{ path: name, message: expect.any(String) }]);
+      expect(b.read(name)).toBe("B's notes");
+    }
+    await a.sync();
+    expect(a.read(name)).toBe("A's notes");
+  });
+
   it("carries on a killed upload from where Drive says it got to", async () => {
     const a = computer("A");
     const bytes = randomBytes(CHUNK_SIZE + 1000);
