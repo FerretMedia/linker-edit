@@ -1,14 +1,14 @@
 import { defineConfig } from "@playwright/test";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { E2E_DRIVE_PROJECT, FAKE_GOOGLE_CLIENT, FAKE_GOOGLE_PORT, FAKE_GOOGLE_USER } from "./e2e/fake-google.ts";
 import { FAKE_LINKER_PORT, signedInAccount } from "./e2e/fake-linker.ts";
 import { E2E_HOME, HOME_ENV } from "./e2e/home.ts";
+import { E2E_DIR, PORTS } from "./e2e/place.ts";
 
 // The e2e server gets its own port and workspace, and replays a recorded Claude turn: no tokens spent.
-const port = 4399;
-const dir = path.join(os.tmpdir(), "linker-edit-e2e");
+const port = PORTS.app;
+const dir = E2E_DIR;
 const configFile = path.join(dir, "linker-edit.config.json");
 // Fresh each run: the server keeps its projects and threads across restarts. Only in the main process:
 // each test worker loads this file again, while the server is already using the folder.
@@ -101,12 +101,14 @@ export default defineConfig({
   // A busy computer or CI runner takes several times as long as an idle one; a pass never waits for these.
   timeout: 60_000,
   expect: { timeout: 10_000 },
+  // Playwright takes half the cores, which on a CI runner leaves two idle.
+  workers: process.env.CI ? "100%" : undefined,
   use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: [
     { command: `node e2e/fake-linker.ts ${FAKE_LINKER_PORT}`, url: `http://127.0.0.1:${FAKE_LINKER_PORT}/health`, reuseExistingServer: false },
     { command: `node e2e/fake-google.ts ${FAKE_GOOGLE_PORT}`, url: `http://127.0.0.1:${FAKE_GOOGLE_PORT}/health`, reuseExistingServer: false },
     {
-      command: "npm run build && node server/index.ts",
+      command: "node scripts/build-for-e2e.ts && node server/index.ts",
       url: `http://127.0.0.1:${port}`,
       reuseExistingServer: false,
       // It builds first, which on a busy computer passes the default minute.

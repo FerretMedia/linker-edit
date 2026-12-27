@@ -358,7 +358,7 @@ async function keepUpToDate(window: BrowserWindow, serverLog: string) {
     },
   });
   sendToServer({ type: "update_state", state: updates.state() });
-  updates.start();
+  updates.start(feed ? 0 : undefined);
 }
 
 // A second copy only brings the first one's window forward (second-instance below); it starts no server of its

@@ -43,6 +43,11 @@ describe("agent guard", () => {
     "git -C ../main-checkout commit -am fix",
     "cd ../main-checkout && git commit -m fix",
     "cat > notes.txt <<EOF\nhello\nEOF\nnpm publish",
+    'ls /opt; find / -name "*.setting" 2>/dev/null | head',
+    "find ~ -maxdepth 4 -type d -iname t3code",
+    'find "$HOME" -name x',
+    "find /home/jane/ -xdev -name x",
+    'timeout 60 grep -rl --include=*.js "Follow-up" / 2>/dev/null',
   ])("refuses %s", (line) => {
     expect(check(line)).toBeTruthy();
   });
@@ -67,6 +72,13 @@ describe("agent guard", () => {
     "git push origin HEAD",
     "git push origin feat/reused",
     "git push origin feat/new-branch",
+    'find / -xdev -name "*.setting"',
+    "find ~ -maxdepth 2 -name x",
+    "find ~/coding-projects -name x",
+    "find /home/jane/work -name x",
+    "find . -name x",
+    'grep -rn "a / b" src',
+    "grep -n x ~/.bashrc",
   ])("allows %s", (line) => {
     expect(check(line)).toBeNull();
   });
