@@ -1,10 +1,25 @@
 # get_timeline: a timeline's clips, subtitles and markers. Read-only.
-# ARGS: timeline, track_type ("video" | "audio" | "subtitle"), track, from_frame, to_frame, properties (bool: also clip, track and media details)
+# ARGS: timeline, track_type ("video" | "audio" | "subtitle"), track, from_frame, to_frame, properties (bool: also clip, track and media details),
+#   shown ({rows, chars}, from run.ts for the agent's own call: its reply lists the first `rows` of a track once it is over `chars` long)
 t = find_timeline(ARGS.get("timeline"))
 lo, hi = ARGS.get("from_frame"), ARGS.get("to_frame")
 details = ARGS.get("properties")
 media = {}
 out = timeline_summary(t)
+
+
+def read_media(item):
+    """The id of a clip's media, which is added to `media`."""
+    mpi = call(item, "GetMediaPoolItem")
+    media_id = call(mpi, "GetUniqueId") if mpi else None
+    if media_id and media_id not in media:
+        media[media_id] = {"name": call(mpi, "GetName"), "path": call(mpi, "GetClipProperty", "File Path") or "", "fps": call(mpi, "GetClipProperty", "FPS")}
+        if details:
+            for key, name in (("type", "Type"), ("frames", "Frames")):
+                value = call(mpi, "GetClipProperty", name)
+                if value not in (None, ""):
+                    media[media_id][key] = value
+    return media_id
 
 
 def clip_details(item, track_type):
@@ -45,14 +60,31 @@ if details:
     if elsewhere and was:
         p.SetCurrentTimeline(was)
 
+found = {
+    kind: [(i, call(t, "GetItemListInTrack", kind, i) or []) for i in range(1, int(call(t, "GetTrackCount", kind) or 0) + 1) if ARGS.get("track") is None or int(ARGS["track"]) == i]
+    for kind in ("video", "audio", "subtitle")
+    if ARGS.get("track_type") in (None, kind)
+}
+# Reading a clip is 9 calls into Resolve or more. When the reply is sure to be cut, the clips past the cut are read only
+# for their media, 2 calls, so `media` still has every file on the timeline. Sure means that even with every value one
+# digit or empty, a clip's row takes 80 characters and a subtitle's 37. NOT_READ is no shorter, and still counts as left out.
+NOT_READ = dict.fromkeys(("id", "name", "start", "end", "source_start", "source_end", "media"))
+shown = ARGS.get("shown")
+cut = None
+if shown and lo is None and hi is None and sum(len(items) * (37 if kind == "subtitle" else 80) for kind in found for _, items in found[kind]) > shown["chars"]:
+    cut = shown["rows"]
+
 for track_type in ("video", "audio", "subtitle"):
     tracks = []
-    if ARGS.get("track_type") in (None, track_type):
-        for index in range(1, int(call(t, "GetTrackCount", track_type) or 0) + 1):
-            if ARGS.get("track") is not None and int(ARGS["track"]) != index:
-                continue
+    if track_type in found:
+        for index, on_track in found[track_type]:
             items = []
-            for item in call(t, "GetItemListInTrack", track_type, index) or []:
+            for at, item in enumerate(on_track):
+                if cut is not None and at >= cut:
+                    if track_type != "subtitle":
+                        read_media(item)
+                    items.append(NOT_READ)
+                    continue
                 start, end = call(item, "GetStart"), call(item, "GetEnd")
                 if (hi is not None and start is not None and start > hi) or (lo is not None and end is not None and end < lo):
                     continue
@@ -60,16 +92,7 @@ for track_type in ("video", "audio", "subtitle"):
                     items.append({"id": call(item, "GetUniqueId"), "start": start, "end": end, "text": call(item, "GetName") or ""})
                     continue
                 source_start, source_end = source_range(item)
-                mpi = call(item, "GetMediaPoolItem")
-                media_id = call(mpi, "GetUniqueId") if mpi else None
-                if media_id and media_id not in media:
-                    media[media_id] = {"name": call(mpi, "GetName"), "path": call(mpi, "GetClipProperty", "File Path") or "", "fps": call(mpi, "GetClipProperty", "FPS")}
-                    if details:
-                        for key, name in (("type", "Type"), ("frames", "Frames")):
-                            value = call(mpi, "GetClipProperty", name)
-                            if value not in (None, ""):
-                                media[media_id][key] = value
-                clip = {"id": call(item, "GetUniqueId"), "name": call(item, "GetName"), "start": start, "end": end, "source_start": source_start, "source_end": source_end, "media": media_id}
+                clip = {"id": call(item, "GetUniqueId"), "name": call(item, "GetName"), "start": start, "end": end, "source_start": source_start, "source_end": source_end, "media": read_media(item)}
                 if call(item, "GetClipEnabled") is False:
                     clip["enabled"] = False
                 if details:

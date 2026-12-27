@@ -187,6 +187,11 @@ describe.skipIf(!hasPython)("Resolve scripts", () => {
     expect(json.could_not_read.join(" ")).not.toMatch(/Clip speed|Clip types/);
     expect(calls()).toEqual([]);
 
+    // Every clip of a long timeline counts, not only those get_timeline would list for the agent.
+    const cuts = Array.from({ length: 300 }, (_, i) => take(`v${i}`, 90000 + 100 * i, 90100 + 100 * i, 105 * i, "none"));
+    const long = await studied({ ...state, project: { ...state.project, timelines: [{ id: "t1", name: "Edit", video: [cuts], audio: [] }] } });
+    expect(long.json).toMatchObject({ timeline: { video_clips: 300 }, jump_cuts: { count: 299 } });
+
     // Resolve reads tracks as on or off only on the timeline it has open, and every one as off on another: the study
     // opens "Edit" to read them, then the timeline that was open again.
     const [edit] = state.project.timelines;
