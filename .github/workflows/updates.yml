@@ -1,0 +1,53 @@
+name: Updates
+
+# Windows and macOS install updates their own way, so they're tried here rather than first in a release. Not part of
+# ci.yml, because macOS runners can take 15 minutes to come: a pull request waits for them only when it touches what
+# updates or packages the app. main and every release always run it, and ci.yml tries updates on Linux every time.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "apps/desktop/desktop/**"
+      - "apps/desktop/package.json"
+      - "apps/desktop/rolldown.config.ts"
+      - "apps/desktop/scripts/build-desktop.ts"
+      - "apps/desktop/scripts/update-smoke.ts"
+      - "apps/desktop/server/appUpdate.ts"
+      - "apps/desktop/server/index.ts"
+      - "apps/desktop/shared/release-name.ts"
+      - "package-lock.json"
+      - ".github/workflows/updates.yml"
+  # The release workflow runs it before it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Its own name rather than github.workflow, which in a release is the release's, as it is for ci.yml.
+concurrency:
+  group: updates-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  updates:
+    name: Updates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/build-desktop.ts --dir
+        working-directory: apps/desktop
+      - name: Try updates
+        working-directory: apps/desktop
+        run: node scripts/update-smoke.ts

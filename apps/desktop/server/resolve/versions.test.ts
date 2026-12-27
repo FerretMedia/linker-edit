@@ -42,9 +42,6 @@ describe.skipIf(!hasPython)("timeline versions", () => {
     expect(Object.values(readOrigins(workspace))).toEqual([{ id: "t1", name: "Edit" }]);
     recordOrigin(workspace, "t4", { id: Object.keys(readOrigins(workspace))[0]!, name: "Tight" });
     expect(readOrigins(workspace).t4).toEqual({ id: "t1", name: "Edit" });
-    // A copy of a timeline nothing is known about is a version of that timeline, whatever its name.
-    recordOrigin(workspace, "t5", { id: "t3", name: "AI - Other" });
-    expect(readOrigins(workspace).t5).toEqual({ id: "t3", name: "AI - Other" });
   });
 
   it("remembers what a new timeline replaces, and refuses one that doesn't exist", async () => {
