@@ -644,6 +644,56 @@ describe("app turns", () => {
   });
 });
 
+describe("a message sent as the connection drops", () => {
+  const ID = "0b6f1c1e-6a55-4a43-9d6b-1f6f0a4f7c11";
+  /** What a page that connected again is told when it asks for it. */
+  function recall(app: App, threadId: string, id = ID): boolean[] {
+    const heard: ServerMessage[] = [];
+    app.handleMessage({ send: (data) => void heard.push(JSON.parse(data) as ServerMessage) }, { type: "recall", threadId, id });
+    return heard.flatMap((message) => (message.type === "sent" ? [message.arrived] : []));
+  }
+
+  it("runs once when it arrived, and never once it's back in the composer", async () => {
+    const { app, client, send, turnDone, prompts } = setup(async () => {}, async () => {});
+    const threadId = client.state.threadId!;
+    send({ type: "send", text: "cut it", id: ID });
+    // While Resolve is still being checked, so before it's in the chat.
+    expect(recall(app, threadId)).toEqual([true]);
+    await turnDone();
+    send({ type: "send", text: "cut it", id: ID });
+
+    const late = "7a0c5c0e-3b0d-4b0e-8a58-5d1f6f1f2b22";
+    expect(recall(app, threadId, late)).toEqual([false]);
+    // The connection it was told on dropped too.
+    expect(recall(app, threadId, late)).toEqual([false]);
+    // The old connection delivers it after all.
+    send({ type: "send", text: "and the outro", id: late });
+    expect(client.state.busy).toBe(false);
+    expect(prompts).toEqual(["cut it"]);
+  });
+
+  it("is known after a restart, from the chat or the queue, and comes back when it was refused meanwhile", async () => {
+    const store = memoryProjectStore([{ project: workspaceProject }]);
+    const { open, opened } = gate();
+    const first = setupWith({ store }, () => opened);
+    const threadId = first.client.state.threadId!;
+    const queued = "7a0c5c0e-3b0d-4b0e-8a58-5d1f6f1f2b22";
+    first.send({ type: "send", text: "cut it", id: ID });
+    await first.client.until((state) => state.items.length === 1);
+    first.send({ type: "send", text: "and the outro", mode: "queue", id: queued });
+
+    const second = setupWith({ store });
+    expect(recall(second.app, threadId)).toEqual([true]);
+    expect(recall(second.app, threadId, queued)).toEqual([true]);
+    second.send({ type: "set_agent_enabled", provider: "claude", enabled: false });
+    const refused = "c2a4e0de-8f0a-4f0e-9d0b-2b7b6c9f3d33";
+    second.send({ type: "send", text: "louder", id: refused });
+    await vi.waitFor(() => expect(recall(second.app, threadId, refused)).toEqual([false]));
+    open();
+    await first.turnDone();
+  });
+});
+
 describe("other programs, through /mcp", () => {
   /** One tool call, as a program on this computer makes it. */
   async function call(app: App, name: string, args: Record<string, unknown> = {}) {

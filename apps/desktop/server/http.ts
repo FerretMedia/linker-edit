@@ -6,7 +6,7 @@ import type { Duplex } from "node:stream";
 import { promisify } from "node:util";
 import * as zlib from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
-import { PROTOCOL_VERSION, type ClientMessage, type Computer, type Hello, type LinkedComputer } from "../shared/protocol.ts";
+import { PROTOCOL_VERSION, type ClientMessage, type Computer, type Hello, type LinkedComputer, type ServerMessage } from "../shared/protocol.ts";
 import type { App } from "./app.ts";
 import { answer } from "./control.ts";
 import type { FigmaBridge } from "@linker-edit/figma-mcp/bridge.ts";
@@ -193,6 +193,8 @@ export type ConnectRoutes = Pick<ConnectService, "host" | "admit" | "redeem" | "
 const SESSION_COOKIE = "linker_edit_session";
 /** What a page on your own web address offers when it opens /ws: this, and bearer.<its session>. */
 const WS_PROTOCOL = "linker-edit";
+/** A message of more characters is announced: on a slow line the page hears nothing until all of it is there. */
+const LARGE_MESSAGE = 50_000;
 
 /**
  * CORS for a page on one of your own web addresses. It sends its session as a Bearer header, never a cookie, so
@@ -785,13 +787,21 @@ export function createServer(
       });
     }
     const client = {
-      send: (data: string) => socket.send(data),
+      send(data: string) {
+        if (client.metaPatches && data.length > LARGE_MESSAGE) socket.send(JSON.stringify({ type: "coming", size: data.length } satisfies ServerMessage));
+        socket.send(data);
+      },
       metaPatches: new URL(req.url ?? "/", "http://localhost").searchParams.get("meta") === "patch",
     };
+    // The iPad app doesn't ask, and gets the messages it always did; an older page ignores these.
+    const pong = () => socket.send(JSON.stringify({ type: "pong" } satisfies ServerMessage));
+    if (client.metaPatches) pong();
     const disconnect = app.connect(client);
     socket.on("message", (data) => {
       try {
-        app.handleMessage(client, JSON.parse(String(data)) as ClientMessage);
+        const message = JSON.parse(String(data)) as ClientMessage;
+        if (message.type === "ping") pong();
+        else app.handleMessage(client, message);
       } catch (error) {
         console.error("Bad client message", error);
       }
