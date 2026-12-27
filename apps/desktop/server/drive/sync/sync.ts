@@ -227,6 +227,7 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
 
   // A conflict copy is only on disk once its setAside ran.
   const copied = new Map(actions.flatMap((action) => (action.kind === "setAside" ? [[action.copy, action.path] as const] : [])));
+  const conflicts = new Set(copied.values());
   const bytes = new Map(
     actions.map((action) => [
       action,
@@ -422,6 +423,8 @@ export async function syncProject({ drive, dir, folderId, computer, platform = p
       case "download": {
         const file = action.path;
         const want = manifest.remote.files[action.driveId]!;
+        // Its setAside didn't run, so the only copy of this computer's version is still here.
+        if (conflicts.has(file) && local[file]) return;
         if (!unchangedSinceScan(file)) return skip(file);
         const part = partOf(action.driveId);
         fs.mkdirSync(path.dirname(part), { recursive: true });
