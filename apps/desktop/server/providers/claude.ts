@@ -9,6 +9,7 @@ import { EDITING_RULES, LINKER_ACCOUNT_MCP_NAME, LINKER_MCP_NAME, RESOLVE_MCP_NA
 import { PROJECT_KINDS } from "../../shared/project-kind.ts";
 import { linkerAccountMcpCommand, linkerMcpCommand, type AgentScope } from "../agents/commands.ts";
 import { shortenToolOutput } from "@linker-edit/resolve-mcp/shorten.ts";
+import { endAhead, startAhead, takeAhead, type ClaudeAhead, type ClaudeStart, type StartClaude } from "./claudeAhead.ts";
 import { truncate, type ProviderSession, type TurnSink } from "./types.ts";
 
 function toolResultText(content: unknown): string {
@@ -55,12 +56,14 @@ const query: RunQuery = (params) => ({
   },
 });
 
+const startup: StartClaude = async (options) => (await import("@anthropic-ai/claude-agent-sdk")).startup({ options });
+
 /**
  * A turn's messages to Claude: the prompt, then each one the user sends while Claude works, which Claude reads after
  * its current step. It ends once results have taken them all; one sent just as a turn ends runs as a turn of its own.
  */
 function turnInput(prompt: string) {
-  const queue: SDKUserMessage[] = [];
+  const sent: SDKUserMessage[] = [];
   const untaken = new Set<string>();
   // Pushed messages Claude hasn't said it read.
   const unread = new Set<string>();
@@ -68,7 +71,7 @@ function turnInput(prompt: string) {
   let wake = () => {};
   const add = (uuid: UUID, content: string, priority?: "next") => {
     untaken.add(uuid);
-    queue.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid, priority });
+    sent.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid, priority });
     wake();
   };
   const close = () => {
@@ -79,13 +82,13 @@ function turnInput(prompt: string) {
   const read = (uuids: string[]) => uuids.filter((uuid) => unread.delete(uuid));
   add(randomUUID(), prompt);
   return {
-    messages: (async function* () {
-      while (!closed) {
-        const next = queue.shift();
-        if (next) yield next;
+    /** All of them from the first, for each process that is asked to run the turn. */
+    messages: async function* () {
+      for (let next = 0; !closed; ) {
+        if (next < sent.length) yield sent[next++]!;
         else await new Promise<void>((resolve) => (wake = resolve));
       }
-    })(),
+    },
     /** False once the input has ended. */
     push(uuid: string, content: string): boolean {
       if (closed) return false;
@@ -107,6 +110,8 @@ function turnInput(prompt: string) {
 
 export interface ClaudeSessionOptions {
   runQuery?: RunQuery;
+  /** Starts Claude Code ahead of the next turn. A stand-in runQuery starts nothing ahead without one of its own. */
+  startClaude?: StartClaude;
   /** A session id from an earlier run, to continue that conversation. */
   resumeId?: string;
   now?: () => number;
@@ -147,12 +152,14 @@ function claudePermissionMode(mode: ApprovalMode): "bypassPermissions" | "defaul
   return mode === "auto" && !RUNS_AS_ROOT ? "bypassPermissions" : "default";
 }
 
+const NO_TURN = "No turn is running.";
+
 const userClaudeFiles = () => `${(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude")).replaceAll("\\", "/")}/**`;
 
 export function createClaudeSession(
   config: AppConfig,
   approvalMode: () => ApprovalMode,
-  { runQuery = query, resumeId, now = Date.now, rules = () => EDITING_RULES, scope, choice = () => ({}) }: ClaudeSessionOptions = {},
+  { runQuery = query, startClaude = runQuery === query ? startup : undefined, resumeId, now = Date.now, rules = () => EDITING_RULES, scope, choice = () => ({}) }: ClaudeSessionOptions = {},
 ): ProviderSession {
   const inResolve = PROJECT_KINDS[scope?.kind ?? "video"].worksIn === "resolve";
   let sessionId = resumeId;
@@ -163,6 +170,8 @@ export function createClaudeSession(
   let ttlMs: number | undefined;
   // The running send's input, which takes the user's messages until its turn is over.
   let steering: ReturnType<typeof turnInput> | null = null;
+  // Claude Code, started for the next turn when the last one ended.
+  let ahead: ClaudeAhead | null = null;
 
   function reportContext(sink: TurnSink, cacheExpiresAt: string | null) {
     if (usedTokens !== null) sink.context({ usedTokens, maxTokens, cacheExpiresAt });
@@ -241,27 +250,23 @@ export function createClaudeSession(
     }
   }
 
-  async function run(prompt: string | AsyncIterable<SDKUserMessage>, sink: TurnSink, signal: AbortSignal) {
-    const abortController = new AbortController();
-    // A compaction and the turn after it share one signal, so each send takes its listener off again.
-    const stop = () => abortController.abort();
-    if (signal.aborted) stop();
-    signal.addEventListener("abort", stop, { once: true });
-
+  /** What Claude Code runs with when it starts now. */
+  function claudeStart(): ClaudeStart {
+    const turn: ClaudeStart["turn"] = { sink: null };
     // Resuming on another model or effort keeps the conversation.
     const { model: chosen, effort } = choice();
     // For the whole turn, even when the user switches modes during it.
     const permissionMode = claudePermissionMode(approvalMode());
     // Tool uses whose deletion the user allowed in the hook, so canUseTool doesn't ask again.
     const allowedDeletions = new Set<string>();
-    const messages = runQuery({
-      prompt,
+    return {
+      turn,
       options: {
         cwd: config.workspaceDir,
         resume: sessionId,
         ...(chosen === undefined ? {} : { model: chosen }),
         ...(effort === undefined ? {} : { effort: effort as EffortLevel }),
-        abortController,
+        abortController: new AbortController(),
         systemPrompt: { type: "preset", preset: "claude_code", append: rules() },
         mcpServers: {
           // Resolve's own server, for its scripting docs and, after the user's OK, run_script.
@@ -291,12 +296,13 @@ export function createClaudeSession(
                 async (input) => {
                   if (input.hook_event_name !== "PreToolUse") return {};
                   const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
-                  let reason = refusal(input.tool_name, toolInput);
-                  if (!reason && isDeletion(input.tool_name, toolInput)) {
+                  const { sink } = turn;
+                  let reason = sink ? refusal(input.tool_name, toolInput) : NO_TURN;
+                  if (sink && !reason && isDeletion(input.tool_name, toolInput)) {
                     if (await sink.requestApproval(input.tool_name, toolInput)) allowedDeletions.add(input.tool_use_id);
                     else reason = DELETION_DECLINED;
                   }
-                  if (!reason && input.tool_name === RESOLVE_RUN_SCRIPT && sink.backup) {
+                  if (!reason && input.tool_name === RESOLVE_RUN_SCRIPT && sink?.backup) {
                     reason = await sink.backup().then(
                       () => null,
                       (error: unknown) => (error instanceof Error ? error.message : String(error)),
@@ -328,6 +334,8 @@ export function createClaudeSession(
         allowDangerouslySkipPermissions: permissionMode === "bypassPermissions",
         // Asked in supervised mode, and under bypass only for what Claude Code still forwards, as T3 Code does.
         canUseTool: async (toolName, input, { toolUseID }) => {
+          const { sink } = turn;
+          if (!sink) return { behavior: "deny", message: NO_TURN };
           if (allowedDeletions.delete(toolUseID)) return { behavior: "allow", updatedInput: input };
           // Claude's questions wait for the user's answers in both modes: asking is never an approval.
           if (toolName === "AskUserQuestion") {
@@ -340,13 +348,47 @@ export function createClaudeSession(
           return decision.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: decision.message };
         },
       },
-    });
+    };
+  }
 
+  type Prompt = Parameters<RunQuery>[0]["prompt"];
+
+  /** The turn's messages, from the process started ahead for it when there is one. */
+  async function* messagesOf(prompt: () => Prompt, now: ClaudeStart, early: ClaudeAhead | null) {
+    if (early) {
+      let heard = false;
+      try {
+        for await (const message of (await early.process).query(prompt())) {
+          heard = true;
+          yield message;
+        }
+      } catch (error) {
+        if (heard) throw error;
+      }
+      if (heard) return;
+      // It died while it waited, before any of the turn happened.
+    }
+    yield* runQuery({ prompt: prompt(), options: now.options });
+  }
+
+  async function run(prompt: () => Prompt, sink: TurnSink, signal: AbortSignal) {
+    const now = claudeStart();
+    const early = ahead && takeAhead(ahead, now);
+    ahead = null;
+    const starts = early ? [early.start, now] : [now];
+    for (const { turn } of starts) turn.sink = sink;
+    // A compaction and the turn after it share one signal, so each send takes its listener off again.
+    const stop = () => {
+      for (const { options } of starts) options.abortController.abort();
+    };
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
     try {
-      for await (const message of messages) handle(message, sink);
+      for await (const message of messagesOf(prompt, now, early)) handle(message, sink);
     } finally {
       signal.removeEventListener("abort", stop);
     }
+    if (startClaude && !signal.aborted) ahead = startAhead(claudeStart(), startClaude);
   }
 
   async function send(text: string, sink: TurnSink, signal: AbortSignal) {
@@ -367,8 +409,11 @@ export function createClaudeSession(
     // The SDK runs slash commands sent as the prompt; there is nothing to compact before the first turn. Messages the
     // user sends meanwhile wait for the turn's own prompt.
     compact: async (sink, signal) => {
-      if (sessionId) await run("/compact", sink, signal);
+      if (sessionId) await run(() => "/compact", sink, signal);
     },
     resumeId: () => sessionId ?? null,
+    close() {
+      if (ahead) endAhead(ahead);
+    },
   };
 }

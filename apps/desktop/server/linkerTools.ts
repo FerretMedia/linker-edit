@@ -74,12 +74,14 @@ export interface LinkerRelayOptions {
   accessToken: () => Promise<string | null>;
   /** Linker's MCP server, https://mcp.linker.cool/mcp. */
   mcpUrl: string;
+  /** Linker listed no tools though signed in, as while its AI connector is off. */
+  unlisted?: () => void;
   fetch?: typeof fetch;
 }
 
 export type LinkerRelay = ReturnType<typeof createLinkerRelay>;
 
-export function createLinkerRelay({ accessToken, mcpUrl, fetch: fetchFn = fetch }: LinkerRelayOptions) {
+export function createLinkerRelay({ accessToken, mcpUrl, unlisted, fetch: fetchFn = fetch }: LinkerRelayOptions) {
   /** Which of Linker's tools only read, as its last tool list said. Every turn lists the tools when it starts. */
   let readOnly = new Map<string, boolean>();
 
@@ -140,7 +142,10 @@ export function createLinkerRelay({ accessToken, mcpUrl, fetch: fetchFn = fetch 
       }
     }
     const sent = await send(message, token);
-    if ("why" in sent) return answerLocally(message, sent.why);
+    if ("why" in sent) {
+      if (message.method === "tools/list") unlisted?.();
+      return answerLocally(message, sent.why);
+    }
     if (message.method === "tools/list") remember(sent.reply);
     return sent.reply;
   };

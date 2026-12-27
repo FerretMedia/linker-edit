@@ -482,6 +482,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       return;
     }
     stop();
+    session.close?.();
     provider = next;
     choice = nextChoice;
     session = host.createSession(provider, chosen);
@@ -629,7 +630,10 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
       save();
     },
     setArchived(archived: boolean) {
-      if (archived) stop();
+      if (archived) {
+        stop();
+        session.close?.();
+      }
       archivedAt = archived ? new Date().toISOString() : null;
       host.changed();
       save();
@@ -686,6 +690,7 @@ export function createThread(saved: SavedThread, host: ThreadHost) {
     /** Stops the turn; a turn still winding down saves its Resolve changes but writes nothing here. */
     dispose() {
       stop();
+      session.close?.();
       disposed = true;
     },
   };

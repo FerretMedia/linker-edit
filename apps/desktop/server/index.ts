@@ -36,6 +36,7 @@ import { AGENTS, createFakeAgents } from "./providers/agents.ts";
 import { createAntigravityInstaller } from "./providers/antigravity-install.ts";
 import { createAntigravitySession } from "./providers/antigravity.ts";
 import { createClaudeSession } from "./providers/claude.ts";
+import { endAllAhead } from "./providers/claudeAhead.ts";
 import { createCodexSession } from "./providers/codex.ts";
 import { backupProject } from "@linker-edit/resolve-mcp/backups.ts";
 import { applyTimeline } from "./resolve/versions.ts";
@@ -111,6 +112,8 @@ process.on("exit", () => resolve.close());
 const remote = createRemoteAccess({ port: config.port, servePort: config.tailscalePort });
 // The browser comes back to this server after signing in at Linker.
 const linker = createLinker({ ...config.linker, redirectUri: `http://127.0.0.1:${config.port}/api/linker/callback` });
+// Claude Code lists Linker's tools only when it starts.
+linker.onStatus(endAllAhead);
 // Google Drive, where the Drive sync keeps projects; only in a build with Linker-Edit's Google client.
 const google = config.google.client ? createGoogleAuth({ ...config.google, client: config.google.client }) : undefined;
 // Projects this computer mirrors sync with Drive through Linker-Edit's own engine, not Google Drive for desktop.
@@ -223,7 +226,7 @@ const app = createApp({
   }),
   remote,
   linker,
-  linkerTools: createLinkerRelay({ accessToken: linker.accessToken, mcpUrl: config.linker.mcpUrl }),
+  linkerTools: createLinkerRelay({ accessToken: linker.accessToken, mcpUrl: config.linker.mcpUrl, unlisted: endAllAhead }),
   google,
   driveSync,
   handoff,
