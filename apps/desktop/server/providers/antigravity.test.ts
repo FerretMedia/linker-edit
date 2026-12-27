@@ -4,10 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as readline from "node:readline";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ApprovalMode } from "../../shared/protocol.ts";
 import { antigravitySignInCommand, resolveAntigravityExecutable } from "./antigravity-bin.ts";
-import { createAntigravitySession, probeAntigravity, type AcpProcess, type SpawnAcp } from "./antigravity.ts";
+import { createAntigravitySession, IDLE_MS, MAX_IDLE, probeAntigravity, type AcpProcess, type SpawnAcp } from "./antigravity.ts";
 import { collectingSink, testConfig } from "./testing.ts";
 
 interface FakeRpcMessage {
@@ -545,5 +545,75 @@ describe("createAntigravitySession", () => {
     expect(spawns[0]!.killed).toBe(true);
     expect(session.resumeId()).toBe("cancel-sess");
     expect(items()).toEqual([]);
+  });
+
+  describe("the process between turns", () => {
+    /** Sessions on one stand-in agy, which ends a turn at once unless the prompt is "work", and the updates it sends. */
+    function agy() {
+      const { spawnAcp, spawns } = makeFakeAcpSpawner((handle, msg) => {
+        if (msg.method === "initialize") return handle.send({ id: msg.id, result: initResult });
+        if (msg.method === "session/new") return handle.send({ id: msg.id, result: { sessionId: `agy-${spawns.length}` } });
+        if (msg.method === "session/prompt") {
+          const [{ text }] = msg.params!.prompt as [{ text: string }];
+          if (text === "work") return;
+          if (text === "background") command(handle, "in_progress");
+          return handle.send({ id: msg.id, result: { stopReason: "end_turn" } });
+        }
+        if (msg.id !== undefined) handle.send({ id: msg.id, result: {} });
+      });
+      const command = (handle: FakeAcpHandle, status: string) =>
+        handle.send({ method: "session/update", params: { update: { sessionUpdate: status === "in_progress" ? "tool_call" : "tool_call_update", toolCallId: "c", kind: "execute", status } } });
+      const open = () => createAntigravitySession(testConfig, () => "auto", { findOnPath: () => "/usr/bin/agy", spawnAcp });
+      const send = (session: ReturnType<typeof open>, text: string, signal = new AbortController().signal) => session.send(text, collectingSink().sink, signal);
+      const alive = () => spawns.map(({ killed }) => !killed);
+      const prompted = (spawn: number) => vi.waitFor(() => expect(spawns[spawn]!.received.at(-1)!.method).toBe("session/prompt"));
+      return { open, send, spawns, alive, command, prompted };
+    }
+
+    it("ends when its thread closes, not during a turn, and a later turn resumes the conversation", async () => {
+      const { open, send, spawns, alive, prompted } = agy();
+      const session = open();
+      await send(session, "one");
+      session.close!();
+      expect(alive()).toEqual([false]);
+
+      const stop = new AbortController();
+      const turn = send(session, "work", stop.signal);
+      await prompted(1);
+      expect(spawns[1]!.received.find(({ method }) => method === "session/resume")?.params).toMatchObject({ sessionId: "agy-1" });
+      session.close!();
+      expect(alive()).toEqual([false, true]);
+      stop.abort();
+      spawns[1]!.send({ id: spawns[1]!.received.find(({ method }) => method === "session/prompt")!.id, result: { stopReason: "cancelled" } });
+      await turn;
+      expect(alive()).toEqual([false, false]);
+    });
+
+    it("ends after waiting too long or as the oldest over the limit, but not while a turn or a background command runs", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { open, send, spawns, alive, command } = agy();
+        const working = open();
+        await send(working, "one");
+        const turn = send(working, "work");
+        await send(open(), "background");
+        for (let i = 0; i < MAX_IDLE + 1; i += 1) await send(open(), "one");
+        expect(alive()).toEqual([true, true, false, ...Array<boolean>(MAX_IDLE).fill(true)]);
+        vi.advanceTimersByTime(IDLE_MS);
+        expect(alive()).toEqual([true, true, false, ...Array<boolean>(MAX_IDLE).fill(false)]);
+
+        command(spawns[1]!, "completed");
+        await new Promise((resolve) => setImmediate(resolve));
+        vi.advanceTimersByTime(IDLE_MS - 1);
+        expect(alive()[1]).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(alive()[1]).toBe(false);
+
+        spawns[0]!.exit();
+        await expect(turn).rejects.toThrow("Antigravity stopped");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

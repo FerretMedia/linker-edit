@@ -532,6 +532,24 @@ export interface AntigravitySessionOptions extends ResolveAntigravityOptions {
   cancelTimeoutMs?: number;
 }
 
+/** How long `agy acp` and its tools wait for their thread's next turn, as in T3 Code, and how many may. */
+export const IDLE_MS = 30 * 60_000;
+export const MAX_IDLE = 2;
+
+/** The processes waiting for their thread's next turn, across all threads, the oldest first. */
+const idle = new Map<AcpClient, NodeJS.Timeout>();
+
+function stopWaiting(acp: AcpClient) {
+  clearTimeout(idle.get(acp));
+  idle.delete(acp);
+}
+
+function startWaiting(acp: AcpClient) {
+  stopWaiting(acp);
+  idle.set(acp, setTimeout(() => acp.close(), IDLE_MS).unref());
+  for (const oldest of idle.keys()) if (idle.size > MAX_IDLE) oldest.close();
+}
+
 interface TrackedTool {
   id: string;
   name: string;
@@ -554,8 +572,8 @@ interface ActiveTurn {
 
 /**
  * Keeps one `agy acp` process alive across turns of a session, restarting and resuming via `session/resume`
- * if it exits or was cancelled. Linker's own MCP server carries every Resolve/GIMP guardrail and approval;
- * non-Linker tools follow `approvalMode()` live through `session/request_permission`.
+ * if it exits, was cancelled or waited too long. Linker's own MCP server carries every Resolve/GIMP guardrail and
+ * approval; non-Linker tools follow `approvalMode()` live through `session/request_permission`.
  */
 export function createAntigravitySession(
   config: AppConfig,
@@ -573,15 +591,31 @@ export function createAntigravitySession(
   let supportsSystemPromptAppend = false;
   let supportsResume = false;
   let activeTurn: ActiveTurn | null = null;
+  let sending = false;
+  // Tool calls that haven't ended. agy goes on with a background command after its turn, and it dies with the process.
+  const running = new Set<string>();
   // The open session's configOptions, and what this session set in it.
   let configOptions: unknown;
   let applied: ModelChoice = {};
 
+  /** Between turns the process waits, unless agy still works. */
+  function rest() {
+    if (!client) return;
+    if (sending || running.size) stopWaiting(client);
+    else startWaiting(client);
+  }
+
   function handleSessionUpdate(params: unknown) {
-    const turn = activeTurn;
-    if (!turn || !isRecord(params)) return;
+    if (!isRecord(params)) return;
     const update = params.update;
     if (!isRecord(update) || typeof update.sessionUpdate !== "string") return;
+    if (typeof update.toolCallId === "string") {
+      const status = mapToolStatus(update.status) ?? (update.sessionUpdate === "tool_call" ? "running" : undefined);
+      if (status === "running") running.add(update.toolCallId);
+      else if (status) running.delete(update.toolCallId);
+    }
+    const turn = activeTurn;
+    if (!turn) return rest();
 
     if (update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_message") {
       const chunk =
@@ -691,6 +725,7 @@ export function createAntigravitySession(
             throw new AcpRpcError(-32601, `Unsupported client method: ${method}`);
           },
           onClose: () => {
+            stopWaiting(spawned);
             if (client === spawned) {
               client = null;
               activeSessionId = undefined;
@@ -761,6 +796,7 @@ export function createAntigravitySession(
           activeSessionId = sessionId;
         }
         applied = {};
+        running.clear();
       } finally {
         signal.removeEventListener("abort", abortOpen);
       }
@@ -790,55 +826,70 @@ export function createAntigravitySession(
     }
   }
 
+  async function runTurn(text: string, sink: TurnSink, signal: AbortSignal) {
+    let acp: AcpClient;
+    let id: string;
+    try {
+      ({ acp, id } = await ensureSession(signal));
+      await applyChoice(acp, id);
+    } catch (error) {
+      if (signal.aborted) return;
+      throw error;
+    }
+    if (signal.aborted) return;
+
+    activeTurn = {
+      turnId: randomUUID(),
+      sink,
+      signal,
+      assistantIndex: 0,
+      assistantId: null,
+      assistantText: "",
+      tools: new Map(),
+    };
+
+    let cancelTimer: NodeJS.Timeout | undefined;
+    const onAbort = () => {
+      acp.notify("session/cancel", { sessionId: id });
+      cancelTimer = setTimeout(() => acp.close(), cancelTimeoutMs);
+      cancelTimer.unref();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      const response = (await acp.request("session/prompt", {
+        sessionId: id,
+        prompt: [{ type: "text", text }],
+      })) as { stopReason?: unknown } | undefined;
+      if (!signal.aborted && typeof response?.stopReason === "string" && response.stopReason !== "end_turn" && response.stopReason !== "cancelled") {
+        sink.notice(`Antigravity stopped (${response.stopReason}).`, "error");
+      }
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    } finally {
+      clearTimeout(cancelTimer);
+      signal.removeEventListener("abort", onAbort);
+      activeTurn = null;
+    }
+  }
+
   return {
     resumeId: () => sessionId ?? null,
     async send(text, sink, signal) {
       if (signal.aborted) return;
-      let acp: AcpClient;
-      let id: string;
+      sending = true;
+      rest();
       try {
-        ({ acp, id } = await ensureSession(signal));
-        await applyChoice(acp, id);
-      } catch (error) {
-        if (signal.aborted) return;
-        throw error;
-      }
-      if (signal.aborted) return;
-
-      activeTurn = {
-        turnId: randomUUID(),
-        sink,
-        signal,
-        assistantIndex: 0,
-        assistantId: null,
-        assistantText: "",
-        tools: new Map(),
-      };
-
-      let cancelTimer: NodeJS.Timeout | undefined;
-      const onAbort = () => {
-        acp.notify("session/cancel", { sessionId: id });
-        cancelTimer = setTimeout(() => acp.close(), cancelTimeoutMs);
-        cancelTimer.unref();
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-
-      try {
-        const response = (await acp.request("session/prompt", {
-          sessionId: id,
-          prompt: [{ type: "text", text }],
-        })) as { stopReason?: unknown } | undefined;
-        if (!signal.aborted && typeof response?.stopReason === "string" && response.stopReason !== "end_turn" && response.stopReason !== "cancelled") {
-          sink.notice(`Antigravity stopped (${response.stopReason}).`, "error");
-        }
-      } catch (error) {
-        if (!signal.aborted) throw error;
+        await runTurn(text, sink, signal);
       } finally {
-        clearTimeout(cancelTimer);
-        signal.removeEventListener("abort", onAbort);
-        activeTurn = null;
-        if (signal.aborted) acp.close();
+        sending = false;
+        if (signal.aborted) client?.close();
+        rest();
       }
+    },
+    close() {
+      // A turn's own signal stops it, and then ends the process.
+      if (!sending) client?.close();
     },
   };
 }
