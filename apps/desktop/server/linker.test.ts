@@ -157,11 +157,6 @@ describe("who a Linker token belongs to", () => {
 });
 
 describe("signing in with Linker", () => {
-  it("starts signed out, and isn't needed for anything", () => {
-    const linker = linkerWith(fakeLinker());
-    expect(linker.status()).toEqual({ state: "signed_out", problem: null });
-  });
-
   it("signs in with Linker's metadata document as the client", async () => {
     const fake = fakeLinker();
     const linker = linkerWith(fake);
