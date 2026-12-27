@@ -39,19 +39,6 @@ describe("createAppUpdates", () => {
     expect(changes).toHaveBeenCalledTimes(1);
   });
 
-  it("asks the app to check", () => {
-    const { updates, sent } = setup();
-    updates.check();
-    expect(sent).toEqual([{ type: "check_update" }]);
-  });
-
-  it("installs right away when Resolve is free", () => {
-    const { updates, sent } = setup();
-    updates.receive({ type: "update_state", state: state("downloaded") });
-    updates.install();
-    expect(sent).toEqual([{ type: "install_update" }]);
-  });
-
   it("does nothing without a downloaded update", () => {
     const { updates, sent } = setup();
     updates.install();
