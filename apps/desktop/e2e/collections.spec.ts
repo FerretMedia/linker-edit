@@ -1,15 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { hasPython } from "@linker-edit/resolve-mcp/testing.ts";
 import { FAKE_LINKER_PORT, FAKE_ORGS, signedInAccount } from "./fake-linker.ts";
+import { E2E_DIR, PORTS } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
-// playwright.config.ts gives the server <tmp>/linker-edit-e2e, signed in at a fake Linker that lists two orgs;
+// playwright.config.ts gives the server E2E_DIR, signed in at a fake Linker that lists two orgs;
 // its first project is the old "workspace" folder.
-const dir = path.join(os.tmpdir(), "linker-edit-e2e");
+const dir = E2E_DIR;
 
 async function openBrands(page: Page) {
   await page.goto("/");
@@ -155,8 +155,8 @@ test("a brand is trained in a thread of its own, and can be set to work on its o
 
 test.describe("training", () => {
   // Its own server with a stand-in Resolve, so its training turn can run: the shared one has chat.spec.ts's one turn.
-  const port = 4394;
-  const home = path.join(os.tmpdir(), "linker-edit-e2e-training");
+  const port = PORTS.training;
+  const home = `${E2E_DIR}-training`;
   let server: ChildProcess | undefined;
 
   test.skip(!hasPython, "The stand-in Resolve runs its scripts in Python.");

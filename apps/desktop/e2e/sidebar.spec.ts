@@ -1,13 +1,13 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import type { AppUpdate, ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { fakeMachine, project, templateState, thread } from "./fake-machine.ts";
+import { E2E_DIR } from "./place.ts";
 import { openAddProject } from "./sidebar-helpers.ts";
 
 // A project of this test's own, so the other specs running alongside don't touch its threads.
-const dir = path.join(os.tmpdir(), "linker-edit-e2e", "team", "Sidebar");
+const dir = path.join(E2E_DIR, "team", "Sidebar");
 
 test.beforeAll(() => {
   fs.mkdirSync(dir, { recursive: true });
@@ -95,8 +95,10 @@ test("a search with hundreds of matches reaches every one", async ({ page }, tes
     await expect(results).toHaveCount(350, { timeout: 100 });
   }).toPass();
 
-  // A new search starts over, and Up from the first match goes to the last one.
-  await search.fill("clip ");
+  // Up from the first match goes to the last one, drawn or not. On a fresh page: a new search keeps the scroll place,
+  // and draws up to it again.
+  await page.reload();
+  await search.fill("clip");
   await expect(results.first()).toHaveAttribute("aria-selected", "true");
   expect(await results.count()).toBeLessThan(350);
   await search.press("ArrowUp");

@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_DIR, PORTS } from "./place.ts";
 
 test("a turn streams in, waits for each change to be approved, and finishes", async ({ page }) => {
   await page.goto("/");
@@ -79,8 +79,8 @@ test("a turn streams in, waits for each change to be approved, and finishes", as
 
 test.describe("Claude's questions", () => {
   // Its own server, replaying a turn that asks: the shared one replays the turn above.
-  const port = 4392;
-  const home = path.join(os.tmpdir(), "linker-edit-e2e-questions");
+  const port = PORTS.questions;
+  const home = `${E2E_DIR}-questions`;
   let server: ChildProcess | undefined;
 
   test.beforeAll(async () => {
@@ -111,7 +111,7 @@ test.describe("Claude's questions", () => {
         LINKER_EDIT_CONFIG: configFile,
         LINKER_EDIT_REPLAY: path.join("server", "providers", "fixtures", "claude-question-turn.jsonl"),
         // The shared server's agents, signed in.
-        LINKER_EDIT_FAKE_AGENTS: path.join(os.tmpdir(), "linker-edit-e2e", "agents.json"),
+        LINKER_EDIT_FAKE_AGENTS: path.join(E2E_DIR, "agents.json"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });

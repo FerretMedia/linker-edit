@@ -94,13 +94,13 @@ function macUpdate(zip: string) {
     if (result.status !== 0) fail(`${command} ${args.join(" ")} failed: ${result.stderr}`);
   };
   const copy = path.join(tmp, "next", "Linker-Edit.app");
-  run("ditto", path.join(app.resources, "..", ".."), copy);
+  run("ditto", "--clone", path.join(app.resources, "..", ".."), copy);
   const pkg = path.join(copy, "Contents", "Resources", "app", "package.json");
   fs.writeFileSync(pkg, JSON.stringify({ ...JSON.parse(fs.readFileSync(pkg, "utf8")), version: next }, null, 2));
   const plist = path.join(copy, "Contents", "Info.plist");
   for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) run("plutil", "-replace", key, "-string", next, plist);
   run("codesign", "--force", "--deep", "--sign", "-", copy);
-  run("ditto", "-c", "-k", "--keepParent", copy, zip);
+  run("ditto", "-c", "-k", "--zlibCompressionLevel", "1", "--keepParent", copy, zip);
 }
 
 const file =
@@ -285,7 +285,6 @@ first.once("exit", quitEarly);
 let socket: WebSocket | null = null;
 
 await check("The page sees the update downloaded, with its notes", async () => {
-  // The app looks 15 seconds after it starts.
   const found = await waitForUpdate((update) => update.status === "downloaded", 120_000);
   socket = found.socket;
   first.off("exit", quitEarly);
