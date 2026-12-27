@@ -794,6 +794,7 @@ export function createServer(
       },
       metaPatches: asked.get("meta") === "patch",
       tail: asked.get("items") === "tail",
+      projectPatches: asked.get("projects") === "patch",
     };
     // The iPad app doesn't ask, and gets the messages it always did; an older page ignores these.
     const pong = () => socket.send(JSON.stringify({ type: "pong" } satisfies ServerMessage));

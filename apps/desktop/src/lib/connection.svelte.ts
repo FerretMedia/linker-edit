@@ -86,7 +86,7 @@ export class ServerConnection {
   connect() {
     if (this.#socket && this.#socket.readyState <= WebSocket.OPEN) return;
     const thread = this.wantThread?.();
-    const { url, protocols } = this.host.ws(`/ws?meta=patch&items=tail${thread ? `&thread=${encodeURIComponent(thread)}` : ""}`);
+    const { url, protocols } = this.host.ws(`/ws?meta=patch&projects=patch&items=tail${thread ? `&thread=${encodeURIComponent(thread)}` : ""}`);
     const socket = new WebSocket(url, protocols);
     this.#socket = socket;
     this.#pulse.opening(url.includes("/machines/") ? OPEN_WITHIN.passedOn : OPEN_WITHIN.direct);
