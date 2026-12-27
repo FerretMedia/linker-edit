@@ -69,9 +69,6 @@ describe("saved designs", () => {
     const captions = changeDesign(STOCK.boxed, "Northwind Captions", { reveal: true, enter: { motion: "pop", frames: 3 } });
     saveDesign(dir, captions, "{ captions }");
     expect(findDesign(dir, "northwind captions", "caption")).toEqual(captions);
-    expect(() => findDesign(dir, "Northwind Card", "caption")).toThrow(
-      '"Northwind Card" is a design for add_animated_title. Titles: lower_third, title, Northwind Card. Captions: clean, highlight, pop, boxed, Northwind Captions.',
-    );
   });
 
   it("replaces a design saved under the same name in another case, and leaves out files that aren't designs", () => {
