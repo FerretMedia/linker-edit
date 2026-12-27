@@ -786,17 +786,19 @@ export function createServer(
         if (sockets.size === 0) bySession.delete(session);
       });
     }
+    const asked = new URL(req.url ?? "/", "http://localhost").searchParams;
     const client = {
       send(data: string) {
         if (client.metaPatches && data.length > LARGE_MESSAGE) socket.send(JSON.stringify({ type: "coming", size: data.length } satisfies ServerMessage));
         socket.send(data);
       },
-      metaPatches: new URL(req.url ?? "/", "http://localhost").searchParams.get("meta") === "patch",
+      metaPatches: asked.get("meta") === "patch",
+      tail: asked.get("items") === "tail",
     };
     // The iPad app doesn't ask, and gets the messages it always did; an older page ignores these.
     const pong = () => socket.send(JSON.stringify({ type: "pong" } satisfies ServerMessage));
     if (client.metaPatches) pong();
-    const disconnect = app.connect(client);
+    const disconnect = app.connect(client, asked.get("thread"));
     socket.on("message", (data) => {
       try {
         const message = JSON.parse(String(data)) as ClientMessage;

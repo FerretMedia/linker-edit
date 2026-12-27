@@ -226,6 +226,8 @@ export interface Client {
   send(data: string): void;
   /** It applies "meta_patch" messages. The iPad app and pages of older releases don't, so they get whole metas. */
   metaPatches?: boolean;
+  /** It takes the end of a chat and asks for the rest. The iPad app and pages of older releases don't, so they get whole chats. */
+  tail?: boolean;
 }
 
 export type App = ReturnType<typeof createApp>;
@@ -258,6 +260,16 @@ const OWN_TEMPLATES = "own";
 const RESOLVE_LIST = 50;
 
 const sameFolder = (a: string[], b: string[]) => a.length === b.length && a.every((name, i) => name === b[i]);
+
+/** How many of a chat's items a client that takes its end gets at once, at least. */
+const CHAT_PAGE = 100;
+
+/** Where the page of a chat that ends before `end` starts: on a user message, so a turn, which the UI groups, is never split. */
+function pageStart(items: readonly ChatItem[], end: number): number {
+  let start = Math.max(0, end - CHAT_PAGE);
+  while (start > 0 && items[start]!.kind !== "user") start -= 1;
+  return start;
+}
 
 /** How many matching files the library page gets at once. */
 const LIBRARY_PAGE = 300;
@@ -1175,12 +1187,17 @@ export function createApp(options: AppOptions) {
     const items: ChatItem[] = problem === null ? (thread?.items ?? []) : [{ id: "unreadable", kind: "notice", text: problem, tone: "error" }];
     const fields = metaFields(metaFor(view.threadId), new Map());
     sentMeta.set(client, fields);
-    client.send(`{"type":"snapshot","state":${jsonObject([...fields, ["items", JSON.stringify(items)]])}}`);
+    const earlier = client.tail ? pageStart(items, items.length) : 0;
+    const chat: [string, string][] = [["items", JSON.stringify(items.slice(earlier))]];
+    if (client.tail) chat.push(["earlier", String(earlier)]);
+    client.send(`{"type":"snapshot","state":${jsonObject([...fields, ...chat])}}`);
   }
 
   function sendItem(threadId: string, item: ChatItem) {
     for (const [client, view] of clients) {
-      if (view.threadId === threadId) send(client, { type: "item", threadId, item });
+      if (view.threadId !== threadId) continue;
+      const index = client.tail ? threads.get(threadId)?.thread.items.lastIndexOf(item) : undefined;
+      send(client, { type: "item", threadId, item, index });
     }
   }
 
@@ -2627,6 +2644,14 @@ export function createApp(options: AppOptions) {
       case "select_thread":
         if (threads.has(message.threadId)) select(client, message.threadId);
         break;
+      case "load_earlier": {
+        if (!current || !Number.isInteger(message.before)) break;
+        const { id: threadId, items } = current.thread;
+        const before = Math.min(Math.max(0, message.before), items.length);
+        const earlier = pageStart(items, before);
+        send(client, { type: "earlier", threadId, items: items.slice(earlier, before), earlier });
+        break;
+      }
       case "new_thread":
         if (projects.has(message.projectId)) select(client, newThread(message.projectId).id);
         break;
@@ -2912,8 +2937,10 @@ export function createApp(options: AppOptions) {
       send: (thread: Thread, text: string) => deliver(thread, text, false),
       whenThread,
     },
-    connect(client: Client): () => void {
-      clients.set(client, { threadId: defaultThread() });
+    /** want: the thread the client had open, instead of one picked for it. */
+    connect(client: Client, want?: string | null): () => void {
+      const entry = want ? threads.get(want) : undefined;
+      clients.set(client, { threadId: entry && shows(projects.get(entry.projectId)!.saved.kind) ? entry.thread.id : defaultThread() });
       sendSnapshot(client);
       return () => {
         clients.delete(client);
