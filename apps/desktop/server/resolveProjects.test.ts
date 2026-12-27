@@ -325,6 +325,23 @@ describe.skipIf(!hasPython)("Resolve projects", () => {
     expect(busy.calls()).toEqual([]);
   });
 
+  it("replaces the one of two projects with a name that is in the folder it's given, and neither when that isn't known", async () => {
+    const replace = { drp: "C:/x/Reel.drp", backup: "C:/x/Reel before.drp", projectId: "reel-26" };
+    const link = { kind: "local", name: "Reel", projectId: null } as const;
+    const two = () =>
+      fakeResolve({
+        trees: { "Local Database": { projects: { Promo: "promo-id", Reel: "reel-25" }, folders: { "2026": { projects: { Reel: "reel-26" } } } } },
+      });
+    const unknown = two();
+    await expect(unknown.projects.open(link, {}, { replace })).rejects.toThrow('Resolve has more than one project named "Reel"');
+    expect(unknown.calls()).toEqual([["SaveProject", "Promo"]]);
+    for (const folder of [["2026"], []]) {
+      const known = two();
+      await known.projects.open(link, { folder }, { replace });
+      expect(known.calls().slice(2)).toEqual([["DeleteProject", folder, "Reel"], ["ImportProject", folder, "Reel.drp", "Reel"], ["LoadProject", folder, "Reel"]]);
+    }
+  });
+
   it("exports a project for another device without opening it, saving it first when it's the open one", async () => {
     const link = { kind: "local", name: "Interview", projectId: "int-id" } as const;
     const closed = fakeResolve({});
