@@ -34,29 +34,26 @@ describe("browseFolders", () => {
     expect(listing.roots.length).toBeGreaterThan(0);
   });
 
-  it("doesn't wait for a folder on a disk that doesn't answer, such as a network mount, nor ask it again meanwhile", async () => {
-    const stat = fs.promises.stat;
-    let unanswered = 0;
-    vi.spyOn(fs.promises, "stat").mockImplementation(((file: string) => {
-      if (!file.includes("b-roll")) return stat(file);
-      unanswered++;
-      return new Promise(() => {});
-    }) as typeof stat);
-    try {
-      const [{ entries }] = await Promise.all([browseFolders(root), browseFolders(root)]);
-      expect(entries.find(({ name }) => name === "b-roll")).toEqual({ name: "b-roll", isProject: false });
-      expect(entries.find(({ name }) => name === "Promo")).toEqual({ name: "Promo", isProject: true });
-      expect(unanswered).toBe(1);
-    } finally {
-      vi.restoreAllMocks();
-    }
-  }, 5000);
-
   it("starts in the home folder for an empty path and expands ~", async () => {
     expect((await browseFolders("", root)).dir).toBe(root + path.sep);
     expect((await browseFolders(`~${path.sep}Promo`, root)).dir).toBe(path.join(root, "Promo") + path.sep);
     expect((await browseFolders("~", root)).home).toBe(root + path.sep);
   });
+
+  it("lists a network folder that's slow to answer without waiting for it, and doesn't ask it again meanwhile", async () => {
+    const stat = fs.promises.stat;
+    const slow = path.join(root, "b-roll", "linker-edit.json");
+    const spy = vi.spyOn(fs.promises, "stat").mockImplementation(((file: fs.PathLike) => (file === slow ? new Promise(() => {}) : stat(file))) as typeof stat);
+    const asked = () => spy.mock.calls.filter(([file]) => file === slow).length;
+    try {
+      const [{ entries }] = await Promise.all([browseFolders(root), browseFolders(root)]);
+      expect(asked()).toBe(1);
+      expect(entries.find((entry) => entry.name === "b-roll")).toEqual({ name: "b-roll", isProject: false });
+      expect(entries.find((entry) => entry.name === "Promo")).toEqual({ name: "Promo", isProject: true });
+    } finally {
+      spy.mockRestore();
+    }
+  }, 3_000);
 
   it("refuses relative paths and says when a folder is missing or a file", async () => {
     await expect(browseFolders("Promo", root)).rejects.toThrow(/Start the path/);
