@@ -109,10 +109,20 @@ test("a project with no file of its own can start a video from its brief, until 
   await page.getByRole("textbox", { name: "Project file" }).fill("# Promo\n\n## Brief\nThirty seconds, for the launch.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeDisabled();
-  // "Saved" shows at once. The file is on disk once the server's copy of it is back, its last line ended.
+  // The file is on disk once the server's copy of it is back, its last line ended.
   const saved = "# Promo\n\n## Brief\nThirty seconds, for the launch.\n";
   await expect(page.getByRole("textbox", { name: "Project file" })).toHaveValue(saved);
   expect(fs.readFileSync(path.join(dir, "workspace", "PROJECT.md"), "utf8")).toBe(saved);
+
+  // Refused for its length, the text stays to be made shorter.
+  const long = "x".repeat(20_001);
+  await page.getByRole("textbox", { name: "Project file" }).fill(long);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/can be up to 20,000 characters/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Project file" })).toHaveValue(long);
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Project file" })).toHaveValue(saved);
 
   // Closed, it opens again on the tab it was on.
   await page.getByRole("button", { name: "Close panel" }).click();
