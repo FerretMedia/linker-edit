@@ -1,16 +1,21 @@
 <script lang="ts" module>
   // What the user typed by project, and the text on disk it started from; none follows the disk, so the agent's turns
   // show. Kept out here: closing the panel, another tab or resizing the window unmounts it, and the text must stay.
-  const edits = $state<Record<string, { draft: string; basis: string }>>({});
+  // sent is the text of the last Save, which the server may refuse and a lost connection may swallow.
+  const edits = $state<Record<string, { draft: string; basis: string; sent?: string }>>({});
 </script>
 
 <script lang="ts">
+  import { projectFileText } from "#shared/project-file.ts";
+
   let {
     file,
+    connected,
     onSave,
   }: {
     /** PROJECT.md as it is on disk; null while it loads. */
     file: { projectId: string; file: string; text: string } | null;
+    connected: boolean;
     onSave: (text: string) => void;
   } = $props();
 
@@ -21,8 +26,15 @@
   // The file changed on disk under an edit: the agent wrote it in a turn.
   const overtaken = $derived(changed && edit?.basis !== saved);
 
+  $effect(() => {
+    // Only the file on disk says a save went through. What was typed since stays.
+    if (!file || edit?.sent === undefined || projectFileText(edit.sent) !== saved) return;
+    if (edit.draft === edit.sent) reset();
+    else edits[file.projectId] = { draft: edit.draft, basis: saved };
+  });
+
   function change(value: string) {
-    if (file) edits[file.projectId] = { draft: value, basis: edit?.basis ?? saved };
+    if (file) edits[file.projectId] = { draft: value, basis: edit?.basis ?? saved, sent: edit?.sent };
   }
 
   function reset() {
@@ -30,9 +42,9 @@
   }
 
   function save() {
-    if (!changed) return;
-    onSave(text);
-    reset();
+    if (!edit || !changed || !connected) return;
+    edit.sent = edit.draft;
+    onSave(edit.draft);
   }
 
   const button = "h-8 rounded-md border px-3 text-xs whitespace-nowrap transition-colors hover:bg-accent";
@@ -62,6 +74,9 @@
     {#if overtaken}
       <p class="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">The agent changed this file while you were editing. Saving replaces its version; Undo shows it.</p>
     {/if}
+    {#if changed && !connected}
+      <p class="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">Not connected. Your text stays here; save it once the connection is back.</p>
+    {/if}
     <div class="flex items-center gap-2">
       <code class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground" title={file.file}>{file.file}</code>
       {#if changed}
@@ -70,7 +85,7 @@
       <button
         type="button"
         class="h-8 rounded-md bg-primary px-3 text-xs whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-        disabled={!changed}
+        disabled={!changed || !connected}
         onclick={save}
       >
         {changed ? "Save" : "Saved"}

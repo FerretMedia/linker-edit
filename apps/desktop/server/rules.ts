@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { figmaFileUrl } from "@linker-edit/figma-mcp/protocol.ts";
+import { projectFileText } from "../shared/project-file.ts";
 import type { FigmaLink } from "../shared/protocol.ts";
 
 /** Resolve's own MCP server (Blackmagic Design's ResolveMCP); its tools appear to agents as mcp__resolve__<tool>. */
@@ -280,7 +281,7 @@ export function writeProjectFile(dir: string, text: string): string | null {
   }
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, PROJECT_NOTES_FILE), text.trim() ? `${text.trimEnd()}\n` : "");
+    fs.writeFileSync(path.join(dir, PROJECT_NOTES_FILE), projectFileText(text));
     return null;
   } catch (error) {
     return `Couldn't save ${PROJECT_NOTES_FILE}: ${error instanceof Error ? error.message : String(error)}`;
