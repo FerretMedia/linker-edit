@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createHistory } from "../history/history.ts";
 import type { RawSnapshot } from "../history/model.ts";
 import { ResolveError, type ResolveConnection } from "@linker-edit/resolve-mcp/connection.ts";
+import { FAKE_RESOLVE_MODULE, hasPython, pythonConnection } from "@linker-edit/resolve-mcp/testing.ts";
 import { runResolveTool } from "./runTool.ts";
 import { readOrigins } from "./versions.ts";
 
@@ -69,6 +70,7 @@ function fakeResolve(timelines: { id: string }[]) {
           added: (input.clips as Clip[])
             .filter((clip) => clip.media !== "m-gone")
             .map((clip, n) => ({ id: `added-${n}`, type: clip.type, track: clip.track, start: clip.start })),
+          missing: ["m-gone"],
         }),
         tool_set_clip_properties: () => ({}),
         tool_add_markers: () => ({}),
@@ -134,6 +136,29 @@ describe("restore_timeline", () => {
     });
     // The restored timeline can become the main one once the user approves it.
     expect(readOrigins(dir)).toEqual({ new: { id: "t1", name: "Interview" } });
+  });
+
+  it.skipIf(!hasPython)("puts every clip back whose media is still in the media pool, and says what kept the others off", async () => {
+    const { dir, commit } = await savedHistory();
+    const restore = async (pool: string[]) => {
+      const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "linker-edit-restore-pool-")), "state.json");
+      const media = { name: "Master", clips: pool.map((name) => ({ id: `m-${name}`, name: `${name}.mov`, path: `D:/footage/${name}.mov` })) };
+      fs.writeFileSync(stateFile, JSON.stringify({ persist: true, project: { name: "Doc", id: "doc-id", timelines: [] }, media }));
+      const connection = pythonConnection(FAKE_RESOLVE_MODULE, { FAKE_RESOLVE: stateFile });
+      return JSON.parse((await runResolveTool(connection, "restore_timeline", { commit, timeline: "Interview" }, { dir })).text) as { clips: object; left_out: string[] };
+    };
+    const some = await restore(["a", "b", "c"]);
+    expect(some.clips).toEqual({ saved: 6, placed: 4 });
+    expect(some.left_out).toEqual([expect.stringContaining("Text+"), "clip gone (video track 1 at frame 90096: its media isn't in the media pool any more)"]);
+    expect((await restore([])).clips).toEqual({ saved: 6, placed: 0 });
+
+    const { connection } = fakeResolve([]);
+    const refusing: ResolveConnection = {
+      ...connection,
+      runScript: (name, args) => (name === "tool_add_clips" ? Promise.reject(new ResolveError("refused", "Resolve couldn't add video track 2.")) : connection.runScript(name, args)),
+    };
+    const refused = JSON.parse((await runResolveTool(refusing, "restore_timeline", { commit, timeline: "Interview" }, { dir })).text) as { left_out: string[] };
+    expect(refused.left_out).toContain("clip a (video track 1 at frame 90000: Resolve couldn't add video track 2.)");
   });
 
   it("restores a timeline that's gone from Resolve without replacing anything, and says when a save has no such timeline", async () => {

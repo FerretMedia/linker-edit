@@ -202,17 +202,24 @@ def media_folders():
     return out
 
 
-def find_media(ids):
-    """Media pool items by id, in the order asked; refuses when one is missing."""
-    wanted = [str(i) for i in ids or []]
+def media_by_id(ids):
+    """The media pool items with these ids, by id. One that isn't in the pool is left out."""
+    wanted = {str(i) for i in ids or []}
     found = {}
     for _, folder in media_folders():
         for clip in call(folder, "GetClipList") or []:
             clip_id = call(clip, "GetUniqueId")
             if clip_id in wanted:
                 found[clip_id] = clip
-        if len(found) == len(set(wanted)):
+        if len(found) == len(wanted):
             break
+    return found
+
+
+def find_media(ids):
+    """Media pool items by id, in the order asked; refuses when one is missing."""
+    wanted = [str(i) for i in ids or []]
+    found = media_by_id(wanted)
     missing = [i for i in wanted if i not in found]
     if missing:
         raise Refused(f"These media ids aren't in the media pool: {', '.join(missing)}. list_media shows them.")
