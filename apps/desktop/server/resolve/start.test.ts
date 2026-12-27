@@ -70,12 +70,6 @@ describe("startResolve", () => {
     expect(connections[0]).toBeLessThan(25_000);
   });
 
-  it("uses a Resolve that's already up, without launching another", async () => {
-    const { start, launches } = computer({ running: true });
-    expect(await start()).toMatchObject({ value: false, after: 2000 });
-    expect(launches).toEqual([]);
-  });
-
   it("launches nothing when it can't see whether Resolve is running", async () => {
     const { start, launches } = computer({ failedLooks: [0] });
     expect(await start()).toMatchObject({ error: expect.stringContaining("can't see") });

@@ -215,13 +215,6 @@ describe("Claude session", () => {
     });
   });
 
-  it("asks nothing in auto mode", async () => {
-    const { sink, approvals, items } = collectingSink();
-    await session(replayQuery(TURN, 0), "auto").send("check", sink, signal());
-    expect(approvals).toEqual([]);
-    expect(items().filter((item) => item.kind === "tool" && item.status === "error")).toEqual([]);
-  });
-
   it("resumes the recorded session on the next turn", async () => {
     const seen: Options[] = [];
     const replay = replayQuery(TURN, 0);

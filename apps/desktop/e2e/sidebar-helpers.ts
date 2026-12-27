@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** Add project: in the Projects menu once there are projects, as in T3 Code, and on the empty sidebar before. */
 export async function openAddProject(page: Page) {
@@ -11,4 +11,11 @@ export async function openAddProject(page: Page) {
   } else {
     await empty.click();
   }
+}
+
+/** Types a folder into a folder picker's field, once the field has filled itself in with the home folder: typed before
+ * that arrives, the two run together. */
+export async function fillFolder(field: Locator, folder: string) {
+  await expect(field).not.toHaveValue("");
+  await field.fill(folder);
 }
