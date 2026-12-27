@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pipeline } from "node:stream/promises";
 import ffmpegPath from "ffmpeg-static";
 
 export interface WhisperTools {
@@ -111,20 +112,23 @@ export async function download(item: Download, target: string, onPercent: (perce
   if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${item.url}`);
   const part = `${target}.part`;
   const hash = createHash("sha256");
-  const out = fs.createWriteStream(part);
   let received = 0;
   let reported = -1;
   try {
-    for await (const chunk of response.body) {
-      hash.update(chunk);
-      received += chunk.length;
-      if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", resolve));
-      const percent = Math.floor((received / item.size) * 100);
-      if (percent !== reported) onPercent((reported = percent));
-    }
-    await new Promise<void>((resolve, reject) => out.end((error?: Error | null) => (error ? reject(error) : resolve())));
+    await pipeline(
+      response.body,
+      async function* (chunks: AsyncIterable<Uint8Array>) {
+        for await (const chunk of chunks) {
+          hash.update(chunk);
+          received += chunk.length;
+          const percent = Math.floor((received / item.size) * 100);
+          if (percent !== reported) onPercent((reported = percent));
+          yield chunk;
+        }
+      },
+      fs.createWriteStream(part),
+    );
   } catch (error) {
-    out.destroy();
     fs.rmSync(part, { force: true });
     throw error;
   }
